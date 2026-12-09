@@ -2,7 +2,7 @@ import java.util.regex.Pattern
 
 final class RegressionLogDiagnostics {
     private static final Pattern HEADER = Pattern.compile(
-        /^\[([^\]]+)] \[([^\]]+)\/(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)] (?:\(([^)]*)\)|\[([^\]]*)]):? ?(.*)$/)
+        /^\[([^\]]+)] \[([^\]]+)\/(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)](?:(?: \(([^)]*)\)| \[([^\]]*)]):? ?|: ?)(.*)$/)
     private static final Pattern THROWABLE_HEADER = Pattern.compile(
         /^(?:Exception in thread "[^"]+" )?(?:[A-Za-z_$][\w$]*\.)+[A-Za-z_$][\w$]*(?::.*)?$/)
     private static final Pattern STACK_FRAME = Pattern.compile(/^\s+at [^\s()]+\([^()\r\n]+\)$/)
@@ -27,14 +27,14 @@ final class RegressionLogDiagnostics {
         issues
     }
 
-    static List<Map> inspect(String text) {
+    static List<Map> inspect(String text, boolean offlineRegression = false) {
         List<Map> events = []
         Map current = null
         text.readLines().eachWithIndex { String line, int index ->
             def match = HEADER.matcher(line)
             if (match.matches()) {
-                current = [line: index + 1, level: match.group(3),
-                    logger: match.group(4) ?: match.group(5).replaceFirst('/.*$', ''),
+                current = [line: index + 1, thread: match.group(2), level: match.group(3),
+                    logger: match.group(4) ?: match.group(5)?.replaceFirst('/.*$', '') ?: 'unlabeled',
                     message: match.group(6), details: []]
                 events.add(current)
             } else if (current != null) {
@@ -45,6 +45,12 @@ final class RegressionLogDiagnostics {
         }
         List<Map> issues = []
         events.each { Map event ->
+            if (offlineRegression && isDeferredAuthFailure(event)) {
+                issues.add([line: event.line, level: event.level, logger: event.logger,
+                    message: event.message, category: 'offline-auth-unavailable', fatal: false,
+                    details: event.details])
+                return
+            }
             Map issue = classify(event)
             if (issue != null) issues.add(issue)
             if (issue?.fatal != true) {
@@ -62,6 +68,29 @@ final class RegressionLogDiagnostics {
             }
         }
         issues
+    }
+
+    private static boolean isDeferredAuthFailure(Map event) {
+        boolean keyRefresh = (event.thread == 'Yggdrasil Key Fetcher'
+            && event.message == 'Failed to request yggdrasil public key')
+            || (event.thread == 'Minecraft Services Discovery'
+                && event.message == 'Failed to request Minecraft Services public key')
+        if (event.level == 'ERROR' && keyRefresh)
+            return deferredRequestTimedOut(event.details, 'https://api.minecraftservices.com/publickeys')
+        if (event.level != 'WARN' || event.thread != 'Minecraft Services Discovery' || event.message != 'Failed to connect')
+            return false
+        String host = 'discovery.minecraftservices.com'
+        String endpoint = "https://${host}/minecraft/client"
+        return deferredRequestTimedOut(event.details, endpoint)
+            || (event.details.any { it.startsWith('com.mojang.authlib.exceptions.MinecraftClientException: Failed to read from ' + endpoint + ' ') }
+                && event.details.any { it == 'Caused by: java.net.UnknownHostException: ' + host })
+            || ('com.mojang.authlib.exceptions.MinecraftClientException: Services are unavailable' in event.details
+                && event.details.any { it.contains('MinecraftServicesDiscoveryService.lambda$getServicesKeySet$') })
+    }
+
+    private static boolean deferredRequestTimedOut(List<String> details, String url) {
+        details.any { it.startsWith('com.mojang.authlib.exceptions.MinecraftClientException: Failed to read from ' + url + ' ') }
+            && 'Caused by: java.net.SocketTimeoutException: Read timed out' in details
     }
 
     private static Map classify(Map event) {

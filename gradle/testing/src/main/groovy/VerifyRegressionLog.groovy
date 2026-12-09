@@ -66,7 +66,7 @@ abstract class VerifyRegressionLog extends DefaultTask {
             } else {
                 String text = currentRunLog(source.parentFile, started.startedAt.longValue(), ZoneId.systemDefault())
                 issues.addAll(RegressionLogDiagnostics.launchIssues(text, profileName.get(), backend.get()))
-                issues.addAll(RegressionLogDiagnostics.inspect(text))
+                issues.addAll(RegressionLogDiagnostics.inspect(text, true))
                 new File(directory, 'game.log').setText(text, 'UTF-8')
             }
         }
