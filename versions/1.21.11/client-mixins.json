@@ -1,0 +1,41 @@
+{
+  "world.PortalLightUpdatesMixin": [
+    "world.PortalTerrainDirtyMixin"
+  ],
+  "world.PortalClientWorldEffectsMixin": [
+    "world.PortalWeatherEffectsMixin"
+  ],
+  "gpu.ProjectionBufferMixin": [
+    "clip.PostChainPrecompileMixin"
+  ],
+  "camera.CameraAccessor": [
+    "camera.CameraNearPlaneAccessor"
+  ],
+  "scene.GameRendererAccessor": [
+    "scene.LightTextureAccessor",
+    "scene.PortalLightTextureMixin",
+    "scene.PortalFogMixin"
+  ],
+  "entity.PortalEntitySubmitMixin": [
+    "entity.PortalEntityFeatureCaptureMixin",
+    "entity.PortalEntityFeatureLayerMixin",
+    "entity.PortalEntityFeatureRenderMixin",
+    "entity.PortalEntityFeatureShadowMixin",
+    "entity.PortalEntityBufferSourceMixin",
+    "entity.PortalItemBufferMixin",
+    "entity.PortalEntityRenderTypeMixin"
+  ],
+  "gun.GunHandRenderMixin": [
+    "gun.GunLevelRenderMixin"
+  ],
+  "carry.CarryPositionPacketMixin": [
+    "scene.PortalRenderTargetMixin",
+    "feature.PortalRenderQueueMixin",
+    "feature.PortalRenderDispatchMixin",
+    "feature.PortalRenderLifecycleMixin",
+    "feature.RenderSetupAccessor"
+  ],
+  "terrain.PortalSectionStorageMixin": [
+    "terrain.vanilla.TerrainViewCenterMixin"
+  ]
+}
