@@ -263,13 +263,11 @@ public final class SourceParticleSystem {
       time = globalTime - birth;
       boolean stopped = edge && globalTime >= simulation.endcap;
       if (!stopped) emit(globalTime);
-      for (int i = 0; i < program.operators.size(); i++) {
-        Operator op = program.operators.get(i);
+      for (Operator op : program.operators) {
         int cap = op.endCapState();
         if (cap != -1 && (cap == 1) != stopped) continue;
         if (time < op.startTime()) continue;
-        op.action().accept(this, i * 17);
-        particles.removeIf(p -> p.dead);
+        op.action().accept(this, op.randomOffset());
       }
     }
 
@@ -312,8 +310,6 @@ public final class SourceParticleSystem {
         normal = new Vector3f(0, 0, 1),
         rgb;
     float radius, alpha = 1, alpha2 = 1, life = 1, rotation, initialRadius, initialAlpha;
-    boolean dead;
-
     Particle(int id, float born, float radius, Vector3f color) {
       this.id = id;
       this.born = born;

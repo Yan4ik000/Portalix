@@ -1,5 +1,6 @@
 package dev.portalix.client.particle;
 
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.client.particle.SourceParticleProgram.Renderer;
 import dev.portalix.client.portal.render.PortalSurfaceMesh;
@@ -45,7 +46,18 @@ public final class PortalParticleMesh {
       boolean refract,
       boolean additive,
       List<Vertex> vertices,
-      Object persistentKey) {}
+      Object persistentKey) {
+    public void write(VertexConsumer builder) {
+      for (var vertex : vertices)
+        builder
+            .addVertex(vertex.x, vertex.y, vertex.z)
+            .setColor(vertex.color)
+            .setUv(vertex.u, vertex.v)
+            .setOverlay(0)
+            .setLight(0)
+            .setNormal(0, 0, 1);
+    }
+  }
 
   private record Cached(long revision, Vector3f right, Vector3f up, int stride, Batch batch) {}
 
@@ -81,34 +93,27 @@ public final class PortalParticleMesh {
       switch (renderer) {
         case Renderer.Rope parameters -> rope(collection, parameters, material, vertices);
         case Renderer.Sprites ignored -> {
+          var x = new Vector3f();
+          var y = new Vector3f();
+          var offset = new Vector3f();
+          var bottom = new Vector3f();
+          var top = new Vector3f();
           for (int index = 0; index < collection.particles.size(); index += stride) {
             var p = collection.particles.get(index);
-            Vector3f x =
-                new Vector3f(right)
-                    .mul((float) Math.cos(p.rotation))
-                    .add(new Vector3f(up).mul((float) Math.sin(p.rotation)));
-            Vector3f y =
-                new Vector3f(up)
-                    .mul((float) Math.cos(p.rotation))
-                    .sub(new Vector3f(right).mul((float) Math.sin(p.rotation)));
-            quad(
-                vertices,
-                new Vector3f(p.position).sub(new Vector3f(y).mul(p.radius)),
-                new Vector3f(p.position).add(new Vector3f(y).mul(p.radius)),
-                x,
-                x,
-                p.radius,
-                p.radius,
-                0,
-                1,
-                p,
-                p);
+            float cos = (float) Math.cos(p.rotation), sin = (float) Math.sin(p.rotation);
+            x.set(right).mul(cos).add(offset.set(up).mul(sin));
+            y.set(up).mul(cos).sub(offset.set(right).mul(sin)).mul(p.radius);
+            quad(vertices, bottom.set(p.position).sub(y), top.set(p.position).add(y), x, p);
           }
         }
         case Renderer.Trail parameters -> {
+          var normal = new Vector3f(right).cross(up);
+          var velocity = new Vector3f();
+          var side = new Vector3f();
+          var start = new Vector3f();
           for (int index = 0; index < collection.particles.size(); index += stride) {
             var p = collection.particles.get(index);
-            Vector3f velocity = new Vector3f(p.position).sub(p.previous).mul(60);
+            velocity.set(p.position).sub(p.previous).mul(60);
             float speed = velocity.length();
             if (speed == 0) continue;
             float length =
@@ -118,21 +123,10 @@ public final class PortalParticleMesh {
                             / parameters.fadeInTime(),
                         0,
                         1);
-            Vector3f side = new Vector3f(velocity).cross(new Vector3f(right).cross(up));
+            side.set(velocity).cross(normal);
             if (side.lengthSquared() == 0) continue;
             side.normalize();
-            quad(
-                vertices,
-                new Vector3f(p.position).sub(velocity.mul(length / speed)),
-                p.position,
-                side,
-                side,
-                p.radius,
-                p.radius,
-                0,
-                1,
-                p,
-                p);
+            quad(vertices, start.set(p.position).sub(velocity.mul(length / speed)), p.position, side, p);
           }
         }
       }
@@ -158,8 +152,6 @@ public final class PortalParticleMesh {
         (float) vector.dot(portal.up()),
         (float) vector.dot(portal.normal()));
   }
-
-  private record Sample(Vector3f point, Vector3f side, float radius, float alpha, Vector3f color) {}
 
   private static void rope(
       SourceParticleSystem.Collection collection,
@@ -237,44 +229,21 @@ public final class PortalParticleMesh {
   }
 
   private static void quad(
-      List<Vertex> out,
-      Vector3f a,
-      Vector3f b,
-      Vector3f sideA,
-      Vector3f sideB,
-      float radiusA,
-      float radiusB,
-      float u,
-      float next,
-      SourceParticleSystem.Particle pa,
-      SourceParticleSystem.Particle pb) {
-    quad(
-        out,
-        new Sample(a, sideA, radiusA, SourceParticleColor.packedAlpha(pa.alpha * pa.alpha2),
-            SourceParticleColor.linearColor(pa.rgb)),
-        new Sample(b, sideB, radiusB, SourceParticleColor.packedAlpha(pb.alpha * pb.alpha2),
-            SourceParticleColor.linearColor(pb.rgb)),
-        u,
-        next);
+      List<Vertex> out, Vector3f a, Vector3f b, Vector3f side, SourceParticleSystem.Particle particle) {
+    float radius = particle.radius;
+    int tint = color(SourceParticleColor.linearColor(particle.rgb),
+        SourceParticleColor.packedAlpha(particle.alpha * particle.alpha2));
+    out.add(vertex(a, side, -radius, 0, 0, tint));
+    out.add(vertex(a, side, radius, 0, 1, tint));
+    out.add(vertex(b, side, radius, 1, 1, tint));
+    out.add(vertex(b, side, -radius, 1, 0, tint));
   }
 
-  private static void quad(List<Vertex> out, Sample a, Sample b, float uv, float next) {
-    vertex(out, a, -1, uv, 0);
-    vertex(out, a, 1, uv, 1);
-    vertex(out, b, 1, next, 1);
-    vertex(out, b, -1, next, 0);
-  }
-
-  private static void vertex(List<Vertex> out, Sample sample, float side, float u, float v) {
-    Vector3f point =
-        new Vector3f(sample.point).add(new Vector3f(sample.side).mul(side * sample.radius));
-    out.add(
-        new Vertex(
-            point.x * PortalSurfaceMesh.SOURCE_X,
-            point.y * PortalSurfaceMesh.SOURCE_Y,
-            point.z * PortalSurfaceMesh.SOURCE_X,
-            u,
-            v,
-            color(sample.color, sample.alpha)));
+  private static Vertex vertex(Vector3f point, Vector3f side, float offset, float u, float v, int tint) {
+    return new Vertex(
+        (point.x + side.x * offset) * PortalSurfaceMesh.SOURCE_X,
+        (point.y + side.y * offset) * PortalSurfaceMesh.SOURCE_Y,
+        (point.z + side.z * offset) * PortalSurfaceMesh.SOURCE_X,
+        u, v, tint);
   }
 }

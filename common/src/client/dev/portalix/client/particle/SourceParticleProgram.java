@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -22,6 +23,10 @@ import org.joml.Vector3f;
 final class SourceParticleProgram {
   interface ParticleOperator {
     void accept(Collection collection, Particle particle, int randomOffset);
+  }
+
+  interface CollectionOperator {
+    void accept(Collection collection, int randomOffset);
   }
 
   interface Oscillation {
@@ -36,7 +41,7 @@ final class SourceParticleProgram {
 
   record Initializer(boolean modifier, BiConsumer<Collection, Particle> action) {}
 
-  record Operator(int endCapState, float startTime, BiConsumer<Collection, Integer> action) {}
+  record Operator(int endCapState, float startTime, int randomOffset, CollectionOperator action) {}
 
   record ControlRotation(int point, float rate, Vector3f axis) {}
 
@@ -104,11 +109,16 @@ final class SourceParticleProgram {
     initializers.sort(Comparator.comparing(Initializer::modifier));
     lifetime = maximum;
     operators = new ArrayList<>();
-    for (JsonObject operator : operators(definition, "operators")) {
+    var definitions = operators(definition, "operators");
+    for (int i = 0; i < definitions.size(); i++) {
+      var operator = definitions.get(i);
+      // These lock points are stationary in the portal's local simulation frame.
+      if (name(operator).equals("Movement Lock to Control Point")) continue;
       operators.add(
           new Operator(
               (int) scalar(operator, "operator end cap state"),
               scalar(operator, "operator start fadein"),
+              i * 17,
               compileOperator(operator)));
       if (name(operator).equals("Set Control Point Rotation")) {
         controlRotations.add(
@@ -146,7 +156,7 @@ final class SourceParticleProgram {
     };
   }
 
-  private BiConsumer<Collection, Integer> compileOperator(JsonObject operator) {
+  private CollectionOperator compileOperator(JsonObject operator) {
     Consumer<Collection> control =
         switch (name(operator)) {
           case "Set Control Point Rotation" -> {
@@ -184,6 +194,9 @@ final class SourceParticleProgram {
       controlOperators.add(control);
       return (collection, offset) -> control.accept(collection);
     }
+    var cull = compileCull(operator);
+    if (cull != null)
+      return (collection, offset) -> collection.particles.removeIf(particle -> cull.test(collection, particle));
     ParticleOperator operation = compileParticleOperator(operator);
     return (collection, offset) -> {
       for (Particle particle : collection.particles) operation.accept(collection, particle, offset);
@@ -492,14 +505,14 @@ final class SourceParticleProgram {
     };
   }
 
-  private ParticleOperator compileParticleOperator(JsonObject operator) {
+  private static BiPredicate<Collection, Particle> compileCull(JsonObject operator) {
     return switch (name(operator)) {
       case "Alpha Fade and Decay" -> {
         float inStart = scalar(operator, "start_fade_in_time"), inEnd = scalar(operator, "end_fade_in_time");
         float outStart = scalar(operator, "start_fade_out_time"),
             outEnd = scalar(operator, "end_fade_out_time");
         float startAlpha = scalar(operator, "start_alpha"), endAlpha = scalar(operator, "end_alpha");
-        yield (collection, particle, randomOffset) -> {
+        yield (collection, particle) -> {
           float life = (collection.time - particle.born) / particle.life;
           particle.alpha =
               particle.initialAlpha
@@ -508,7 +521,7 @@ final class SourceParticleProgram {
                       : life >= outStart
                           ? SourceParticleKinematics.fade(life, outStart, outEnd, 1, endAlpha)
                           : 1);
-          particle.dead = life >= 1;
+          return life >= 1;
         };
       }
       case "Cull when crossing sphere" -> {
@@ -516,15 +529,27 @@ final class SourceParticleProgram {
         int point = (int) scalar(operator, "Control Point");
         float distance = scalar(operator, "Cull Distance");
         boolean inside = scalar(operator, "Cull inside instead of outside") != 0;
-        yield (collection, particle, randomOffset) -> {
+        yield (collection, particle) -> {
           var center = collection.controlPoint(point);
           boolean within =
               particle.position.distanceSquared(
                       center.x + offset.x, center.y + offset.y, center.z + offset.z)
                   < distance * distance;
-          if (inside == within) particle.dead = true;
+          return inside == within;
         };
       }
+      case "Lifespan Decay" ->
+          (collection, particle) -> collection.time - particle.born >= particle.life;
+      case "Lifespan Minimum Radius Decay" -> {
+        float minimumRadius = scalar(operator, "minimum radius");
+        yield (collection, particle) -> particle.radius <= minimumRadius;
+      }
+      default -> null;
+    };
+  }
+
+  private ParticleOperator compileParticleOperator(JsonObject operator) {
+    return switch (name(operator)) {
       case "Movement Basic" -> {
         Vector3f gravity = vector(operator, "gravity");
         float drag = scalar(operator, "drag");
@@ -550,10 +575,6 @@ final class SourceParticleProgram {
                   Math.clamp(distance, constraint.minimum, constraint.maximum) / distance);
           }
         };
-      }
-      case "Movement Lock to Control Point" -> {
-        // Portal and indicator lock points are stationary in their local simulation frame.
-        yield (collection, particle, randomOffset) -> {};
       }
       case "Remap Direction to CP to Vector" -> {
         float controlPoint = scalar(operator, "control point");
@@ -677,18 +698,6 @@ final class SourceParticleProgram {
           if (bias != .5F) t = t / ((1 / bias - 2) * (1 - t) + 1);
           particle.radius =
               particle.initialRadius * (radiusStartScale + (radiusEndScale - radiusStartScale) * t);
-        };
-      }
-      case "Lifespan Decay" -> {
-        yield (collection, particle, randomOffset) -> {
-          float age = collection.time - particle.born;
-          particle.dead = age >= particle.life;
-        };
-      }
-      case "Lifespan Minimum Radius Decay" -> {
-        float minimumRadius = scalar(operator, "minimum radius");
-        yield (collection, particle, randomOffset) -> {
-          particle.dead = particle.radius <= minimumRadius;
         };
       }
       case "Movement Dampen Relative to Control Point" -> {

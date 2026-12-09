@@ -5,6 +5,7 @@ import org.joml.Vector3f;
 
 final class SourceParticleColor {
   private static final double GAMMA = 2.200000047683716;
+  private static final float[] LINEAR_BYTE = linearBytes();
 
   private SourceParticleColor() {}
 
@@ -12,7 +13,7 @@ final class SourceParticleColor {
     return channels(variant.particleColor(secondary));
   }
 
-  private static Vector3f channels(int rgb) {
+  static Vector3f channels(int rgb) {
     return new Vector3f(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
   }
 
@@ -26,8 +27,7 @@ final class SourceParticleColor {
   }
 
   static float linearColor(float channel) {
-    float packed = packedColor(channel);
-    return (float) Math.pow(packed, GAMMA);
+    return LINEAR_BYTE[packedByte(channel)];
   }
 
   static Vector3f linearColor(Vector3f rgb) {
@@ -39,6 +39,16 @@ final class SourceParticleColor {
   }
 
   static float packedColor(float channel) {
-    return (Float.floatToRawIntBits(channel * 255.0F + 8388608.0F) & 255) / 255.0F;
+    return packedByte(channel) / 255.0F;
+  }
+
+  private static int packedByte(float channel) {
+    return Float.floatToRawIntBits(channel * 255.0F + 8388608.0F) & 255;
+  }
+
+  private static float[] linearBytes() {
+    var values = new float[256];
+    for (int i = 0; i < values.length; i++) values[i] = (float) Math.pow(i / 255.0F, GAMMA);
+    return values;
   }
 }

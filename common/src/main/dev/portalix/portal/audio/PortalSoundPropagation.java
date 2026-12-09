@@ -313,7 +313,8 @@ public final class PortalSoundPropagation {
   private record Bends(Vec3 firstPoint, Vec3 firstExit, Vec3 secondPoint, Vec3 lastExit, double distance) {}
 
   private record Opening(
-      PortalEndpoint portal, List<Vec3> vertices, BoundaryClip clipping, double halfWidth, double halfHeight) {
+      PortalEndpoint portal, List<Vec3> vertices, BoundaryClip clipping,
+      double halfWidth, double halfHeight, boolean hasArea) {
     AABB bounds() {
       Vec3 right = portal.right().scale(halfWidth), up = portal.up().scale(halfHeight);
       Vec3 center = portal.center();
@@ -329,14 +330,16 @@ public final class PortalSoundPropagation {
       var aperture = PortalAperture.limitingAperture(link);
       if (aperture.normal().y == 1) {
         return new Opening(portal, List.of(), null,
-            PortalAperture.passageHalfWidth(aperture), PortalAperture.passageHalfHeight(aperture));
+            PortalAperture.passageHalfWidth(aperture), PortalAperture.passageHalfHeight(aperture), true);
       }
       Vec3 right = portal.right().scale(portal.width() / 2);
       Vec3 up = portal.up().scale(portal.height() / 2);
       Vec3 center = portal.center();
-      return new Opening(portal, List.of(
+      var vertices = List.of(
           center.subtract(right).subtract(up), center.add(right).subtract(up),
-          center.add(right).add(up), center.subtract(right).add(up)), null, portal.width() / 2, portal.height() / 2);
+          center.add(right).add(up), center.subtract(right).add(up));
+      return new Opening(portal, vertices, null, portal.width() / 2, portal.height() / 2,
+          hasArea(portal, vertices));
     }
 
     Opening clip(Vec3 center, Vec3 normal) {
@@ -355,27 +358,49 @@ public final class PortalSoundPropagation {
         Vec3 offset = portal.right().scale(-b * halfWidth * halfChord / extent)
             .add(portal.up().scale(a * halfHeight * halfChord / extent));
         return new Opening(portal, vertices,
-            new BoundaryClip(center, normal, midpoint.subtract(offset), midpoint.add(offset)), halfWidth, halfHeight);
+            new BoundaryClip(center, normal, midpoint.subtract(offset), midpoint.add(offset)),
+            halfWidth, halfHeight, true);
       }
-      var clipped = new ArrayList<Vec3>();
-      Vec3 previous = vertices.getLast();
-      double previousDistance = previous.subtract(center).dot(normal);
+      boolean allRetained = true, allDiscarded = true;
       for (var vertex : vertices) {
-        double distance = vertex.subtract(center).dot(normal);
+        double distance = planeDistance(vertex, center, normal);
+        allRetained &= distance >= 0;
+        allDiscarded &= distance < 0;
+        if (!allRetained && !allDiscarded) break;
+      }
+      if (allRetained) return hasArea ? this : null;
+      if (allDiscarded) return null;
+
+      var clipped = new ArrayList<Vec3>(vertices.size() + 1);
+      Vec3 previous = vertices.getLast();
+      double previousDistance = planeDistance(previous, center, normal);
+      for (var vertex : vertices) {
+        double distance = planeDistance(vertex, center, normal);
         if ((previousDistance < 0) != (distance < 0))
           clipped.add(previous.lerp(vertex, previousDistance / (previousDistance - distance)));
         if (distance >= 0) clipped.add(vertex);
         previous = vertex;
         previousDistance = distance;
       }
+      return hasArea(portal, clipped)
+          ? new Opening(portal, List.copyOf(clipped), null, halfWidth, halfHeight, true) : null;
+    }
+
+    private static double planeDistance(Vec3 vertex, Vec3 point, Vec3 normal) {
+      return (vertex.x - point.x) * normal.x + (vertex.y - point.y) * normal.y
+          + (vertex.z - point.z) * normal.z;
+    }
+
+    private static boolean hasArea(PortalEndpoint portal, List<Vec3> vertices) {
+      if (vertices.isEmpty()) return false;
       double area = 0;
-      previous = clipped.isEmpty() ? null : clipped.getLast();
-      for (var vertex : clipped) {
+      var previous = vertices.getLast();
+      for (var vertex : vertices) {
         area += previous.subtract(portal.center()).cross(vertex.subtract(portal.center()))
             .dot(portal.normal());
         previous = vertex;
       }
-      return area <= 1e-12 ? null : new Opening(portal, List.copyOf(clipped), null, halfWidth, halfHeight);
+      return !(area <= 1e-12);
     }
 
     Vec3 shortestPoint(Vec3 from, Vec3 to) {
