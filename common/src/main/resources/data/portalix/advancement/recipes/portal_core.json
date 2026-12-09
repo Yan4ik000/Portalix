@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "portalix:amethyst_portalix"
+        "${recipe_unlock_condition}": "portalix:portal_core"
       }
     },
     "has_ingredient_0": {
@@ -12,7 +12,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:portalix"
+            "items": "minecraft:iron_ingot"
           }
         ]
       }
@@ -22,7 +22,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:control_board"
+            "items": "minecraft:glass"
           }
         ]
       }
@@ -32,7 +32,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:magenta_dye"
+            "items": "minecraft:quartz"
           }
         ]
       }
@@ -42,7 +42,17 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:purple_dye"
+            "items": "minecraft:ender_pearl"
+          }
+        ]
+      }
+    },
+    "has_ingredient_4": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "portalix:control_board"
           }
         ]
       }
@@ -54,12 +64,13 @@
       "has_ingredient_0",
       "has_ingredient_1",
       "has_ingredient_2",
-      "has_ingredient_3"
+      "has_ingredient_3",
+      "has_ingredient_4"
     ]
   ],
   "rewards": {
     "recipes": [
-      "portalix:amethyst_portalix"
+      "portalix:portal_core"
     ]
   }
 }

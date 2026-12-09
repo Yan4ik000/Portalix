@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "portalix:amethyst_portalix"
+        "${recipe_unlock_condition}": "portalix:neon_portalix"
       }
     },
     "has_ingredient_0": {
@@ -32,7 +32,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:magenta_dye"
+            "items": "minecraft:cyan_dye"
           }
         ]
       }
@@ -42,7 +42,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:purple_dye"
+            "items": "minecraft:pink_dye"
           }
         ]
       }
@@ -59,7 +59,7 @@
   ],
   "rewards": {
     "recipes": [
-      "portalix:amethyst_portalix"
+      "portalix:neon_portalix"
     ]
   }
 }

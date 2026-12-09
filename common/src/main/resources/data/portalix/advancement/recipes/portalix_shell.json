@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "portalix:miniature_black_hole"
+        "${recipe_unlock_condition}": "portalix:portalix_shell"
       }
     },
     "has_ingredient_0": {
@@ -12,7 +12,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:obsidian"
+            "items": "minecraft:iron_ingot"
           }
         ]
       }
@@ -22,7 +22,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:ender_pearl"
+            "items": "minecraft:quartz_block"
           }
         ]
       }
@@ -32,7 +32,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:nether_star"
+            "items": "minecraft:glass"
           }
         ]
       }
@@ -48,7 +48,7 @@
   ],
   "rewards": {
     "recipes": [
-      "portalix:miniature_black_hole"
+      "portalix:portalix_shell"
     ]
   }
 }

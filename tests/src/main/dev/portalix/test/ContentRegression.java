@@ -2,6 +2,7 @@ package dev.portalix.test;
 
 import static dev.portalix.test.ServerRegressionSuite.check;
 
+import dev.portalix.PortalixMod;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalixIdentity;
 import dev.portalix.item.PortalixVariant;
@@ -9,6 +10,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -55,6 +60,15 @@ final class ContentRegression {
       check(identity.equals(PortalixIdentity.get(stack.copy())), "Copying an item lost its gun identity");
     }
     check(PortalixIdentity.get(new ItemStack(Items.IRON_INGOT)) == null, "An ordinary item became a portalix");
+    var server = world.level.getServer();
+    var advancement = server.getAdvancements().get(PortalixMod.id("recipes/control_board"));
+    check(advancement != null, "The control board recipe advancement did not load");
+    var recipe = server.getRecipeManager().byKey(ResourceKey.create(Registries.RECIPE, PortalixMod.id("control_board"))).orElseThrow();
+    var progress = world.player.getAdvancements().getOrStartProgress(advancement);
+    check(!progress.isDone(), "The recipe advancement was already granted before learning the recipe");
+    world.player.awardRecipes(List.of(recipe));
+    check(progress.isDone() && progress.getCriterion("has_the_recipe").isDone(),
+        "Learning the control board recipe did not trigger its advancement");
     BuiltinLootRegression.run(world);
   }
 
@@ -67,11 +81,14 @@ final class ContentRegression {
   private static void upgrade(RegressionWorld world, Item result, Item... materials) {
     var gun = new ItemStack(ModItems.gun(PortalixVariant.STANDARD));
     UUID identity = PortalixIdentity.ensure(gun);
+    var name = Component.literal("Custom Portalix");
+    gun.set(DataComponents.CUSTOM_NAME, name);
     var stacks = new ArrayList<ItemStack>();
     stacks.add(gun);
     for (Item material : materials) stacks.add(new ItemStack(material));
     var output = craft(world, result, stacks);
     check(identity.equals(PortalixIdentity.get(output)), "Upgrading a Portalix changed its identity");
+    check(name.equals(output.get(DataComponents.CUSTOM_NAME)), "Upgrading a Portalix lost the custom name");
   }
 
   private static void craft(RegressionWorld world, Item result, Item... ingredients) {

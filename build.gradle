@@ -70,6 +70,10 @@ subprojects {
             render_dependency_reason: 'Only the tested version is supported. Install that version or remove this optional mod.'
         ]
         inputs.properties(metadata)
+        inputs.property('recipeUnlockCondition', rootProject.recipe_unlock_condition)
+        filesMatching('data/portalix/advancement/recipes/*.json') {
+            expand(recipe_unlock_condition: rootProject.recipe_unlock_condition)
+        }
         filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml', '*.mixins.json']) {
             expand metadata
         }

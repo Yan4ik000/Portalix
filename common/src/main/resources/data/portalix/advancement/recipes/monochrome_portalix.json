@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "portalix:portal_core"
+        "${recipe_unlock_condition}": "portalix:monochrome_portalix"
       }
     },
     "has_ingredient_0": {
@@ -12,7 +12,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:iron_ingot"
+            "items": "portalix:portalix"
           }
         ]
       }
@@ -22,7 +22,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:glass"
+            "items": "portalix:control_board"
           }
         ]
       }
@@ -32,7 +32,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:quartz"
+            "items": "minecraft:black_dye"
           }
         ]
       }
@@ -42,17 +42,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:ender_pearl"
-          }
-        ]
-      }
-    },
-    "has_ingredient_4": {
-      "trigger": "minecraft:inventory_changed",
-      "conditions": {
-        "items": [
-          {
-            "items": "portalix:control_board"
+            "items": "minecraft:white_dye"
           }
         ]
       }
@@ -64,13 +54,12 @@
       "has_ingredient_0",
       "has_ingredient_1",
       "has_ingredient_2",
-      "has_ingredient_3",
-      "has_ingredient_4"
+      "has_ingredient_3"
     ]
   ],
   "rewards": {
     "recipes": [
-      "portalix:portal_core"
+      "portalix:monochrome_portalix"
     ]
   }
 }

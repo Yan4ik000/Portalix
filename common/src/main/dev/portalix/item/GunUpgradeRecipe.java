@@ -68,7 +68,7 @@ public final class GunUpgradeRecipe extends NormalCraftingRecipe {
 
   @Override
   public boolean matches(CraftingInput input, Level level) {
-    return shapeless.matches(input, level) && !baseGun(input).isEmpty();
+    return shapeless.matches(input, level) && !GunUpgrade.baseGun(input).isEmpty();
   }
 
   @Override
@@ -83,25 +83,6 @@ public final class GunUpgradeRecipe extends NormalCraftingRecipe {
 
   @Override
   public ItemStack assemble(CraftingInput input) {
-    var base = baseGun(input);
-    if (base.isEmpty()) return ItemStack.EMPTY;
-    var result = TransmuteRecipe.createWithOriginalComponents(output, base);
-    if (!result.isEmpty()) {
-      var identity = PortalixIdentity.get(base);
-      if (identity != null) result.set(PortalixIdentity.ID.get(), identity);
-      else result.remove(PortalixIdentity.ID.get());
-    }
-    return result;
-  }
-
-  private static ItemStack baseGun(CraftingInput input) {
-    ItemStack base = ItemStack.EMPTY;
-    for (var stack : input.items()) {
-      if (PortalixMod.isPortalix(stack)) {
-        if (!base.isEmpty() || stack.getCount() != 1) return ItemStack.EMPTY;
-        base = stack;
-      }
-    }
-    return base;
+    return GunUpgrade.assemble(input, base -> TransmuteRecipe.createWithOriginalComponents(output, base));
   }
 }

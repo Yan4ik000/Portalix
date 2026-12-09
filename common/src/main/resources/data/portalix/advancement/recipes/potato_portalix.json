@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "portalix:blue_portalix"
+        "${recipe_unlock_condition}": "portalix:potato_portalix"
       }
     },
     "has_ingredient_0": {
@@ -22,27 +22,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:control_board"
-          }
-        ]
-      }
-    },
-    "has_ingredient_2": {
-      "trigger": "minecraft:inventory_changed",
-      "conditions": {
-        "items": [
-          {
-            "items": "minecraft:cyan_dye"
-          }
-        ]
-      }
-    },
-    "has_ingredient_3": {
-      "trigger": "minecraft:inventory_changed",
-      "conditions": {
-        "items": [
-          {
-            "items": "minecraft:purple_dye"
+            "items": "portalix:potatos"
           }
         ]
       }
@@ -52,14 +32,12 @@
     [
       "has_the_recipe",
       "has_ingredient_0",
-      "has_ingredient_1",
-      "has_ingredient_2",
-      "has_ingredient_3"
+      "has_ingredient_1"
     ]
   ],
   "rewards": {
     "recipes": [
-      "portalix:blue_portalix"
+      "portalix:potato_portalix"
     ]
   }
 }

@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "portalix:green_portalix"
+        "${recipe_unlock_condition}": "portalix:cooling_unit"
       }
     },
     "has_ingredient_0": {
@@ -12,7 +12,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:portalix"
+            "items": "minecraft:iron_ingot"
           }
         ]
       }
@@ -22,7 +22,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:control_board"
+            "items": "minecraft:copper_ingot"
           }
         ]
       }
@@ -32,7 +32,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:lime_dye"
+            "items": "portalix:control_board"
           }
         ]
       }
@@ -42,7 +42,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:green_dye"
+            "items": "minecraft:redstone"
           }
         ]
       }
@@ -59,7 +59,7 @@
   ],
   "rewards": {
     "recipes": [
-      "portalix:green_portalix"
+      "portalix:cooling_unit"
     ]
   }
 }

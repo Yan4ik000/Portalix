@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipes": "portalix:monochrome_portalix"
+        "${recipe_unlock_condition}": "portalix:blue_portalix"
       }
     },
     "has_ingredient_0": {
@@ -32,7 +32,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:black_dye"
+            "items": "minecraft:cyan_dye"
           }
         ]
       }
@@ -42,7 +42,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:white_dye"
+            "items": "minecraft:purple_dye"
           }
         ]
       }
@@ -59,7 +59,7 @@
   ],
   "rewards": {
     "recipes": [
-      "portalix:monochrome_portalix"
+      "portalix:blue_portalix"
     ]
   }
 }

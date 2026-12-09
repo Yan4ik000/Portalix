@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "portalix:miniature_black_hole"
+        "${recipe_unlock_condition}": "portalix:potatos"
       }
     },
     "has_ingredient_0": {
@@ -12,7 +12,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:obsidian"
+            "items": "portalix:ai_module"
           }
         ]
       }
@@ -22,17 +22,7 @@
       "conditions": {
         "items": [
           {
-            "items": "minecraft:ender_pearl"
-          }
-        ]
-      }
-    },
-    "has_ingredient_2": {
-      "trigger": "minecraft:inventory_changed",
-      "conditions": {
-        "items": [
-          {
-            "items": "minecraft:nether_star"
+            "items": "minecraft:potato"
           }
         ]
       }
@@ -42,13 +32,12 @@
     [
       "has_the_recipe",
       "has_ingredient_0",
-      "has_ingredient_1",
-      "has_ingredient_2"
+      "has_ingredient_1"
     ]
   ],
   "rewards": {
     "recipes": [
-      "portalix:miniature_black_hole"
+      "portalix:potatos"
     ]
   }
 }
