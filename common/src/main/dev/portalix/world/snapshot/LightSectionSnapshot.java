@@ -2,11 +2,18 @@ package dev.portalix.world.snapshot;
 
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import net.minecraft.world.level.chunk.DataLayer;
 
 public final class LightSectionSnapshot {
   private static final int BITS = 5;
   private static final int WIDTH = 1 << BITS;
+  private static final int CACHE_SIZE = 64;
+  private static final VarHandle CACHED_COLUMN = MethodHandles.arrayElementVarHandle(Column[].class);
+  // A published snapshot can be read by several mesh workers. Each slot is a single reference
+  // to a keyed column, so racing readers can only evict each other's hints.
+  private final Column[] recent = new Column[CACHE_SIZE];
   private Node root;
   private Object owner = new Object();
 
@@ -50,16 +57,19 @@ public final class LightSectionSnapshot {
 
   private static final class Column {
     final Object owner;
+    final long position;
     final DataLayer[] layers;
     int count;
 
-    Column(Object owner) {
+    Column(Object owner, long position) {
       this.owner = owner;
+      this.position = position;
       layers = new DataLayer[WIDTH];
     }
 
     Column(Object owner, Column source) {
       this.owner = owner;
+      position = source.position;
       layers = source.layers.clone();
       count = source.count;
     }
@@ -83,19 +93,25 @@ public final class LightSectionSnapshot {
   }
 
   public DataLayer get(long section) {
-    var column = column(section & -WIDTH);
+    long position = section & -WIDTH;
+    var column = column(position, HashCommon.mix(position));
     return column == null ? null : column.layers[(int) section & (WIDTH - 1)];
   }
 
-  private Column column(long position) {
-    long hash = HashCommon.mix(position);
+  private Column column(long position, long hash) {
+    int slot = (int) hash & (CACHE_SIZE - 1);
+    var cached = (Column) CACHED_COLUMN.getOpaque(recent, slot);
+    if (cached != null && cached.position == position) return cached;
     Node node = root;
     int shift = 0;
     while (node instanceof Branch branch) {
       node = branch.children[(int) (hash >>> shift) & (WIDTH - 1)];
       shift += BITS;
     }
-    return node == null ? null : ((Leaf) node).columns.get(position);
+    if (node == null) return null;
+    var column = ((Leaf) node).columns.get(position);
+    if (column != null) CACHED_COLUMN.setOpaque(recent, slot, column);
+    return column;
   }
 
   public boolean contains(long section) {
@@ -104,19 +120,22 @@ public final class LightSectionSnapshot {
 
   public DataLayer put(long section, DataLayer layer) {
     long position = section & -WIDTH;
+    long hash = HashCommon.mix(position);
     int index = (int) section & (WIDTH - 1);
-    var previousColumn = column(position);
+    var previousColumn = column(position, hash);
     var previous = previousColumn == null ? null : previousColumn.layers[index];
     if (previous == layer) return previous;
     var column = previousColumn;
-    if (column == null) column = new Column(owner);
+    if (column == null) column = new Column(owner, position);
     else if (column.owner != owner) column = new Column(owner, column);
     column.layers[index] = layer;
     if (previous == null) column.count++;
     else if (layer == null) column.count--;
     if (column.count == 0) column = null;
-    if (column != previousColumn)
-      root = update(root, position, HashCommon.mix(position), 0, column);
+    if (column != previousColumn) {
+      root = update(root, position, hash, 0, column);
+      CACHED_COLUMN.setOpaque(recent, (int) hash & (CACHE_SIZE - 1), column);
+    }
     return previous;
   }
 

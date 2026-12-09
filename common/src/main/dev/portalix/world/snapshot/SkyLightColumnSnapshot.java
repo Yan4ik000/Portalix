@@ -2,10 +2,14 @@ package dev.portalix.world.snapshot;
 
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 
 public final class SkyLightColumnSnapshot {
   private static final int BITS = 5;
   private static final int WIDTH = 1 << BITS;
+  private static final VarHandle CACHED_LEAF = MethodHandles.arrayElementVarHandle(Leaf[].class);
+  private final Leaf[] recent = new Leaf[WIDTH];
   private Node root;
   private Object owner = new Object();
   private int defaultValue;
@@ -35,15 +39,21 @@ public final class SkyLightColumnSnapshot {
   }
 
   private static final class Leaf extends Node {
+    final long mask;
+    final long prefix;
     final Long2IntOpenHashMap columns;
 
-    Leaf(Object owner) {
+    Leaf(Object owner, long hash, int shift) {
       super(owner);
+      mask = (1L << shift) - 1;
+      prefix = hash & mask;
       columns = new Long2IntOpenHashMap();
     }
 
     Leaf(Object owner, Leaf source) {
       super(owner);
+      mask = source.mask;
+      prefix = source.prefix;
       columns = source.columns.clone();
     }
   }
@@ -67,35 +77,42 @@ public final class SkyLightColumnSnapshot {
     return new SkyLightColumnSnapshot(root, defaultValue);
   }
 
-  private Leaf leaf(long column) {
-    long hash = HashCommon.mix(column);
-    Node node = root;
-    int shift = 0;
+  private Leaf leaf(long hash) {
+    if (!(root instanceof Branch first)) return (Leaf) root;
+    int slot = (int) hash & (WIDTH - 1);
+    var cached = (Leaf) CACHED_LEAF.getOpaque(recent, slot);
+    if (cached != null && (hash & cached.mask) == cached.prefix) return cached;
+    Node node = first.children[slot];
+    int shift = BITS;
     while (node instanceof Branch branch) {
       node = branch.children[(int) (hash >>> shift) & (WIDTH - 1)];
       shift += BITS;
     }
-    return (Leaf) node;
+    var leaf = (Leaf) node;
+    if (leaf != null) CACHED_LEAF.setOpaque(recent, slot, leaf);
+    return leaf;
   }
 
   public int get(long column) {
-    var leaf = leaf(column);
+    var leaf = leaf(HashCommon.mix(column));
     return leaf == null ? defaultValue : leaf.columns.getOrDefault(column, defaultValue);
   }
 
   public int put(long column, int top) {
-    var leaf = leaf(column);
+    long hash = HashCommon.mix(column);
+    var leaf = leaf(hash);
     int previous = leaf == null ? defaultValue : leaf.columns.getOrDefault(column, defaultValue);
     if (leaf == null || !leaf.columns.containsKey(column) || previous != top)
-      root = update(root, column, HashCommon.mix(column), 0, top, false);
+      change(column, hash, top, false);
     return previous;
   }
 
   public int remove(long column) {
-    var leaf = leaf(column);
+    long hash = HashCommon.mix(column);
+    var leaf = leaf(hash);
     if (leaf == null || !leaf.columns.containsKey(column)) return defaultValue;
     int previous = leaf.columns.get(column);
-    root = update(root, column, HashCommon.mix(column), 0, 0, true);
+    change(column, hash, 0, true);
     return previous;
   }
 
@@ -103,8 +120,14 @@ public final class SkyLightColumnSnapshot {
     defaultValue = value;
   }
 
+  private void change(long column, long hash, int top, boolean remove) {
+    root = update(root, column, hash, 0, top, remove);
+    // Every cached path in this subtree starts at the same slot, including when a leaf splits.
+    CACHED_LEAF.setOpaque(recent, (int) hash & (WIDTH - 1), null);
+  }
+
   private Node update(Node node, long column, long hash, int shift, int top, boolean remove) {
-    if (node == null) node = new Leaf(owner);
+    if (node == null) node = new Leaf(owner, hash, shift);
     if (node instanceof Leaf leaf) {
       if (!remove && leaf.columns.size() == WIDTH && !leaf.columns.containsKey(column)) {
         node = new Branch(owner);
