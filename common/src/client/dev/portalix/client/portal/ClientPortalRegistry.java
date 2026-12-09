@@ -5,7 +5,6 @@ import dev.portalix.api.PortalInstance;
 import dev.portalix.client.compat.minecraft.GuiAccess;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.client.gun.sound.SoundVoiceLimiter;
-import dev.portalix.client.portal.render.PortalMarker;
 import dev.portalix.client.portal.render.PortalOpeningAnimation;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.render.ParticleView;
@@ -13,9 +12,9 @@ import dev.portalix.gun.GunPermissions;
 import dev.portalix.item.PortalixIdentity;
 import dev.portalix.network.portal.PortalOwnedStatePayload;
 import dev.portalix.network.portal.PortalStatePayload;
+import dev.portalix.network.portal.PortalStatePayload.Effects;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
-import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.sound.GunSounds;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -42,9 +41,7 @@ public final class ClientPortalRegistry {
     if (client.level == null) return false;
     for (PortalVisual portal : portals.values()) {
       if (!portal.endpoint.dimension().equals(client.level.dimension())) continue;
-      if (portal.footprint.contains(hit.getBlockPos())
-          && portal.endpoint.normal().dot(Vec3.atLowerCornerOf(hit.getDirection().getUnitVec3i())) > 0
-          && PortalAperture.containsPassage(portal.endpoint, hit.getLocation())) return true;
+      if (portal.footprint.contains(hit.getBlockPos())) return true;
     }
     return false;
   }
@@ -69,8 +66,9 @@ public final class ClientPortalRegistry {
     boolean linked = state.blue() != null && state.orange() != null;
     if (state.blue() == null && state.orange() == null) states.remove(state.gun());
     else states.put(state.gun(), snapshot);
-    if (wasLinked != linked || linked
-        && (!state.blue().equals(previous.blue()) || !state.orange().equals(previous.orange()))) {
+    boolean linkChanged = wasLinked != linked || linked
+        && (!state.blue().equals(previous.blue()) || !state.orange().equals(previous.orange()));
+    if (linkChanged) {
       PortalTopology.updateLinks(
           client.level,
           states.values().stream()
@@ -78,6 +76,7 @@ public final class ClientPortalRegistry {
               .flatMap(pair -> PortalTopology.linkPair(pair.gun(), pair.blue(), pair.orange()).stream())
               .filter(link -> link.entrance().endpoint().dimension().equals(client.level.dimension()))
               .toList());
+      if (wasLinked) client.level.entitiesForRendering().forEach(ClientPortalMovement::portalsRetired);
     }
     revision = state.revision();
     double now = time();
@@ -85,14 +84,14 @@ public final class ClientPortalRegistry {
         new Key(state.gun(), false),
         state.blue(),
         state.serverTick(),
-        linked,
+        linkChanged,
         state.effects(),
         now);
     update(
         new Key(state.gun(), true),
         state.orange(),
         state.serverTick(),
-        linked,
+        linkChanged,
         state.effects(),
         now);
   }
@@ -128,23 +127,21 @@ public final class ClientPortalRegistry {
       Key key,
       PortalInstance member,
       long serverTick,
-      boolean linked,
-      boolean effects,
+      boolean linkChanged,
+      Effects effects,
       double now) {
     PortalVisual old = portals.get(key);
     if (old != null && member != null && old.identity == member.identity()) {
-      if (!linked) old.unlink(now);
+      if (linkChanged) old.unlink(now);
       return;
     }
     if (old != null) {
-      if (effects) {
+      if (effects != Effects.NONE) {
         old.close(now);
         closing.add(old);
-        play(
-            member == null
-                ? GunSounds.PORTAL_FIZZLE
-                : old.orange ? GunSounds.PORTAL_CLOSE_ORANGE : GunSounds.PORTAL_CLOSE_BLUE,
-            old.endpoint);
+        GunSounds close = old.orange ? GunSounds.PORTAL_CLOSE_ORANGE : GunSounds.PORTAL_CLOSE_BLUE;
+        if (member == null) close = GunSounds.PORTAL_FIZZLE;
+        play(close, old.endpoint);
       }
       old.stopAmbient();
       portals.remove(key);
@@ -153,7 +150,7 @@ public final class ClientPortalRegistry {
     double age = Math.max(0, serverTick - member.bornTick()) / 20.0;
     PortalVisual visual = new PortalVisual(client, member, key.orange(), now - age, now);
     portals.put(key, visual);
-    if (effects && age < PortalOpeningAnimation.OPEN_SECONDS) {
+    if (effects == Effects.NORMAL && age < PortalOpeningAnimation.OPEN_SECONDS) {
       SoundInstance opening =
           play(
               key.orange() ? GunSounds.PORTAL_OPEN_ORANGE : GunSounds.PORTAL_OPEN_BLUE,
@@ -182,15 +179,16 @@ public final class ClientPortalRegistry {
     responses.tick();
   }
 
-  public void submit(ParticleView view, OrderedSubmitNodeCollector collection) {
+  public void submit(ParticleView view, SubmitNodeCollector collector) {
     double now = time();
     UUID heldGun = null;
-    if (!PortalSceneManager.isPortalView() && !GuiAccess.hidden(client) && GunPermissions.canUse(client.player))
+    if (!GuiAccess.hidden(client) && GunPermissions.canUse(client.player))
       heldGun = PortalixIdentity.get(client.player.getMainHandItem());
-    var markers = heldGun == null ? null : new PortalMarker.Frame();
+    var collection = collector.order(-1);
+    var markers = heldGun == null ? null : collector.order(Integer.MIN_VALUE);
     for (var entry : portals.entrySet())
-      entry.getValue().submit(now, view, collection, markers, entry.getKey().gun().equals(heldGun));
-    for (PortalVisual portal : closing) portal.submit(now, view, collection, null, false);
+      entry.getValue().submit(now, view, collection, entry.getKey().gun().equals(heldGun) ? markers : null);
+    for (PortalVisual portal : closing) portal.submit(now, view, collection, null);
   }
 
   public void stopAmbient() {

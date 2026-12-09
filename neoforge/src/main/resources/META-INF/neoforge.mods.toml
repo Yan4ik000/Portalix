@@ -1,5 +1,5 @@
 modLoader="javafml"
-loaderVersion="[11,)"
+loaderVersion="[${neoforge_loader_major},)"
 license="LicenseRef-PolyForm-Perimeter-1.0.1"
 
 [[mods]]
@@ -27,7 +27,7 @@ side="BOTH"
 [[dependencies.portalix]]
 modId="sodium"
 type="optional"
-versionRange="[${sodium_compat_version}]"
+versionRange="[${sodium_min_version},)"
 reason="${render_dependency_reason}"
 ordering="NONE"
 side="CLIENT"
@@ -35,7 +35,7 @@ side="CLIENT"
 [[dependencies.portalix]]
 modId="iris"
 type="optional"
-versionRange="[${iris_compat_version}]"
+versionRange="[${iris_min_version},)"
 reason="${render_dependency_reason}"
 ordering="NONE"
 side="CLIENT"

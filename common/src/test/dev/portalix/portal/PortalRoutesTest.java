@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.portalix.api.PortalInstance;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,10 @@ class PortalRoutesTest {
     assertNotEquals(A, copy);
     assertTrue(PortalRoutes.matches(List.of(A, B), List.of(copy, B)));
     assertEquals(List.of(), PortalRoutes.simplify(List.of(A, copy.inverse())));
+    assertEquals(List.of(B), PortalRoutes.afterCrossing(List.of(copy, B), A));
+    var fullFrame = Collections.nCopies(PortalViewLimits.CAMERA_DEPTH, A);
+    assertTrue(PortalViewLimits.canCross(fullFrame, copy.inverse()));
+    assertFalse(PortalViewLimits.canCross(fullFrame, B));
   }
 
   @Test

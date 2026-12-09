@@ -7,19 +7,16 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
 import com.mojang.blaze3d.resource.RenderTargetDescriptor;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.client.compat.PortalTerrainBackend;
 import dev.portalix.client.compat.iris.IrisPortalScene;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.mixin.scene.GameRendererAccessor;
 import dev.portalix.client.mixin.scene.LevelRendererAccessor;
-import dev.portalix.client.mixin.scene.LightmapRenderStateExtractorAccessor;
 import dev.portalix.client.mixin.scene.MinecraftAccessor;
 import dev.portalix.client.portal.clip.PortalClipping;
 import dev.portalix.client.portal.scene.PortalSceneCamera;
 import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.client.portal.scene.SceneTerrainChanges;
 import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -43,8 +40,7 @@ import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.state.LightmapRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
-import net.minecraft.server.level.ChunkTrackingView;
-import net.minecraft.world.level.ChunkPos;
+import net.minecraft.core.BlockPos;
 
 @SuppressWarnings("try")
 public final class MinecraftSceneRenderer implements AutoCloseable {
@@ -101,8 +97,8 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     return target;
   }
 
-  public GpuTextureView lightmap() {
-    return lightmap.getTextureView();
+  public Lightmap lightmap() {
+    return lightmap;
   }
 
   public QuadParticleRenderState particleState(QuadParticleGroup group) {
@@ -154,26 +150,8 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
       renderer.getSectionOcclusionGraph().schedulePropagationFrom(section);
   }
 
-  public void consumeChunkEvents(SceneTerrainChanges events) {
-    if (!PortalTerrainBackend.usesVanillaChunkEvents()) return;
-    var area = ((LevelRendererAccessor) renderer).portalix$viewArea();
-    if (area == null) return;
-    var graph = renderer.getSectionOcclusionGraph();
-    for (long added : events.addedLoadedChunks) graph.onChunkReadyToRender(ChunkPos.unpack(added));
-    var center = area.getCameraSectionPos();
-    int radius = area.getViewDistance();
-    for (long removed : events.removedLoadedChunks) {
-      if (ChunkTrackingView.isInViewDistance(center.x(), center.z(), radius,
-          ChunkPos.getX(removed), ChunkPos.getZ(removed))) {
-        graph.invalidate();
-        break;
-      }
-    }
-    for (long added : events.addedEmptySections) {
-      var section = area.getRenderSection(added);
-      if (section != null) graph.schedulePropagationFrom(section);
-    }
-    for (long removed : events.removedEmptySections) renderer.onSectionBecomingNonEmpty(removed);
+  public boolean isSectionVisible(BlockPos position) {
+    return renderer.isSectionCompiledAndVisible(position);
   }
 
   public Binding bind() {
@@ -195,10 +173,13 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     }
   }
 
+  public void attachTerrain() {
+    PortalTerrainBackend.attach(renderer, terrainOwner);
+  }
+
   public void extract(DeltaTracker delta, PortalSceneCamera camera, boolean visible) {
     try (var dispatcherScope = new SceneDispatcherScope(); var irisScope = iris.extract()) {
       var client = Minecraft.getInstance();
-      PortalTerrainBackend.attach(renderer, terrainOwner);
       if (PortalSceneManager.consumeTerrainPreparationChange())
         ((SceneExtractorAccess) renderer).portalix$invalidateView();
       var access = (LevelRendererAccessor) renderer;
@@ -214,15 +195,7 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
         access.portalix$cullTerrain(camera, camera.getCullFrustum(), client.player.isSpectator());
       renderer.update(camera);
       if (!visible) return;
-      var lightExtractor = ((GameRendererAccessor) game).portalix$lightmapExtractor();
-      var lightAccess = (LightmapRenderStateExtractorAccessor) lightExtractor;
-      boolean lightDirty = lightAccess.portalix$needsUpdate();
-      lightAccess.portalix$needsUpdate(true);
-      try {
-        lightExtractor.extract(lightmapState, partialTick);
-      } finally {
-        lightAccess.portalix$needsUpdate(lightDirty);
-      }
+      SceneLightmapState.extract(game, lightmapState, partialTick);
       renderer.extractLevel(delta, camera, partialTick);
       particles.values().removeIf(group -> !state.particlesRenderState.particles.contains(group));
     }
@@ -233,6 +206,7 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
   }
 
   public void render(DeltaTracker delta, Camera camera, PortalEndpoint exit, int width, int height) {
+    SceneClouds.shareTexture(terrainOwner, renderer);
     Minecraft client = Minecraft.getInstance();
     var access = (LevelRendererAccessor) renderer;
     var outline = access.portalix$outlineTarget();

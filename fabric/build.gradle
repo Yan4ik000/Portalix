@@ -1,14 +1,23 @@
 import java.util.jar.Manifest
+import net.fabricmc.loom.task.RemapJarTask
+import net.fabricmc.loom.task.prod.AbstractProductionRunTask
+import net.fabricmc.loom.task.prod.ClientProductionRunTask
+import net.fabricmc.loom.task.prod.ServerProductionRunTask
 import net.fabricmc.loom.util.ZipReprocessorUtil
 
-plugins {
-    id 'net.fabricmc.fabric-loom'
+abstract class RegressionClientRun extends ClientProductionRunTask {
+    // Keep Gradle from treating the prepared options as stale task outputs.
+    @Override
+    @Internal
+    abstract DirectoryProperty getRunDir()
 }
+
+apply plugin: rootProject.fabricLoomPlugin
 
 rootProject.addMinecraftSources(sourceSets.main, 'common/src/main')
 
 loom {
-    accessWidenerPath = new File(rootProject.minecraftSourcesDir, 'common/main/resources/portalix.accesswidener')
+    accessWidenerPath = rootProject.minecraftSourceFile('common/main/resources/portalix.accesswidener')
     splitEnvironmentSourceSets()
     mods {
         portalix {
@@ -22,20 +31,26 @@ loom {
     }
 }
 
+tasks.withType(JavaExec).configureEach {
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
 rootProject.addMinecraftSources(sourceSets.client, 'common/src/client')
-rootProject.addMinecraftSources(sourceSets.client, 'common/src/compat')
 
 dependencies {
     minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_api_version}"
-    clientCompileOnly "maven.modrinth:modmenu:${rootProject.modmenu_version}"
-    clientCompileOnly "maven.modrinth:sodium:${rootProject.sodium_version}"
-    clientCompileOnly "maven.modrinth:iris:${rootProject.iris_version}"
-    clientCompileOnly "maven.modrinth:asyncparticles:${rootProject.asyncparticles_version}"
+    if (rootProject.remappedMinecraft) mappings loom.officialMojangMappings()
+    def mod = rootProject.remappedMinecraft ? 'modImplementation' : 'implementation'
+    add(mod, "net.fabricmc:fabric-loader:${rootProject.loader_version}")
+    add(mod, "net.fabricmc.fabric-api:fabric-api:${rootProject.fabric_api_version}")
+    def optionalMod = rootProject.remappedMinecraft ? 'modClientCompileOnly' : 'clientCompileOnly'
+    add(optionalMod, "maven.modrinth:modmenu:${rootProject.modmenu_version}")
+    add(optionalMod, "maven.modrinth:sodium:${rootProject.sodium_version}")
+    add(optionalMod, "maven.modrinth:iris:${rootProject.iris_version}")
+    add(optionalMod, "maven.modrinth:asyncparticles:${rootProject.asyncparticles_version}")
 }
 
-tasks.named('jar', Jar) {
+tasks.named(releaseArchiveTask, org.gradle.jvm.tasks.Jar) {
     doLast {
         // Loom writes the client-only entries in filesystem order.
         ZipReprocessorUtil.transformZipEntry(archiveFile.get().asFile.toPath(), 'META-INF/MANIFEST.MF') { bytes ->
@@ -51,8 +66,16 @@ tasks.named('jar', Jar) {
     }
 }
 
+apply from: rootProject.file('gradle/render-compat.gradle')
+
 apply from: rootProject.file('gradle/testing/client-tests.gradle')
 apply from: rootProject.file('gradle/testing/fabric-regression.gradle')
+if (rootProject.remappedMinecraft && rootProject.regressionPackaged) {
+    ext.fabricProductionTasks = [remapJar: RemapJarTask, run: AbstractProductionRunTask,
+        client: RegressionClientRun, server: ServerProductionRunTask]
+    apply from: rootProject.file('gradle/testing/fabric-production-regression.gradle')
+}
+apply from: rootProject.file('gradle/testing/fabric-gametest.gradle')
 apply from: rootProject.file('gradle/testing/release-contracts.gradle')
 apply from: rootProject.file('gradle/testing/packaged-regression.gradle')
 

@@ -24,7 +24,7 @@ final class EntitySceneView {
   boolean ready() {
     var window = client.getWindow();
     var presented = FrameCapture.presentation();
-    if (GuiAccess.screen(client) != null || GuiAccess.overlay(client) != null || window.isMinimized()
+    if (GuiAccess.screen(client) != null || RegressionGraphics.hasOverlay(client) || window.isMinimized()
         || !client.player.onGround() || !client.levelRenderer.hasRenderedAllSections()
         || presented.frameId() <= firstFrame || presented.camera() == null
         || presented.camera().position().distanceTo(client.player.getEyePosition()) > .1) return false;

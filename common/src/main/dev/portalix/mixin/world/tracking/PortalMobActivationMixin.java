@@ -2,6 +2,7 @@ package dev.portalix.mixin.world.tracking;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -23,7 +24,7 @@ abstract class PortalMobActivationMixin {
     double distance = original.call(observer, entity);
     int activeRadius = entity.getType().getCategory().getNoDespawnDistance();
     if (distance < (double) activeRadius * activeRadius) return distance;
-    long chunk = entity.chunkPosition().pack();
+    long chunk = ChunkPositions.pack(entity.chunkPosition());
     var position = entity.position();
     for (var player : entity.level().players()) {
       if (player instanceof ServerPlayer server) {

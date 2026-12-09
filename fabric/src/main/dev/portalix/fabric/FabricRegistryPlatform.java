@@ -3,7 +3,6 @@ package dev.portalix.fabric;
 import dev.portalix.platform.RegistryPlatform;
 import java.util.List;
 import java.util.function.Supplier;
-import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -23,8 +22,6 @@ public final class FabricRegistryPlatform implements RegistryPlatform {
 
   @Override
   public void appendItems(ResourceKey<CreativeModeTab> tab, List<Supplier<Item>> items) {
-    CreativeModeTabEvents.modifyOutputEvent(tab).register(entries -> {
-      for (var item : items) entries.accept(item.get());
-    });
+    FabricCreativeTabs.appendItems(tab, items);
   }
 }

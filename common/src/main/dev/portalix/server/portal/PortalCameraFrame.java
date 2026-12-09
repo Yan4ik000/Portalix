@@ -6,7 +6,6 @@ import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.geometry.PortalTransform;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -44,17 +43,14 @@ final class PortalCameraFrame {
   public void crossed(PortalLink link) {
     nextValidation = 0;
     returning = false;
-    var rebased = new ArrayList<PortalLink>(frame.size() + 1);
-    rebased.add(link.inverse());
-    rebased.addAll(frame);
-    frame = PortalRoutes.simplify(rebased);
+    frame = PortalRoutes.afterCrossing(frame, link);
     if (frame.size() > PortalViewLimits.CAMERA_DEPTH) clear();
   }
 
   public boolean request(List<PortalLink> candidate, List<PortalLink> eyePath, Vec3 previousEye,
       Vec3 bodyEye, double boomReach, double eyeAllowance, Predicate<PortalLink> eligible) {
     for (int index = 1; index < candidate.size(); index++)
-      if (PortalRoutes.sameIdentity(candidate.get(index - 1).inverse(), candidate.get(index)))
+      if (PortalRoutes.areInverse(candidate.get(index - 1), candidate.get(index)))
         return false;
     if (!prefix(candidate, frame)) {
       if (!reachable(candidate, eyePath, previousEye, bodyEye, boomReach, eyeAllowance, eligible)) return false;

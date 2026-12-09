@@ -5,6 +5,7 @@ import static dev.portalix.client.gun.model.GunVertexSkinning.SOURCE_TO_MODEL;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.portalix.PortalixMod;
 import dev.portalix.client.compat.iris.IrisDrawContext;
+import dev.portalix.client.compat.minecraft.MinecraftItemRendering;
 import dev.portalix.client.platform.ClientPlatform;
 import dev.portalix.item.PortalixVariant;
 import java.util.ArrayList;
@@ -87,7 +88,7 @@ final class GunModelRenderer {
             prepared.bone >= 0 ? GunModel.PoseLease.IMMUTABLE : model.retain(matrices);
         try {
           ClientPlatform.INSTANCE.submit(collector,
-              pass.hasBlending()
+              MinecraftItemRendering.hasBlending(pass)
                   ? ClientPlatform.Phase.TRANSLUCENT_CUSTOM_GEOMETRY
                   : ClientPlatform.Phase.SOLID,
               new GunMeshFeatureRenderer.Submit(

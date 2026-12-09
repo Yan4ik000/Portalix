@@ -4,7 +4,7 @@ import dev.portalix.client.world.RetainedChunkAccess;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.ChunkPos;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 public final class PortalTerrainColumns {
@@ -31,18 +31,18 @@ public final class PortalTerrainColumns {
   }
 
   public long[] get(int x, int z) {
-    return columns.get(ChunkPos.pack(x, z));
+    return columns.get(ChunkPositions.pack(x, z));
   }
 
   public void replace(int x, int z, LevelChunkSection[] sections) {
     var occupied = new long[(height + Long.SIZE - 1) / Long.SIZE];
     for (int i = 0; i < sections.length; i++)
       if (!sections[i].hasOnlyAir()) occupied[i / Long.SIZE] |= 1L << (i % Long.SIZE);
-    columns.put(ChunkPos.pack(x, z), occupied);
+    columns.put(ChunkPositions.pack(x, z), occupied);
   }
 
   public void remove(int x, int z) {
-    columns.remove(ChunkPos.pack(x, z));
+    columns.remove(ChunkPositions.pack(x, z));
   }
 
   public void setEmpty(int x, int y, int z, boolean empty) {

@@ -16,7 +16,7 @@ public final class PortalEntityFunneling {
   private PortalEntityFunneling() {}
 
   public static void tick(Entity entity) {
-    if (!entity.typeHolder().is(PHYSICS_PROPS)
+    if (!entity.getType().builtInRegistryHolder().is(PHYSICS_PROPS)
         || (entity.level().isClientSide() && !entity.isLocalInstanceAuthoritative())) return;
     if (PortalTopology.links(entity.level()).isEmpty()) return;
     var velocity = entity.getDeltaMovement();

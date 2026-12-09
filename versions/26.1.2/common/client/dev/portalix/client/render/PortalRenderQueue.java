@@ -90,7 +90,12 @@ public final class PortalRenderQueue {
     if (batches != null) batches.values().forEach(Batch::draw);
   }
 
+  public void clear(Phase phase) {
+    var batches = phases.get(phase);
+    if (batches != null) batches.values().forEach(Batch::clear);
+  }
+
   public void clear() {
-    phases.values().forEach(batches -> batches.values().forEach(Batch::clear));
+    phases.keySet().forEach(this::clear);
   }
 }

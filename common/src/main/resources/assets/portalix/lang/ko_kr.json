@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "물체 잡기 / 놓기",
   "key.portalix.reset": "포털 초기화",
+  "subtitles.portalix.drying_warning": "포털건 경고음",
   "subtitles.portalix.fire_blue": "Portalix가 주 포털을 발사함",
   "subtitles.portalix.fire_orange": "Portalix가 보조 포털을 발사함",
   "subtitles.portalix.invalid": "포털을 설치할 수 없음",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "물체를 잡을 수 없음",
   "subtitles.portalix.portal_traverse": "포털 통과",
   "item.portalix.portalix": "포털 건",
-  "item.portalix.orange_portalix": "포털 건",
-  "item.portalix.blue_portalix": "포털 건",
+  "item.portalix.orange_portalix": "주황색 포털 건",
+  "item.portalix.blue_portalix": "파란색 포털 건",
   "item.portalix.green_portalix": "초록색 포털 건",
   "item.portalix.amethyst_portalix": "자수정색 포털 건",
   "item.portalix.neon_portalix": "네온 포털 건",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Portalix 조준선",
   "options.portalix.own_portal_distance": "내 포털 너머의 렌더 거리 (청크)",
   "options.portalix.other_portal_distance": "다른 플레이어의 포털 너머 렌더 거리 (청크)",
-  "options.portalix.distance_warning": "16청크를 초과하면 포털이 열릴 때 화면이 심하게 끊길 수 있습니다.",
+  "options.portalix.preview_limit": "현재 포털 너머의 시야 거리 제한(청크): %s",
+  "options.portalix.recursion_depth": "포털 중첩 단계",
   "options.portalix.portal_ambient_sound": "지속적인 포털 소리",
   "options.portalix.save_error": "Portalix 설정 파일을 저장하지 못했습니다."
 }

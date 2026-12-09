@@ -35,10 +35,27 @@ configurations {
 
 def profileId = rootProject.regressionProfileId
 def profile = rootProject.regressionProfile
-ext.regressionRunDirectory = layout.buildDirectory.dir("run/regression/${rootProject.regressionModeDirectory}${profileId}")
-ext.regressionReportDirectory = rootProject.layout.buildDirectory.dir("reports/regression/${rootProject.regressionModeDirectory}${profileId}")
-ext.benchmarkRunDirectory = layout.buildDirectory.dir("run/benchmarks/${rootProject.regressionModeDirectory}${profileId}")
-ext.benchmarkReportDirectory = rootProject.layout.buildDirectory.dir("reports/benchmarks/${rootProject.regressionModeDirectory}${profileId}")
+ext.regressionRunDirectory = layout.buildDirectory.dir("run/regression/${rootProject.regressionModeDirectory(false)}${profileId}")
+ext.regressionReportDirectory = rootProject.layout.buildDirectory.dir("reports/regression/${rootProject.regressionModeDirectory(false)}${profileId}")
+ext.benchmarkRunDirectory = layout.buildDirectory.dir("run/benchmarks/${rootProject.regressionModeDirectory(true)}${profileId}")
+ext.benchmarkReportDirectory = rootProject.layout.buildDirectory.dir("reports/benchmarks/${rootProject.regressionModeDirectory(true)}${profileId}")
+
+ext.regressionClientProperties = { boolean benchmark ->
+    def values = [
+        profile: profileId,
+        clientTest: benchmark ? rootProject.regressionBenchmarkSelection : rootProject.regressionClientTestSelection,
+        diagnostics: rootProject.regressionDiagnostics,
+        transparency: rootProject.regressionTransparency,
+        shaderPack: rootProject.regressionShaderPack.name,
+        reportDir: (benchmark ? benchmarkReportDirectory : regressionReportDirectory).get().asFile.absolutePath
+    ]
+    if (benchmark) ['benchmarkRenderDistance', 'pregeneratedRegions'].each { name ->
+        def value = rootProject.providers.gradleProperty(name).orNull
+        if (value != null) values[name] = value
+    }
+    values.collectEntries { name, value -> [("portalix.test.${name}".toString()): value] } +
+        rootProject.regressionEnvironmentProperties
+}
 
 ['Regression': false, 'Benchmark': true].each { kind, benchmark ->
     tasks.register("prepare${kind}Client", PrepareRegressionRun) {
@@ -46,7 +63,9 @@ ext.benchmarkReportDirectory = rootProject.layout.buildDirectory.dir("reports/be
         clientTestSelection = benchmark ? rootProject.regressionBenchmarkSelection : rootProject.regressionClientTestSelection
         loaderName = profile.loader
         moduleName = project.name
+        minecraftVersion = rootProject.minecraft_version
         backend = profile.backend
+        sodium = profile.renderer != 'native'
         shaders = profile.renderer == 'sodium-iris'
         shaderPackName = rootProject.regressionShaderPack.name
         shaderPackUrl = rootProject.regressionShaderPack.url
@@ -55,7 +74,7 @@ ext.benchmarkReportDirectory = rootProject.layout.buildDirectory.dir("reports/be
         runDirectory = benchmark ? benchmarkRunDirectory : regressionRunDirectory
         reportDirectory = benchmark ? benchmarkReportDirectory : regressionReportDirectory
         shaderCacheDirectory = rootProject.layout.projectDirectory.dir(".gradle/regression-assets/${rootProject.minecraft_version}")
-        minecraftClasspath.from(sourceSets.main.compileClasspath)
+        minecraftClasspath.from(configurations.runtimeClasspath)
     }
 
     tasks.register("verify${kind}Log", VerifyRegressionLog) {

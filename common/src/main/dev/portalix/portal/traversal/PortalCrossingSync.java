@@ -1,6 +1,7 @@
 package dev.portalix.portal.traversal;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import dev.portalix.network.ModNetworking;
@@ -186,10 +187,20 @@ public final class PortalCrossingSync {
       ModNetworking.sendToPlayer(observer, payload);
       return;
     }
-    // Carry snapshots must follow the native pose and crossing that define their coordinate frame.
+    outgoing.updates.computeIfAbsent(observer, ignored -> new ArrayList<>())
+        .add(new ClientboundCustomPayloadPacket(payload));
+  }
+
+  public static void sendAfterCrossing(
+      Entity entity, ServerPlayer observer, Packet<? super ClientGamePacketListener> packet) {
+    if (!pending(entity)) {
+      observer.connection.send(packet);
+      return;
+    }
+    var outgoing = EntityPortalState.of(entity).outgoing;
     outgoing.updates
         .computeIfAbsent(observer, ignored -> new ArrayList<>())
-        .add(new ClientboundCustomPayloadPacket(payload));
+        .add(packet);
   }
 
   public static void afterTracking(

@@ -24,7 +24,8 @@ abstract class PortalScreenEffectsMixin {
   private static void portalix$blockingState(
       Player player, CallbackInfoReturnable<BlockState> cir) {
     if (PortalCameraEnvironment.applies(player)) {
-      var block = PortalCameraEnvironment.blockingBlock(player);
+      var block = PortalCameraEnvironment.blockingBlock(
+          player, (state, position, eye) -> state.isViewBlocking(player.level(), position));
       cir.setReturnValue(block == null ? null : block.state());
     }
   }
@@ -43,6 +44,7 @@ abstract class PortalScreenEffectsMixin {
         : original.call(player, tag);
   }
 
+  // NeoForge delegates water and custom fluid overlays to renderFluid.
   @WrapOperation(
       method = {"renderWater", "renderFluid"},
       at =

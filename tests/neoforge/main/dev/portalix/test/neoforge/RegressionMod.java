@@ -19,7 +19,6 @@ import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
-import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 import net.neoforged.neoforge.network.ConfigSync;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -46,9 +45,7 @@ public final class RegressionMod {
         else chunk.setData(type, value);
       }
     });
-    NeoForge.EVENT_BUS.addListener((BreakBlockEvent event) -> {
-      if (!PlacementTestHooks.beforeBreak(event.getPlayer(), event.getPos())) event.setCanceled(true);
-    });
+    RegressionBreakEvents.register();
     NeoForge.EVENT_BUS.addListener((BlockDropsEvent event) ->
         PlacementTestHooks.afterBreak(event.getBreaker(), event.getPos()));
     NeoForge.EVENT_BUS.addListener((ChunkWatchEvent.Watch event) ->

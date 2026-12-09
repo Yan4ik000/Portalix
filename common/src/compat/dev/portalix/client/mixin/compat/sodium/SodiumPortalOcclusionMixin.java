@@ -7,7 +7,6 @@ import java.util.Arrays;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.BuiltSectionInfo;
 import net.minecraft.core.SectionPos;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,9 +15,6 @@ import org.spongepowered.asm.mixin.injection.At;
 @Pseudo
 @Mixin(value = RenderSection.class, remap = false)
 abstract class SodiumPortalOcclusionMixin {
-  @Shadow @Final private int chunkX;
-  @Shadow @Final private int chunkY;
-  @Shadow @Final private int chunkZ;
   @Shadow private long[] visibilityData;
 
   @ModifyExpressionValue(
@@ -33,7 +29,9 @@ abstract class SodiumPortalOcclusionMixin {
 
   @ModifyReturnValue(method = "getVisibilityData", at = @At("RETURN"))
   private long[] portalix$opening(long[] original) {
-    return PortalOcclusionOpenings.contains(SectionPos.asLong(chunkX, chunkY, chunkZ))
+    var section = (RenderSection) (Object) this;
+    long position = SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+    return PortalOcclusionOpenings.contains(position)
         ? BuiltSectionInfo.EMPTY.visibilityData
         : original;
   }

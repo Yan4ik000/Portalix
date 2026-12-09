@@ -2,18 +2,17 @@ package dev.portalix.client.mixin.compat.sodium;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.blaze3d.shaders.ShaderType;
 import dev.portalix.client.compat.ShaderBackend;
 import dev.portalix.client.compat.sodium.SodiumShaderAbi;
-import dev.portalix.client.portal.clip.PortalClipShaders;
 import dev.portalix.client.portal.clip.PortalClipping;
-import java.util.WeakHashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 import net.caffeinemc.mods.sodium.client.gl.shader.GlProgram;
 import net.caffeinemc.mods.sodium.client.gl.shader.GlShader;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderConstants;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderLoader;
 import net.caffeinemc.mods.sodium.client.gl.shader.ShaderParser;
+import net.caffeinemc.mods.sodium.client.gl.shader.ShaderType;
 import net.caffeinemc.mods.sodium.client.gl.shader.uniform.GlUniformBlock;
 import net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.shader.ChunkShaderInterface;
@@ -40,19 +39,11 @@ abstract class SodiumShaderMixin {
           "Lnet/caffeinemc/mods/sodium/client/gl/shader/ShaderLoader;loadShader(Lnet/caffeinemc/mods/sodium/client/gl/shader/ShaderType;Lnet/minecraft/resources/Identifier;Lnet/caffeinemc/mods/sodium/client/gl/shader/ShaderConstants;)Lnet/caffeinemc/mods/sodium/client/gl/shader/GlShader;"),
       require = 2,
       allow = 2)
-  private GlShader portalix$clipShader(net.caffeinemc.mods.sodium.client.gl.shader.ShaderType type,
+  private GlShader portalix$clipShader(ShaderType type,
       Identifier name, ShaderConstants constants, Operation<GlShader> original) {
     var parsed = ShaderParser.parseShader(ShaderLoader.getShaderSource(name), constants);
-    int versionEnd = parsed.src().indexOf('\n');
-    String source = parsed.src().substring(0, versionEnd + 1) + "#define PORTALIX_CLIP\n"
-        + (type == net.caffeinemc.mods.sodium.client.gl.shader.ShaderType.VERTEX
-            ? "uniform bool " + SodiumShaderAbi.SEPARATE_OCCLUSION + ";\n" : "")
-        + parsed.src().substring(versionEnd + 1);
-    ShaderType stage = type == net.caffeinemc.mods.sodium.client.gl.shader.ShaderType.VERTEX
-        ? ShaderType.VERTEX : ShaderType.FRAGMENT;
-    var id = name.withPath(path -> path.substring(0, path.length() - 4));
-    return new GlShader(type, name,
-        new ShaderParser.ParsedShader(PortalClipShaders.shader(id, source, stage), parsed.includeIds()));
+    var source = SodiumShaderAbi.clipLegacy(name, parsed.src(), type == ShaderType.VERTEX);
+    return new GlShader(type, name, new ShaderParser.ParsedShader(source, parsed.includeIds()));
   }
 
   @Inject(method = "begin", at = @At("TAIL"))

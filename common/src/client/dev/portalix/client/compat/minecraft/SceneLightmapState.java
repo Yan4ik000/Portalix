@@ -1,5 +1,8 @@
 package dev.portalix.client.compat.minecraft;
 
+import dev.portalix.client.mixin.scene.GameRendererAccessor;
+import dev.portalix.client.mixin.scene.LightmapRenderStateExtractorAccessor;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.LightmapRenderState;
 import org.joml.Vector3f;
 
@@ -15,6 +18,18 @@ final class SceneLightmapState {
   private final Vector3f ambientColor = new Vector3f();
   private final Vector3f nightVisionColor = new Vector3f();
   private boolean initialized;
+
+  static void extract(GameRenderer renderer, LightmapRenderState state, float partialTick) {
+    var extractor = ((GameRendererAccessor) renderer).portalix$lightmapExtractor();
+    var access = (LightmapRenderStateExtractorAccessor) extractor;
+    boolean dirty = access.portalix$needsUpdate();
+    access.portalix$needsUpdate(true);
+    try {
+      extractor.extract(state, partialTick);
+    } finally {
+      access.portalix$needsUpdate(dirty);
+    }
+  }
 
   public boolean update(LightmapRenderState state) {
     if (!state.needsUpdate) return false;

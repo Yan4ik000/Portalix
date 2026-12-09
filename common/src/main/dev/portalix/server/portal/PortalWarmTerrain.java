@@ -1,5 +1,6 @@
 package dev.portalix.server.portal;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.PortalViewTransition;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -51,10 +52,10 @@ final class PortalWarmTerrain {
     while (keys.hasNext()) {
       long key = keys.nextLong();
       int x = ChunkPos.getX(key), z = ChunkPos.getZ(key);
-      if (!ChunkTrackingView.isWithinDistance(center.x(), center.z(), limit, x, z, true)) continue;
+      if (!ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), limit, x, z, true)) continue;
       var previous = columns.get(key);
       if (previous == null && (columns.size() >= width * width || !primary.contains(x, z)
-          && !ChunkTrackingView.isWithinDistance(center.x(), center.z(), sourceRadius, x, z, true))) continue;
+          && !ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), sourceRadius, x, z, true))) continue;
       if (!current.test(key)) continue;
       if (previous == null) acquire.accept(key);
       else retiring.remove(key);
@@ -63,7 +64,7 @@ final class PortalWarmTerrain {
         columns.put(key, departure);
       }
       departure.columns.add(key);
-      while (!ChunkTrackingView.isWithinDistance(center.x(), center.z(), departure.radius, x, z, true))
+      while (!ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), departure.radius, x, z, true))
         departure.radius++;
     }
     departure.remaining = departure.radius;
@@ -87,7 +88,7 @@ final class PortalWarmTerrain {
       var remaining = departure.columns.iterator();
       while (remaining.hasNext()) {
         long key = remaining.nextLong();
-        if (radius > 0 && ChunkTrackingView.isWithinDistance(departure.center.x(), departure.center.z(),
+        if (radius > 0 && ChunkTrackingView.isWithinDistance(ChunkPositions.x(departure.center), ChunkPositions.z(departure.center),
             radius, ChunkPos.getX(key), ChunkPos.getZ(key), true)) continue;
         remaining.remove();
         retiring.add(key);

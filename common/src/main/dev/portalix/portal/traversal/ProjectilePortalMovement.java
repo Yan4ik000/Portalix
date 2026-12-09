@@ -1,5 +1,6 @@
 package dev.portalix.portal.traversal;
 
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.PortalLink;
@@ -24,6 +25,8 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 public final class ProjectilePortalMovement {
+  private static final ScopedValue<ArrowArrival> ARROW_ARRIVAL = ScopedValue.newInstance();
+
   private ProjectilePortalMovement() {}
 
   static List<PortalLink> tether(FishingHook hook) {
@@ -140,15 +143,34 @@ public final class ProjectilePortalMovement {
       var segment = trace.segments().get(i);
       distance += segment.from().distanceTo(segment.to());
       Vec3 plane = segment.to();
-      step.accept(
-          BlockHitResult.miss(
-              plane,
-              Direction.getApproximateNearest(arrow.getDeltaMovement()),
-              BlockPos.containing(plane)));
+      var boundary = BlockHitResult.miss(
+          plane, Direction.getApproximateNearest(arrow.getDeltaMovement()), BlockPos.containing(plane));
+      if (i == 0) step.accept(boundary);
+      else stepFromExit(arrow, boundary, step);
       if (!arrow.isAlive() || arrow.position().distanceToSqr(plane) > 1e-12) return;
       cross(arrow, trace.links().get(i), plane, Math.clamp(distance / movementLength, 0, 1));
     }
-    step.accept((BlockHitResult) trace.hit());
+    stepFromExit(arrow, (BlockHitResult) trace.hit(), step);
+  }
+
+  private static void stepFromExit(AbstractArrow arrow, BlockHitResult hit, Consumer<BlockHitResult> step) {
+    ScopedValue.where(ARROW_ARRIVAL, new ArrowArrival(arrow)).run(() -> step.accept(hit));
+  }
+
+  public static boolean consumeArrowArrival(Entity source) {
+    var arrival = ARROW_ARRIVAL.orElse(null);
+    if (arrival == null || arrival.arrow != source || arrival.consumed) return false;
+    arrival.consumed = true;
+    return true;
+  }
+
+  private static final class ArrowArrival {
+    final AbstractArrow arrow;
+    boolean consumed;
+
+    ArrowArrival(AbstractArrow arrow) {
+      this.arrow = arrow;
+    }
   }
 
   public static void cross(Entity projectile, PortalLink link, Vec3 before, double fraction) {
@@ -156,6 +178,7 @@ public final class ProjectilePortalMovement {
     Vec3 after = link.transform().point(before);
     Vec3 velocity = link.transform().vector(projectile.getDeltaMovement());
     Vec3 previous = new Vec3(projectile.xo, projectile.yo, projectile.zo);
+    if (!projectile.level().isClientSide()) ((Access) projectile).portalix$leaveOwner();
     projectile.setPos(after);
     projectile.setDeltaMovement(velocity);
     var angles = PortalEntityAngles.transform(projectile, link.transform(), beforeYaw, beforePitch);
@@ -168,9 +191,7 @@ public final class ProjectilePortalMovement {
     projectile.xRotO = previousAngles.pitch();
     Vec3 earlierRenderFeet = EntityMotion.rebaseHistory(
         projectile, link, before, after, previous, 0, fraction);
-    projectile.resetFallDistance();
     var movement = EntityPortalState.of(projectile);
-    movement.fallImmune = true;
     PortalEntityMovement.publishCrossing(
         projectile,
         new PortalEntityMovement.Crossing(
@@ -218,6 +239,8 @@ public final class ProjectilePortalMovement {
 
   public interface Access {
     State portalix$projectileState();
+
+    void portalix$leaveOwner();
   }
 
   public interface Guided {

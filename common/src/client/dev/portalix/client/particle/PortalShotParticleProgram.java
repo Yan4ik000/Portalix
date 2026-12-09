@@ -175,14 +175,14 @@ final class PortalShotParticleProgram {
   private static Operator compileOperator(JsonObject fields) {
     String operator = name(fields);
     if (operator.equals("Lifespan Decay")) {
-      return (collection, time, _, _, _, _) ->
+      return (collection, time, dt, control, previousControl, offset) ->
           collection.particles.removeIf(particle -> particle.expired(time));
     }
     if (operator.equals("Alpha Fade and Decay")) {
       float inStart = scalar(fields, "start_fade_in_time"), inEnd = scalar(fields, "end_fade_in_time");
       float outStart = scalar(fields, "start_fade_out_time"), outEnd = scalar(fields, "end_fade_out_time");
       float startAlpha = scalar(fields, "start_alpha"), endAlpha = scalar(fields, "end_alpha");
-      return (collection, time, _, _, _, _) -> collection.particles.removeIf(particle -> {
+      return (collection, time, dt, control, previousControl, offset) -> collection.particles.removeIf(particle -> {
         if (particle.expired(time)) return true;
         float life = (time - particle.birth) / particle.life;
         float alpha = life < inEnd ? fade(life, inStart, inEnd, startAlpha, 1.0F)

@@ -5,22 +5,27 @@ import static dev.portalix.test.ServerRegressionSuite.check;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.portalix.carry.CarryBindings;
 import dev.portalix.gun.GunFireTiming;
+import dev.portalix.gun.GunMoisture;
+import dev.portalix.gun.GunMuzzle;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalixIdentity;
 import dev.portalix.item.PortalixVariant;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
+import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.portal.traversal.PortalEntityMovement;
 import dev.portalix.server.PortalServerEvents;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 final class GunAccessRegression implements ServerRegressionSuite.Scenario {
@@ -86,12 +91,29 @@ final class GunAccessRegression implements ServerRegressionSuite.Scenario {
         var pair = links(trustedGun);
         check(pair.size() == 2, "An allowlisted player could not create a portal pair");
         checkDeniedTraversal(pair.getFirst());
+        peer.player.setItemSlot(EquipmentSlot.MAINHAND, world.player.getMainHandItem().copy());
+        world.player.setGameMode(GameType.SPECTATOR);
+        immerse(world.player, 157.5);
+        immerse(peer.player, 159.5);
+      }
+      case 5 -> {
+        check(GunMoisture.dryingSince(peer.player.getMainHandItem()) == GunMoisture.SUBMERGED
+                && GunMoisture.dryingSince(world.player.getMainHandItem()) == GunMoisture.SUBMERGED,
+            "The denied holder and spectator must still get their guns wet");
+        check(links(trustedGun).size() == 2, "Immersion reset a gun without permission");
         return true;
       }
       default -> throw new AssertionError("Unexpected access test phase");
     }
     nextTick = now + GunFireTiming.ACTION_COOLDOWN_TICKS;
     return false;
+  }
+
+  private void immerse(ServerPlayer player, double x) {
+    aim(player, x);
+    player.setOldPosAndRot();
+    var muzzle = GunMuzzle.position(player, PortalEyePose.sample(player));
+    world.block(BlockPos.containing(muzzle), Blocks.WATER.defaultBlockState());
   }
 
   private void checkDeniedTraversal(PortalLink link) {
@@ -163,6 +185,8 @@ final class GunAccessRegression implements ServerRegressionSuite.Scenario {
       if (restricted) command("mode all");
       if (trustedAdded) command("remove " + world.player.getUUID());
       if (restricted) {
+        world.player.setGameMode(GameType.CREATIVE);
+        GunMoisture.clear(world.player.getMainHandItem());
         PortalServerEvents.receiveGunCommand(world.player, GunCommand.RESET);
         PortalServerEvents.receiveGunCommand(peer.player, GunCommand.RESET);
       }

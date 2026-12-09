@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import dev.portalix.client.compat.TerrainIntegration;
 import dev.portalix.client.portal.clip.PortalClipPipelineCache;
+import dev.portalix.client.portal.render.OitRefractionPipeline;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -28,6 +29,7 @@ abstract class PortalClipPrecompileMixin {
     PortalClipPipelineCache.retainVariantsFor(pipelines.subList(optional.size(), ordinaryCount));
     for (var pipeline : required) pipelines.add(PortalClipPipelineCache.clipped(pipeline));
     for (int i = 0; i < ordinaryCount; i++) pipelines.add(PortalClipPipelineCache.clipped(pipelines.get(i)));
+    OitRefractionPipeline.registerCommonCaptures(required, pipelines);
     return pipelines;
   }
 }

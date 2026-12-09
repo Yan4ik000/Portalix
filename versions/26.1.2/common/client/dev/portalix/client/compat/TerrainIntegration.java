@@ -1,5 +1,6 @@
 package dev.portalix.client.compat;
 
+import dev.portalix.client.compat.sodium.SodiumRenderVersions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -8,7 +9,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 
 public interface TerrainIntegration {
-  TerrainIntegration INSTANCE = OptionalRenderServices.load(TerrainIntegration.class, "sodium");
+  TerrainIntegration INSTANCE = SodiumRenderVersions.SECTION_COLLECTORS
+      ? OptionalRenderServices.require(SectionCollectors.class, "sodium")
+      : OptionalRenderServices.load(TerrainIntegration.class, "sodium");
+
+  interface SectionCollectors extends TerrainIntegration {}
 
   void attach(LevelRenderer renderer, LevelRenderer owner);
   void release(LevelRenderer renderer);

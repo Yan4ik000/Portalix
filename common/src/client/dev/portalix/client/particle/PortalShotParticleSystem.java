@@ -23,7 +23,6 @@ final class PortalShotParticleSystem {
   private final float launchDelay;
   private final Vec3 start;
   private final Vec3 end;
-  private final Vec3 auxiliary;
   private final Vector3f color;
   private final Vector3f tintScale;
   private float simulated;
@@ -31,13 +30,11 @@ final class PortalShotParticleSystem {
   PortalShotParticleSystem(
       Vec3 start,
       Vec3 end,
-      Vec3 launchDirection,
       boolean orange,
       float arrivalTime,
       PortalixVariant variant) {
     this.start = start;
     this.end = end;
-    auxiliary = start.add(launchDirection.normalize().scale(start.distanceTo(end)));
     stopTime = Math.max((float) GunFireTiming.TICK_SECONDS, arrivalTime);
     launchDelay = Math.clamp(stopTime - MIN_TRAVEL_TIME, 0.0F, LAUNCH_DELAY);
     color = SourceParticleColor.gunPalette(variant, orange);
@@ -50,11 +47,7 @@ final class PortalShotParticleSystem {
 
   Vec3 controlPoint(float time) {
     float progress = Math.clamp((time - launchDelay) / (stopTime - launchDelay), 0.0F, 1.0F);
-    double remaining = 1.0 - progress;
-    return start
-        .scale(remaining)
-        .add(auxiliary.scale(progress * remaining))
-        .add(end.scale(progress * progress));
+    return start.lerp(end, progress);
   }
 
   void advance(float time) {

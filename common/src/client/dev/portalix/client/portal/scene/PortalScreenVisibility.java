@@ -4,7 +4,7 @@ import dev.portalix.api.PortalEndpoint;
 import dev.portalix.client.portal.clip.PortalCullPlane;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 
@@ -14,10 +14,10 @@ final class PortalScreenVisibility {
   private PortalScreenVisibility() {}
 
   static Bounds project(
-      PortalEndpoint portal, CameraRenderState camera, Matrix4fc viewProjection, Bounds parent,
+      PortalEndpoint portal, Vec3 cameraPosition, Matrix4fc viewProjection, Bounds parent,
       PortalCullPlane exitPlane) {
     if (parent == null) return null;
-    var relative = camera.pos.subtract(portal.center());
+    var relative = cameraPosition.subtract(portal.center());
     double distance = relative.dot(portal.normal());
     if (distance < -.15) return null;
     var portalRight = portal.right();
@@ -27,7 +27,7 @@ final class PortalScreenVisibility {
     if (Math.abs(distance) < .15 && inwardW > 0
         && Math.abs(relative.dot(portalRight)) <= portal.width() / 2
         && Math.abs(relative.dot(portal.up())) <= portal.height() / 2) {
-      var eyeOnPortal = camera.pos.subtract(portal.normal().scale(distance));
+      var eyeOnPortal = cameraPosition.subtract(portal.normal().scale(distance));
       if (exitPlane == null || exitPlane.distance(eyeOnPortal.x, eyeOnPortal.y, eyeOnPortal.z) >= 0)
         return parent;
     }
@@ -40,11 +40,11 @@ final class PortalScreenVisibility {
               .center()
               .add(i == 0 || i == 3 ? rightAxis.reverse() : rightAxis)
               .add(i < 2 ? upAxis.reverse() : upAxis)
-              .subtract(camera.pos);
+              .subtract(cameraPosition);
       polygon.add(new Vector4f((float) corner.x, (float) corner.y, (float) corner.z, 1));
     }
     if (exitPlane != null) {
-      var plane = exitPlane.relativeTo(camera.pos);
+      var plane = exitPlane.relativeTo(cameraPosition);
       polygon = clip(polygon, new Vector4f((float) plane.x(), (float) plane.y(), (float) plane.z(),
           (float) plane.offset()), 0);
       if (polygon.isEmpty()) return null;

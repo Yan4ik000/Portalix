@@ -5,11 +5,8 @@ import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.query.PortalRaycast;
 import dev.portalix.portal.traversal.EntityPortalState;
 import java.util.List;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 public final class PortalEyePose {
@@ -73,11 +70,7 @@ public final class PortalEyePose {
 
   public static List<PortalLink> eyePath(Entity entity, Vec3 bodyCenter, Vec3 eye) {
     if (PortalTopology.links(entity.level()).isEmpty()) return List.of();
-    return PortalRaycast.cast(entity, bodyCenter, eye.subtract(bodyCenter), PortalEyePose::miss).links();
-  }
-
-  private static BlockHitResult miss(Vec3 from, Vec3 to) {
-    return BlockHitResult.miss(to, Direction.NORTH, BlockPos.containing(to));
+    return PortalRaycast.crossingPath(entity, bodyCenter, eye.subtract(bodyCenter));
   }
 
   public record Pose(Vec3 position, Vec3 forward, List<PortalLink> eyePath) {}

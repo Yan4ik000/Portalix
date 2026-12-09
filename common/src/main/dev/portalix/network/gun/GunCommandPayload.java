@@ -1,6 +1,7 @@
 package dev.portalix.network.gun;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.network.PayloadCodecs;
 import java.util.Objects;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -15,8 +16,8 @@ public record GunCommandPayload(GunCommand command) implements CustomPacketPaylo
   public static final Type<GunCommandPayload> TYPE = new Type<>(PortalixMod.id("action"));
   public static final StreamCodec<RegistryFriendlyByteBuf, GunCommandPayload> CODEC =
       CustomPacketPayload.codec(
-          (payload, buffer) -> buffer.writeEnum(payload.command),
-          buffer -> new GunCommandPayload(buffer.readEnum(GunCommand.class)));
+          (payload, buffer) -> PayloadCodecs.COMMAND.encode(buffer, payload.command),
+          buffer -> new GunCommandPayload(PayloadCodecs.COMMAND.decode(buffer)));
 
   public Type<GunCommandPayload> type() {
     return TYPE;

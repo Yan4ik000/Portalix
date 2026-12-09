@@ -27,7 +27,11 @@ public final class PortalInteractionGeometry {
 
   static Optional<Vec3> closestFrom(Vec3 virtualEye, AABB target, List<PortalLink> route,
       double reach, @Nullable Sightline sightline) {
-    var visible = ConvexPolyhedron.box(target);
+    return closestFrom(virtualEye, ConvexPolyhedron.box(target), route, reach, sightline);
+  }
+
+  static Optional<Vec3> closestFrom(Vec3 virtualEye, ConvexPolyhedron visible, List<PortalLink> route,
+      double reach, @Nullable Sightline sightline) {
     List<EllipseGate> ellipses = null;
     Vec3 previousNormal = null;
     double previousDistance = 0;

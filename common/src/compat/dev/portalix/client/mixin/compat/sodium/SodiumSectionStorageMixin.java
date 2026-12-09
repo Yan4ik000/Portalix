@@ -1,6 +1,5 @@
 package dev.portalix.client.mixin.compat.sodium;
 
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.compat.sodium.ColumnSectionMap;
@@ -9,8 +8,6 @@ import dev.portalix.client.portal.scene.PortalSceneManager;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import it.unimi.dsi.fastutil.objects.ObjectIterator;
-import it.unimi.dsi.fastutil.objects.ObjectSet;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTrackerHolder;
 import net.minecraft.client.Minecraft;
@@ -31,11 +28,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class SodiumSectionStorageMixin implements SodiumColumnRetirement {
   @Shadow @Final @Mutable private Long2ReferenceMap<RenderSection> sections;
   @Shadow @Final @Mutable private Long2ReferenceMap<RenderSection> queuedPuts;
+  @Shadow @Final private LongSet queuedRemovals;
   @Shadow private boolean isQueueing;
   @Shadow private int lastPutQueueSize;
   @Shadow private int lastRemoveQueueSize;
   @Unique private boolean portalix$removingColumns;
   @Unique private final LongSet portalix$removedColumns = new LongOpenHashSet();
+
+  @Shadow public abstract void endSafeReadPhase();
+
+  @Override
+  public void portalix$finishRead() {
+    endSafeReadPhase();
+  }
 
   @Override
   public void portalix$beginColumns() {
@@ -79,31 +84,25 @@ abstract class SodiumSectionStorageMixin implements SodiumColumnRetirement {
     ((ColumnSectionMap<RenderSection>) queuedPuts).ensureCapacity(count);
   }
 
-  @WrapMethod(method = "endSafeReadPhase")
-  private void portalix$publishColumns(Operation<Void> original) {
-    int removed = 0;
-    if (isQueueing) {
+  @Inject(method = "endSafeReadPhase", at = @At("HEAD"), cancellable = true)
+  private void portalix$publishColumns(CallbackInfo ci) {
+    if (isQueueing && (!portalix$removedColumns.isEmpty() || !queuedRemovals.isEmpty()
+        || !queuedPuts.isEmpty())) {
       var current = (ColumnSectionMap<RenderSection>) sections;
-      if (!portalix$removedColumns.isEmpty()) {
-        for (long column : portalix$removedColumns) removed += current.removeColumn(column);
-        lastPutQueueSize = 0;
-        lastRemoveQueueSize = 0;
-      }
-      current.ensureCapacity(sections.size() + queuedPuts.size());
+      int removed = queuedRemovals.size();
+      for (var columns = portalix$removedColumns.iterator(); columns.hasNext(); )
+        removed += current.removeColumn(columns.nextLong());
+      // Individual removals and pending puts are disjoint. A put can refill a removed column.
+      for (var removals = queuedRemovals.iterator(); removals.hasNext(); )
+        current.remove(removals.nextLong());
+      lastPutQueueSize = queuedPuts.size();
+      lastRemoveQueueSize = removed;
+      if (lastPutQueueSize != 0) current.moveFrom((ColumnSectionMap<RenderSection>) queuedPuts);
+      queuedRemovals.clear();
+      portalix$removedColumns.clear();
     }
-    original.call();
-    lastRemoveQueueSize += removed;
-    portalix$removedColumns.clear();
-  }
-
-  @WrapOperation(
-      method = "endSafeReadPhase",
-      at = @At(value = "INVOKE", target =
-          "Lit/unimi/dsi/fastutil/objects/ObjectSet;iterator()Lit/unimi/dsi/fastutil/objects/ObjectIterator;"))
-  private ObjectIterator<Long2ReferenceMap.Entry<RenderSection>> portalix$queuedEntries(
-      ObjectSet<Long2ReferenceMap.Entry<RenderSection>> entries,
-      Operation<ObjectIterator<Long2ReferenceMap.Entry<RenderSection>>> original) {
-    return ((Long2ReferenceMap.FastEntrySet<RenderSection>) entries).fastIterator();
+    isQueueing = false;
+    ci.cancel();
   }
 
   @Inject(method = "deleteAll", at = @At("RETURN"))

@@ -1,6 +1,7 @@
 package dev.portalix.portal.query;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.network.portal.PortalViewStatusPayload;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalViewLimits;
@@ -35,6 +36,10 @@ public final class PlayerPortalVisibility {
   public void portalCrossed(long tick, int radius) {
     arrivalRadius = radius;
     resumeLoadingAt = tick + PortalViewTransition.LOAD_DELAY_TICKS;
+  }
+
+  public int arrivalRadius() {
+    return arrivalRadius;
   }
 
   public long resumeLoadingAt() {
@@ -130,7 +135,7 @@ public final class PlayerPortalVisibility {
   }
 
   public boolean contains(int x, int z) {
-    return contains(ChunkPos.pack(x, z));
+    return contains(ChunkPositions.pack(x, z));
   }
 
   public boolean contains(long chunk) {

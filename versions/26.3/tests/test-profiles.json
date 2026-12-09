@@ -2,6 +2,6 @@
   "loaders": ["fabric", "neoforge"],
   "renderers": ["native", "sodium", "sodium-iris"],
   "backends": ["opengl", "vulkan"],
-  "unsupported": ["fabric-sodium-iris-vulkan", "neoforge-sodium-iris-vulkan"],
-  "unsupportedIrisVersion": "1.11.7+mc26.3"
+  "nativeTransparency": true,
+  "unsupported": []
 }

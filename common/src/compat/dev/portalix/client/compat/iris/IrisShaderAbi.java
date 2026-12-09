@@ -3,32 +3,22 @@ package dev.portalix.client.compat.iris;
 import dev.portalix.client.portal.clip.PortalShaderInterface;
 import dev.portalix.client.render.GlslSource;
 import java.util.Map;
-import net.irisshaders.iris.pipeline.programs.ShaderKey;
 
 final class IrisShaderAbi {
-  enum VertexPosition {
-    ATTRIBUTE,
-    CLOUDS
-  }
-
   private IrisShaderAbi() {}
 
-  static VertexPosition position(ShaderKey key, GlslSource source) {
-    if (key != ShaderKey.CLOUDS) return VertexPosition.ATTRIBUTE;
+  private static boolean generatedClouds(GlslSource source) {
     // Only the core transformer injects/renames UV1; compatibility clouds generate vertices.
     if (source.hasIdentifier("iris_UV1")) {
       if (source.hasIdentifier("iris_cloudPos") || source.hasIdentifier("iris_cloudsMain"))
         throw new IllegalStateException("Ambiguous Iris cloud shader interface");
-      return VertexPosition.ATTRIBUTE;
+      return false;
     }
-    return VertexPosition.CLOUDS;
+    return true;
   }
 
   static PortalShaderInterface vertex(
-      GlslSource source, boolean projected, boolean shadow, boolean terrain, boolean fallback,
-      VertexPosition vertexPosition) {
-    if (!projected || fallback)
-      return new PortalShaderInterface(projected, terrain, "", shadow);
+      GlslSource source, boolean shadow, boolean terrain, boolean clouds) {
     String position;
     if (terrain) {
       if (!source.hasUniformBlock("u_Globals", null,
@@ -42,7 +32,7 @@ final class IrisShaderAbi {
               Map.of("ModelViewMat", "mat4", "ModelOffset", "vec3")))
         throw new IllegalStateException("Unsupported Iris entity shader interface");
       String vertex;
-      if (vertexPosition == VertexPosition.CLOUDS) {
+      if (clouds && generatedClouds(source)) {
         if (!source.hasUniformBlock("iris_CloudInfo", "iris_Clouds",
                 Map.of("CloudColor", "vec4", "CloudOffset", "vec3", "CellSize", "vec3"))
             || !source.hasDeclaration("vec3", "iris_cloudPos")
@@ -57,7 +47,7 @@ final class IrisShaderAbi {
       position = "iris_ProjMat * iris_transforms.ModelViewMat * vec4("
           + vertex + " + iris_transforms.ModelOffset, 1.0)";
     }
-    return new PortalShaderInterface(projected, terrain,
+    return new PortalShaderInterface(true, terrain,
         "vec4 portalix_UnclippedPosition = " + position + "; ", shadow);
   }
 }

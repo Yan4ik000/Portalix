@@ -22,6 +22,7 @@ final class PortalViewParallaxCase implements AutoCloseable {
   private final ScenarioFrames frames;
   private final PortalSystemFixture.Arrangement scene;
   private final PortalLink link;
+  private final AsyncParticleObservation asyncParticles;
   private final ScenarioInput input;
   private final List<Particle> particles = new ArrayList<>();
   private final List<Map<String, Object>> proof = new ArrayList<>();
@@ -36,7 +37,8 @@ final class PortalViewParallaxCase implements AutoCloseable {
   private int age;
 
   PortalViewParallaxCase(Minecraft client, ScenarioFrames frames, PortalSystemFixture.Arrangement scene,
-                         PortalLink link) {
+                         PortalLink link, AsyncParticleObservation asyncParticles) {
+    this.asyncParticles = asyncParticles;
     this.client = client;
     this.frames = frames;
     this.scene = scene;
@@ -72,6 +74,7 @@ final class PortalViewParallaxCase implements AutoCloseable {
           assertParallax(frame);
           absentParticles = PortalSceneAssertions.pixels(frame, particleRegion(frame), FrameCapture.Material.CYAN, scene.entrance());
           moved = frame;
+          if (asyncParticles != null) asyncParticles.placePrimary(frame, scene.entrance().right());
         })) return false;
         Vec3 center = particleVolume.getCenter();
         for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
@@ -88,6 +91,7 @@ final class PortalViewParallaxCase implements AutoCloseable {
       case 3 -> {
         if (!image("remote-particles", frame -> {
           sameCamera(frame);
+          if (asyncParticles != null) proof.getLast().put("asyncParticles", asyncParticles.verify(frame, particles));
           var region = particleRegion(frame);
           var colored = PortalSceneAssertions.sprite(frame, region, FrameCapture.Material.CYAN, 12, scene.entrance());
           var difference = PortalSceneAssertions.difference(frame, moved, region, 12, scene.entrance());
@@ -99,11 +103,13 @@ final class PortalViewParallaxCase implements AutoCloseable {
               "baselineColoredPixels", absentParticles.matched(), "coloredPixels", colored.matched(), "difference", difference));
         })) return false;
         particles.forEach(Particle::remove);
+        if (asyncParticles != null) asyncParticles.remove();
         step = 4;
       }
       case 4 -> {
         if (!image("particles-removed", frame -> {
           sameCamera(frame);
+          if (asyncParticles != null) asyncParticles.verifyRemoval(frame);
           check(particles.stream().noneMatch(Particle::isAlive), "Native removed particles remained alive");
           var removed = PortalSceneAssertions.pixels(frame, particleRegion(frame), FrameCapture.Material.CYAN, scene.entrance());
           check(removed.matched() - absentParticles.matched()
@@ -199,5 +205,6 @@ final class PortalViewParallaxCase implements AutoCloseable {
   @Override public void close() {
     input.stop();
     particles.forEach(Particle::remove);
+    if (asyncParticles != null) asyncParticles.remove();
   }
 }

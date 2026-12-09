@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Saisir / lâcher un objet",
   "key.portalix.reset": "Réinitialiser les portails",
+  "subtitles.portalix.drying_warning": "Le générateur de portails émet un signal",
   "subtitles.portalix.fire_blue": "Portalix tire le portail principal",
   "subtitles.portalix.fire_orange": "Portalix tire le portail secondaire",
   "subtitles.portalix.invalid": "Impossible de placer le portail",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "Impossible de saisir l’objet",
   "subtitles.portalix.portal_traverse": "Passage par un portail",
   "item.portalix.portalix": "Pistolet à portails",
-  "item.portalix.orange_portalix": "Pistolet à portails",
-  "item.portalix.blue_portalix": "Pistolet à portails",
+  "item.portalix.orange_portalix": "Pistolet à portails orange",
+  "item.portalix.blue_portalix": "Pistolet à portails bleu",
   "item.portalix.green_portalix": "Pistolet à portails vert",
   "item.portalix.amethyst_portalix": "Pistolet à portails améthyste",
   "item.portalix.neon_portalix": "Pistolet à portails néon",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Réticule de Portalix",
   "options.portalix.own_portal_distance": "Distance de vue par vos portails (chunks)",
   "options.portalix.other_portal_distance": "Distance de vue par les portails des autres (chunks)",
-  "options.portalix.distance_warning": "Au-delà de 16 chunks, l’ouverture des portails peut provoquer de fortes saccades.",
+  "options.portalix.preview_limit": "Limite actuelle de la distance de vue à travers les portails (chunks) : %s",
+  "options.portalix.recursion_depth": "Profondeur des portails imbriqués",
   "options.portalix.portal_ambient_sound": "Son continu des portails",
   "options.portalix.save_error": "Impossible d’enregistrer le fichier de paramètres de Portalix."
 }

@@ -1,6 +1,7 @@
 package dev.portalix.network.portal;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.network.PayloadCodecs;
 import java.util.UUID;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -36,7 +37,7 @@ public record PlayerPortalMovePayload(
             buffer.writeVarLong(payload.sequence);
             buffer.writeVarInt(payload.entityId);
             buffer.writeUUID(payload.entityUuid);
-            buffer.writeEnum(payload.mover);
+            PayloadCodecs.MOVER.encode(buffer, payload.mover);
             Vec3.STREAM_CODEC.encode(buffer, payload.before);
             Vec3.STREAM_CODEC.encode(buffer, payload.movement);
             Vec3.STREAM_CODEC.encode(buffer, payload.velocity);
@@ -48,7 +49,7 @@ public record PlayerPortalMovePayload(
             buffer.writeFloat(payload.playerYaw);
             buffer.writeFloat(payload.playerPitch);
             buffer.writeBoolean(payload.finishesTick);
-            buffer.writeEnum(payload.finalPose);
+            PayloadCodecs.POSE.encode(buffer, payload.finalPose);
             buffer.writeFloat(payload.finalScale);
           },
           buffer ->
@@ -56,7 +57,7 @@ public record PlayerPortalMovePayload(
                   buffer.readVarLong(),
                   buffer.readVarInt(),
                   buffer.readUUID(),
-                  buffer.readEnum(MoverType.class),
+                  PayloadCodecs.MOVER.decode(buffer),
                   Vec3.STREAM_CODEC.decode(buffer),
                   Vec3.STREAM_CODEC.decode(buffer),
                   Vec3.STREAM_CODEC.decode(buffer),
@@ -68,7 +69,7 @@ public record PlayerPortalMovePayload(
                   buffer.readFloat(),
                   buffer.readFloat(),
                   buffer.readBoolean(),
-                  buffer.readEnum(Pose.class),
+                  PayloadCodecs.POSE.decode(buffer),
                   buffer.readFloat()));
 
   public PlayerPortalMovePayload withFinalPose(Pose pose, float scale) {

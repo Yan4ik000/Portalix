@@ -79,7 +79,7 @@ final class PortalVisual {
 
   void tick(double now, boolean ready, Vec3 camera) {
     particles.advance(now);
-    animation.link(ready, now);
+    if (ready) animation.link(true, now);
     if (PortalixClientSettings.get().portalAmbientSound()
         && PortalAudioRouter.withinDistance(camera, endpoint.center(), AMBIENT_DISTANCE)) {
       if (ambient == null || !client.getSoundManager().isActive(ambient)) {
@@ -92,13 +92,11 @@ final class PortalVisual {
   }
 
   void submit(double now, ParticleView view, OrderedSubmitNodeCollector collection,
-      PortalMarker.Frame markers, boolean showMarker) {
+      OrderedSubmitNodeCollector markers) {
     var camera = view.position();
     if (client.level == null || !endpoint.dimension().equals(client.level.dimension())
         || !view.frustum().test(bounds)) return;
-    if (showMarker)
-      ClientPlatform.INSTANCE.submit(collection, Phase.AFTER_TERRAIN,
-          markers.marker(endpoint, markerTexture, camera));
+    if (markers != null) PortalMarker.submit(markers, endpoint, markerTexture, camera);
     if (!footprintLoaded()) return;
     particles.advance(now);
     var geometry =
@@ -125,8 +123,7 @@ final class PortalVisual {
               true,
               true,
               camera,
-              List.of(),
-              markers));
+              List.of()));
     if (!geometry.isEmpty())
       ClientPlatform.INSTANCE.submit(collection,
           Phase.AFTER_TERRAIN,
@@ -140,8 +137,7 @@ final class PortalVisual {
               false,
               closed < 0,
               camera,
-              geometry,
-              null));
+              geometry));
   }
 
   private boolean footprintLoaded() {

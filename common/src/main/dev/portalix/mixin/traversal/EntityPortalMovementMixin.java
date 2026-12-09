@@ -10,10 +10,8 @@ import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.portal.traversal.PortalCollisionWorld;
 import dev.portalix.portal.traversal.PortalEntityCollisions;
 import dev.portalix.portal.traversal.PortalEntityMovement;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -57,7 +55,7 @@ public abstract class EntityPortalMovementMixin implements EntityPortalState.Acc
     portalix$motion.clearedMovementRecords();
   }
 
-  @Definition(id = "movementLength", local = @Local(type = double.class, name = "movementLength"))
+  @Definition(id = "movementLength", local = @Local(type = double.class, ordinal = 0))
   @Expression("movementLength > ?")
   @WrapOperation(
       method = "move",
@@ -85,13 +83,6 @@ public abstract class EntityPortalMovementMixin implements EntityPortalState.Acc
   private void portalix$collide(Vec3 displacement, CallbackInfoReturnable<Vec3> callback) {
     Vec3 collision = PortalEntityCollisions.collide((Entity) (Object) this, displacement);
     if (collision != null) callback.setReturnValue(collision);
-  }
-
-  @Inject(method = "checkFallDamage", at = @At("HEAD"), cancellable = true)
-  private void portalix$fall(
-      double movement, boolean grounded, BlockState block, BlockPos pos, CallbackInfo callback) {
-    if (PortalEntityCollisions.suppressFallDamage((Entity) (Object) this, grounded))
-      callback.cancel();
   }
 
   @Inject(method = "isInWall", at = @At("HEAD"), cancellable = true)

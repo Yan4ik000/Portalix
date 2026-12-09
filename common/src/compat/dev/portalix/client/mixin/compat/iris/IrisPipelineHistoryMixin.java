@@ -5,9 +5,11 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.client.compat.iris.IrisPipelineHistory;
 import dev.portalix.client.compat.iris.IrisScene;
+import dev.portalix.client.compat.iris.IrisSceneTargets;
 import dev.portalix.client.compat.iris.IrisStorageHistory;
 import dev.portalix.client.compat.iris.IrisTargetHistory;
 import dev.portalix.client.compat.iris.IrisViewHistory;
+import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Set;
@@ -21,6 +23,7 @@ import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shadows.ShadowRenderTargets;
 import net.irisshaders.iris.targets.ClearPass;
 import net.irisshaders.iris.targets.RenderTargets;
+import net.minecraft.client.Minecraft;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
@@ -72,7 +75,7 @@ abstract class IrisPipelineHistoryMixin implements IrisPipelineHistory {
     if (!customImages.isEmpty()) {
       GL43C.glMemoryBarrier(GL43C.GL_TEXTURE_UPDATE_BARRIER_BIT);
       for (var image : customImages) {
-        if (!image.shouldClear()) IrisScene.clearImage(image);
+        if (!image.shouldClear()) IrisSceneTargets.clearImage(image);
       }
     }
   }
@@ -158,7 +161,7 @@ abstract class IrisPipelineHistoryMixin implements IrisPipelineHistory {
     }
     var white = new Vector4f(1);
     for (var clear : clears) clear.execute(white);
-    ((RenderTargetInterface) IrisScene.mainTarget())
+    ((RenderTargetInterface) MinecraftRenderAccess.mainTarget(Minecraft.getInstance()))
         .iris$bindFramebuffer();
   }
 }

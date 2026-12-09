@@ -33,7 +33,7 @@ abstract class VerifyGameTestReport extends DefaultTask {
             throw new GradleException("GameTest server launch log predates this run: ${log}")
         String text = VerifyRegressionLog.currentRunLog(log.parentFile, startedAt, ZoneId.systemDefault())
         if (text.isBlank()) throw new GradleException("GameTest server produced an empty launch log: ${log}")
-        def fatal = RegressionLogDiagnostics.inspect(text).findAll { it.fatal }
+        def fatal = RegressionLogDiagnostics.inspect(text, true).findAll { it.fatal }
         if (fatal) throw new GradleException("GameTest server launch contains fatal diagnostics: ${fatal.collect { it.category }}; ${log}")
     }
 

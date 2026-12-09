@@ -16,10 +16,13 @@ class ParticleRecordingAssetsTest {
     var start = new Vec3(2, 3, 4);
     var end = new Vec3(11, 5, -7);
     var projectile = new PortalShotParticleSystem(
-        start, end, new Vec3(1, 0, 0), false, flightTime, PortalixVariant.STANDARD);
+        start, end, false, flightTime, PortalixVariant.STANDARD);
     assertEquals(flightTime, projectile.stopTime);
     assertEquals(start, projectile.controlPoint(0));
     assertEquals(end, projectile.controlPoint(flightTime));
+    var beforeArrival = projectile.controlPoint(Math.nextDown(flightTime));
+    assertTrue(beforeArrival.subtract(start).cross(end.subtract(start)).lengthSqr() < 1e-20,
+        "The visible projectile must follow the collision ray from muzzle to impact");
     if (flightTime < 0.2F) {
       float midpoint = flightTime * 0.5F;
       assertNotEquals(start, projectile.controlPoint(midpoint), "A short shot stays at the muzzle through mid-flight");

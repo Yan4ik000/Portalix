@@ -1,5 +1,6 @@
 package dev.portalix.client.mixin.entity;
 
+import dev.portalix.compat.java.ScopedValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;

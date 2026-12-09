@@ -1,10 +1,12 @@
 package dev.portalix.client.gun.model;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
@@ -15,6 +17,8 @@ import dev.portalix.client.compat.iris.IrisEffectTarget;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.GunVertexAbi;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
+import dev.portalix.client.mixin.feature.RenderSetupAccessor;
+import dev.portalix.client.mixin.feature.RenderTypeStateAccessor;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -25,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
@@ -34,6 +39,7 @@ import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
@@ -103,22 +109,23 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     boolean shaders = IrisShaders.active();
     List<Prepared> prepared = new ArrayList<>(submits.size());
     for (Submit submit : submits) {
-      PreparedRenderType base = submit.pass.prepare();
+      var type = (RenderTypeStateAccessor) submit.pass;
+      var setup = type.portalix$state();
       var modelView = RenderSystem.getModelViewMatrixCopy();
       if (shaders) modelView.mul(submit.pose);
       var textureMatrix = shaders ? new Matrix4f() : submit.pose;
-      var oit = base.oitPipelineSet();
+      var oit = ((RenderSetupAccessor) (Object) setup).portalix$oitPipelines();
       if (!shaders && oit != null) {
         oit = OIT_PIPELINES.computeIfAbsent(oit, key -> new OitPipelineSet(
             pipeline(key.depthBoundsPipeline()), pipeline(key.transmittancePipeline()),
             pipeline(key.accumulatePipeline())));
       }
-      var material = new PreparedRenderType(
-          base.name(), shaders ? base.pipeline() : pipeline(base.pipeline()), oit,
+      var pipeline = submit.pass.pipeline();
+      var material = prepareMaterial(
+          type, setup, shaders ? pipeline : pipeline(pipeline), oit,
           RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(1),
               shaders ? new Vector3f() : new Vector3f(submit.light & 65535, submit.light >>> 16, 0),
-              textureMatrix),
-          base.scissorState(), base.textures());
+              textureMatrix));
       var surface = prepareSurfaceLight(submit.surfaceLight, modelView, textureMatrix);
       try (var ignored = submit.shaders == null ? null : submit.shaders.begin()) {
         var vertices = submit.vertices.get();
@@ -130,6 +137,18 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
       }
     }
     groups.add(prepared);
+  }
+
+  private static PreparedRenderType prepareMaterial(
+      RenderTypeStateAccessor type, RenderSetup setup, RenderPipeline pipeline,
+      OitPipelineSet oit, GpuBufferSlice transforms) {
+    var client = Minecraft.getInstance();
+    var game = client.gameRenderer;
+    var textures = setup.prepareTextures(
+        client.getTextureManager(), RenderSystem.getSamplerCache(),
+        game.overlayTexture().getTextureView(), game.lightmap());
+    return new PreparedRenderType(type.portalix$name(), pipeline, oit, transforms,
+        new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()), textures);
   }
 
   private Draw prepareDraw(PreparedRenderType material, Geometry geometry, Vertices vertices,
@@ -144,12 +163,11 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
   private static PreparedRenderType prepareSurfaceLight(
       SurfaceLight light, Matrix4f modelView, Matrix4f textureMatrix) {
     if (light == null || IrisShaders.shadowPass()) return null;
-    PreparedRenderType pass = light.pass.prepare();
+    var type = (RenderTypeStateAccessor) light.pass;
     int rgb = light.color;
     var tint = new Vector4f((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
-    return new PreparedRenderType(pass.name(), pass.pipeline(), null,
-        RenderSystem.getDynamicUniforms().writeTransform(modelView, tint, light.origin, textureMatrix),
-        pass.scissorState(), pass.textures());
+    return prepareMaterial(type, type.portalix$state(), light.pass.pipeline(), null,
+        RenderSystem.getDynamicUniforms().writeTransform(modelView, tint, light.origin, textureMatrix));
   }
 
   @Override

@@ -9,8 +9,19 @@ import org.jspecify.annotations.Nullable;
 
 public final class FabricModPresence implements ModPresence {
   @Override
+  public String loaderId() {
+    return "fabric";
+  }
+
+  @Override
   public boolean isLoaded(String id) {
     return FabricLoader.getInstance().isModLoaded(id);
+  }
+
+  @Override
+  public @Nullable String version(String id) {
+    return FabricLoader.getInstance().getModContainer(id)
+        .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse(null);
   }
 
   @Override

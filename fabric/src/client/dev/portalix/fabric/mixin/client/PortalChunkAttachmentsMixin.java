@@ -1,7 +1,6 @@
 package dev.portalix.fabric.mixin.client;
 
 import dev.portalix.client.world.ChunkAttachmentAccess;
-import java.util.HashSet;
 import java.util.Set;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
@@ -18,12 +17,7 @@ abstract class PortalChunkAttachmentsMixin implements ChunkAttachmentAccess<Atta
 
   @Override
   public void portalix$receivedAttachment(AttachmentType<?> type, boolean present) {
-    if (present) {
-      if (portalix$serverAttachments == null) portalix$serverAttachments = new HashSet<>();
-      portalix$serverAttachments.add(type);
-    } else if (portalix$serverAttachments != null) {
-      portalix$serverAttachments.remove(type);
-    }
+    portalix$serverAttachments = ChunkAttachmentAccess.remember(portalix$serverAttachments, type, present);
   }
 
   @Inject(method = "replaceWithPacketData", at = @At("HEAD"), require = 1, allow = 1)

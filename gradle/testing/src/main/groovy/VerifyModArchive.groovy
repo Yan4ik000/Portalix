@@ -84,8 +84,8 @@ abstract class VerifyModArchive extends DefaultTask {
                 configs = registrations.keySet().toList()
                 entrypoints.addAll(json.entrypoints.values().flatten())
                 renderVersions.each { id, selected ->
-                    require(json.breaks?.get(id) == ["<${selected}".toString(), ">${selected}".toString()],
-                        "Packaged Fabric ${id} constraints must allow only ${selected}")
+                    require(json.breaks?.get(id) == ["<${selected}".toString()],
+                        "Packaged Fabric ${id} constraints must start at ${selected}")
                 }
             } else {
                 String metadata = readText(archive, 'META-INF/neoforge.mods.toml')
@@ -107,8 +107,8 @@ abstract class VerifyModArchive extends DefaultTask {
                     require(dependency.size() == 1, "Missing or duplicate NeoForge dependency ${id}")
                     String type = id == 'minecraft' ? 'required' : 'optional'
                     require(ModArchiveMetadata.stringValue(dependency[0], 'type') == type &&
-                        ModArchiveMetadata.stringValue(dependency[0], 'versionRange') == "[${selected}]",
-                        "Packaged NeoForge ${id} must be ${type} and allow only ${selected}")
+                        ModArchiveMetadata.stringValue(dependency[0], 'versionRange') == (id == 'minecraft' ? "[${selected}]" : "[${selected},)"),
+                        "Packaged NeoForge ${id} must be ${type} with the expected range for ${selected}")
                 }
             }
             configs.each { path ->

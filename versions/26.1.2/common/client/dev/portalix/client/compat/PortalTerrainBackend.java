@@ -20,11 +20,14 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 public final class PortalTerrainBackend {
+  private static final SceneTerrainChanges CHUNK_EVENTS = new SceneTerrainChanges();
   private static final TerrainIntegration SODIUM = TerrainIntegration.INSTANCE;
   private static long occlusionProofFrame = Long.MIN_VALUE;
   private static boolean primaryTerrainComplete;
@@ -89,11 +92,11 @@ public final class PortalTerrainBackend {
 
   public static boolean meshesReady(LevelRenderer renderer, CameraRenderState camera) {
     return SODIUM != null ? SODIUM.meshesReady(renderer, camera)
-        : PortalTerrainDemand.vanillaMeshesReady(renderer, camera);
+        : PortalTerrainDemand.vanillaMeshesReady(renderer, camera.pos, camera.cullFrustum);
   }
 
   public static boolean primaryOccludes(CameraRenderState camera, PortalEndpoint portal) {
-    if (!TerrainIntegration.usesOcclusionCulling(camera) || PortalSceneManager.hasChunkChanges(
+    if (!TerrainIntegration.usesOcclusionCulling(camera) || hasChunkChanges(
         PortalSceneManager.terrainOrigin(camera.pos), PortalSceneManager.terrainRadius())) return false;
     var right = portal.right().scale(portal.width() / 2);
     var up = portal.up().scale(portal.height() / 2);
@@ -131,7 +134,7 @@ public final class PortalTerrainBackend {
     int distance = PortalSceneManager.terrainRadius();
     if (primaryDemand != null
         && primaryDemand.matches(area, visibility, distance, camera, window)) return true;
-    if (!meshesReady(renderer, camera) || !PortalTerrainDemand.resident(camera)) {
+    if (!meshesReady(renderer, camera) || !PortalTerrainDemand.resident(camera.pos, camera.cullFrustum)) {
       primaryDemand = null;
       return false;
     }
@@ -157,12 +160,47 @@ public final class PortalTerrainBackend {
   }
 
 
-  public static void captureChanges(ClientChunkCache chunks, SceneTerrainChanges events) {
+  public static boolean hasChunkChanges(Vec3 position, int viewDistance) {
+    return PortalTerrainDemand.affectedBy(
+        CHUNK_EVENTS.addedLoadedChunks, CHUNK_EVENTS.removedLoadedChunks,
+        CHUNK_EVENTS.addedEmptySections, CHUNK_EVENTS.removedEmptySections,
+        position, viewDistance);
+  }
+
+  public static boolean publishChunkChanges(LevelRenderer renderer, Vec3 position, int viewDistance) {
+    var events = CHUNK_EVENTS;
+    if (SODIUM == null) {
+      var area = ((LevelRendererAccessor) renderer).portalix$viewArea();
+      if (area != null) {
+        var graph = renderer.getSectionOcclusionGraph();
+        for (long added : events.addedLoadedChunks) graph.onChunkReadyToRender(ChunkPos.unpack(added));
+        var center = area.getCameraSectionPos();
+        int radius = area.getViewDistance();
+        for (long removed : events.removedLoadedChunks) {
+          if (ChunkTrackingView.isInViewDistance(center.x(), center.z(), radius,
+              ChunkPos.getX(removed), ChunkPos.getZ(removed))) {
+            graph.invalidate();
+            break;
+          }
+        }
+        for (long added : events.addedEmptySections) {
+          var section = area.getRenderSection(added);
+          if (section != null) graph.schedulePropagationFrom(section);
+        }
+        for (long removed : events.removedEmptySections) renderer.onSectionBecomingNonEmpty(removed);
+      }
+    }
+    return hasChunkChanges(position, viewDistance);
+  }
+
+  public static LongSet captureChanges(ClientChunkCache chunks) {
+    var events = CHUNK_EVENTS;
     events.clear();
     ((MinecraftPortalChunks.Access) chunks).portalix$chunks().drainChanges(events);
     if (!events.addedLoadedChunks.isEmpty() || !events.removedLoadedChunks.isEmpty()
         || !events.addedEmptySections.isEmpty() || !events.removedEmptySections.isEmpty())
       invalidatePrimaryDemand();
+    return events.removedLoadedChunks;
   }
 
   public static void unloadColumns(LevelRenderer renderer, LongSet removed) {

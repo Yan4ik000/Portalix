@@ -22,17 +22,25 @@ public final class PortalRoutes {
     return true;
   }
 
+  public static boolean areInverse(PortalLink first, PortalLink second) {
+    return sameIdentity(first.inverse(), second);
+  }
+
   public static void append(List<PortalLink> path, PortalLink link) {
-    if (!path.isEmpty() && path.getLast().inverse().equals(link)) path.removeLast();
+    if (!path.isEmpty() && areInverse(path.getLast(), link)) path.removeLast();
     else path.add(link);
+  }
+
+  public static List<PortalLink> afterCrossing(List<PortalLink> path, PortalLink crossing) {
+    var result = new ArrayList<PortalLink>(path.size() + 1);
+    result.add(crossing.inverse());
+    for (var link : path) append(result, link);
+    return List.copyOf(result);
   }
 
   public static List<PortalLink> simplify(List<PortalLink> path) {
     var result = new ArrayList<PortalLink>();
-    for (var link : path) {
-      if (!result.isEmpty() && sameIdentity(result.getLast(), link.inverse())) result.removeLast();
-      else result.add(link);
-    }
+    for (var link : path) append(result, link);
     return List.copyOf(result);
   }
 

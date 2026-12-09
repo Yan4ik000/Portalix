@@ -2,6 +2,7 @@ package dev.portalix.mixin.world.tracking;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.world.chunk.PortalChunkTicketOrder;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.List;
@@ -57,7 +58,7 @@ abstract class PortalChunkTicketOrderMixin implements PortalChunkTicketOrder.Acc
   @WrapMethod(method = "resortChunkTasks")
   private void portalix$resortedTicket(int oldPriority, ChunkPos position, int newPriority,
       Operation<Void> original) {
-    long key = position.pack();
+    long key = ChunkPositions.pack(position);
     boolean moved = portalix$order != null && oldPriority < queuesPerPriority.size()
         && queuesPerPriority.get(oldPriority).containsKey(key);
     original.call(oldPriority, position, newPriority);

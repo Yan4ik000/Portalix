@@ -48,6 +48,22 @@ class PortalPresentationTest {
   }
 
   @Test
+  void renderedFeetMeetAtTheSamePointWhenAnUprightHullIsFittedToTheExit() {
+    var first = new PortalInstance(endpoint(new Vec3(0, 100, 0), Direction.NORTH), 0, 1, PortalixVariant.STANDARD);
+    var second = new PortalInstance(endpoint(new Vec3(32, 100, 0), Direction.UP), 0, 2, PortalixVariant.STANDARD);
+    var link = PortalTopology.linkPair(UUID.randomUUID(), first, second).getFirst();
+    Vec3 before = first.endpoint().center().subtract(0, .8, 0);
+    Vec3 after = second.endpoint().center().subtract(0, .8, 0);
+    Vec3 start = before.add(0, 0, -2);
+    Vec3 end = after.add(0, 2, 0);
+    var route = List.of(new Crossing(1, link, before, after, Vec3.ZERO, 0, 0, .5, start, 1.62f, 0, 0, 1));
+    var approaching = PortalInterpolationPath.render(route, start, end, .5 - 1e-8);
+    var emerging = PortalInterpolationPath.render(route, start, end, .5);
+    near(link.transform().point(approaching.position()), emerging.position(), 1e-7, "rendered seam");
+    near(end, PortalInterpolationPath.render(route, start, end, 1).position(), 1e-8, "rendered landing");
+  }
+
+  @Test
   void clipPlanesAndParticleBoundsRemainInTheActiveExitView() {
     for (var direction : Direction.values()) {
       var portal = endpoint(new Vec3(2, 100, 3), direction);
@@ -68,8 +84,5 @@ class PortalPresentationTest {
       assertTrue(!ParticleVisibility.visible(new AABB(back, back).inflate(.1), view), "back-face particles isolated");
       assertTrue(!ParticleVisibility.visible(bounds.move(portal.normal().scale(256)), view), "distant particles culled");
     }
-    var rope = ParticleVisibility.ropeBounds(Vec3.ZERO, new Vec3(0, 50, 0), new Vec3(4, 0, 0));
-    assertTrue(rope.contains(new Vec3(0, 50, 0)), "curved rope bounds contain control point");
-    assertTrue(ParticleVisibility.inRange(rope, new Vec3(0, 50, 0)), "rope visible near its arc");
   }
 }

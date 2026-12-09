@@ -74,7 +74,7 @@ public final class PortalEntityClipping {
     return layer(source, rendering);
   }
 
-  private static RenderType layer(RenderType source, PortalEntityClipMask mask) {
+  public static RenderType layer(RenderType source, PortalEntityClipMask mask) {
     if (mask == null || MASKS.containsKey(source)) return source;
     return LAYERS.computeIfAbsent(new Layer(source, mask), key -> {
       RenderType layer = RenderType.create("portalix_clipped", ((RenderTypeStateAccessor) source).portalix$state());

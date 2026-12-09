@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import dev.portalix.client.platform.ClientPlatform;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,7 @@ public final class PipelineVariant {
   private final Map<ShaderType, Identifier> shaders;
   private ShaderDefines defines;
   private List<BindGroupLayout> layouts;
-  private final ColorTargetState[] colors;
+  private ColorTargetState[] colors;
   private final VertexFormat[] bindings;
   private PrimitiveTopology topology;
 
@@ -64,6 +65,13 @@ public final class PipelineVariant {
   public PipelineVariant colorFormat(GpuFormat format) {
     var color = colors[0];
     colors[0] = new ColorTargetState(color.blendFunction(), format, color.writeMask());
+    return this;
+  }
+
+  public PipelineVariant appendColorTargets(List<ColorTargetState> targets) {
+    int start = colors.length;
+    colors = Arrays.copyOf(colors, start + targets.size());
+    for (int i = 0; i < targets.size(); i++) colors[start + i] = targets.get(i);
     return this;
   }
 

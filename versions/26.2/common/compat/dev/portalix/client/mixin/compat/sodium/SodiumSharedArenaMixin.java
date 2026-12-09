@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import dev.portalix.client.compat.sodium.SodiumSharedArenaRetirement;
+import net.caffeinemc.mods.sodium.client.gpu.arena.BufferArena;
 import net.caffeinemc.mods.sodium.client.gpu.arena.SharedBufferArena;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -11,7 +12,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Pseudo
-@Mixin(value = SharedBufferArena.class, remap = false)
+@Mixin(value = {BufferArena.class, SharedBufferArena.class}, remap = false)
 abstract class SodiumSharedArenaMixin implements SodiumSharedArenaRetirement {
   @Unique private boolean portalix$recycleOnRetirement;
 
@@ -21,7 +22,7 @@ abstract class SodiumSharedArenaMixin implements SodiumSharedArenaRetirement {
   }
 
   @WrapOperation(
-      method = "deleteShared",
+      method = {"close", "deleteShared"}, allow = 1,
       at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/GpuBuffer;close()V"))
   private void portalix$returnRetiredBuffer(GpuBuffer buffer, Operation<Void> operation) {
     if (portalix$recycleOnRetirement) {

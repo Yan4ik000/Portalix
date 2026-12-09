@@ -248,7 +248,7 @@ public final class PortalCameraOrbit {
               .point(fit(crossing.exit().endpoint(), crossing.transform().point(opening)));
       Vec3 approach = opening.add(portal.normal().scale(projectedRadius(portal.normal()) + CLEARANCE));
       Vec3 through = opening.subtract(portal.normal().scale(CLEARANCE));
-      route.add(new Leg(approach, null));
+      route.addAll(localRoute(from, approach, links, query));
       route.add(new Leg(through, crossing));
       var exit = crossing.exit().endpoint();
       from =
@@ -266,6 +266,15 @@ public final class PortalCameraOrbit {
       Vec3 start, Vec3 destination, List<PortalLink> links, PortalCameraCollision.Query query) {
     var direct = List.of(new Leg(destination, null));
     if (clearRoute(start, direct, links, query)) return direct;
+    Vec3 movement = destination.subtract(start);
+    for (var axis : List.of(Vec3.Y_AXIS, Vec3.X_AXIS, Vec3.Z_AXIS)) {
+      Vec3 along = axis.scale(movement.dot(axis));
+      if (along.lengthSqr() == 0 || movement.distanceToSqr(along) == 0) continue;
+      for (var bend : List.of(destination.subtract(along), start.add(along))) {
+        var aroundFace = List.of(new Leg(bend, null), new Leg(destination, null));
+        if (clearRoute(start, aroundFace, links, query)) return aroundFace;
+      }
+    }
     var departures = clearances(start, links);
     var arrivals = clearances(destination, links);
     List<Leg> best = direct;

@@ -23,7 +23,7 @@ abstract class SodiumSortPlanesMixin implements SodiumSortPlanesAccess {
   @Unique private SodiumSortPlanes portalix$planes;
   @Unique private SodiumInitialSort portalix$initial;
 
-  @Inject(method = "discardGeometryPlanesAfterIntegration", at = @At("HEAD"))
+  @Inject(method = {"discardGeometryPlanes", "discardGeometryPlanesAfterIntegration"}, at = @At("HEAD"))
   private void portalix$retainPartitions(CallbackInfo ci) {
     portalix$retainSortPlanes(geometryPlanes);
   }

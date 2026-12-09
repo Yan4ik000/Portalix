@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import dev.portalix.client.compat.ShaderBackend;
+import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.platform.ClientPlatform.Phase;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.render.PortalRenderQueue;
@@ -49,7 +50,8 @@ abstract class PortalLevelRendererMixin {
       boolean sky,
       ChunkSectionsToRender terrain,
       Operation<Void> original) {
-    if (!PortalSceneManager.isPortalView()) PortalSceneManager.render(delta, modelView);
+    // Iris prepares primary terrain after the portal passes on this version.
+    if (!PortalSceneManager.isPortalView()) PortalSceneManager.render(delta, modelView, IrisShaders.active());
     var shaders = ShaderBackend.INSTANCE;
     if (shaders == null) {
       original.call(resources, delta, outline, camera, modelView, fog, fogColor, sky, terrain);

@@ -1,6 +1,7 @@
 package dev.portalix.portal.camera;
 
 import dev.portalix.portal.geometry.PortalTransform;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
 import org.joml.Quaterniondc;
@@ -43,6 +44,11 @@ public record PortalLookAngles(float yaw, float pitch) {
             ? (float) Math.toDegrees(Math.atan2(-heading.x, heading.z))
             : from(rotation).yaw();
     return from(rotation, poleYaw);
+  }
+
+  public float roll(Quaternionfc orientation) {
+    var residual = rotation(yaw, pitch).conjugate().mul(orientation);
+    return Mth.wrapDegrees((float) Math.toDegrees(-2 * Math.atan2(residual.z, residual.w)));
   }
 
   public static Quaternionf rotation(double yaw, double pitch) {

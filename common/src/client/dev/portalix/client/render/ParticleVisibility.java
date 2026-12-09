@@ -8,10 +8,6 @@ public final class ParticleVisibility {
 
   private ParticleVisibility() {}
 
-  public static AABB ropeBounds(Vec3 start, Vec3 auxiliary, Vec3 end) {
-    return new AABB(start, end).minmax(new AABB(auxiliary, auxiliary)).inflate(0.32);
-  }
-
   public static boolean inRange(AABB bounds, Vec3 camera) {
     double x = Math.max(bounds.minX - camera.x, Math.max(0.0, camera.x - bounds.maxX));
     double y = Math.max(bounds.minY - camera.y, Math.max(0.0, camera.y - bounds.maxY));

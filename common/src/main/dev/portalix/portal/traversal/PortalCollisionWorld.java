@@ -47,6 +47,25 @@ public final class PortalCollisionWorld {
     return query(entity, link, query).groundSupport(body, depth);
   }
 
+  static Optional<Vec3> fitArrival(Entity entity, PortalLink exitLink, List<AABB> hulls) {
+    var bounds = PortalPassengerGroup.bounds(hulls);
+    var floor = exitLink.entrance().endpoint();
+    var center = bounds.getCenter();
+    var inset = floor.normal().y == 1
+        ? PortalAperture.fitInsideFace(floor, bounds, center).orElse(center).subtract(center)
+        : Vec3.ZERO;
+    var scene = query(entity, exitLink, bounds.expandTowards(inset));
+    if (hulls.stream().noneMatch(scene::intersects)) return Optional.of(Vec3.ZERO);
+    if (inset.lengthSqr() == 0) return Optional.empty();
+
+    // At a recessed rim, approach the requested offset from inside the opening.
+    var inside = hulls.stream().map(box -> box.move(inset)).toList();
+    if (inside.stream().anyMatch(scene::intersects)) return Optional.empty();
+    var shift = inset.add(scene.collide(inside, inset.scale(-1)));
+    return hulls.stream().anyMatch(box -> scene.intersects(box.move(shift)))
+        ? Optional.empty() : Optional.of(shift);
+  }
+
   public PortalCollisionWorld blockCrossing(PortalEndpoint portal, AABB hull, AABB query) {
     Vec3 boundary =
         portal

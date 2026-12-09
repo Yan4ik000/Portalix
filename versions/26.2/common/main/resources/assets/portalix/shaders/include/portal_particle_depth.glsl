@@ -25,5 +25,8 @@ float portalParticleDepth(vec3 position) {
     vec4 projectedPlane = ProjMat * ModelViewMat * vec4(onPlane, 1.0);
     float depth = projectedPlane.z / projectedPlane.w;
     depth = clamp(TextureMat[0].w > 0.5 ? depth : depth * 0.5 + 0.5, 0.0, 1.0);
-    return max(gl_FragCoord.z, min(1.0, uintBitsToFloat(floatBitsToUint(depth) + 8u)));
+    uint bits = floatBitsToUint(depth);
+    if (ProjMat[3].z > 0.0)
+        return max(gl_FragCoord.z, min(1.0, uintBitsToFloat(bits + 8u)));
+    return min(gl_FragCoord.z, uintBitsToFloat(max(8u, bits) - 8u));
 }

@@ -2,17 +2,15 @@ package dev.portalix.mixin.interaction;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.portal.query.PortalInteractionPath;
 import dev.portalix.portal.traversal.PortalPassagePose;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Player.class)
 abstract class PortalInteractionRangeMixin {
@@ -32,35 +30,19 @@ abstract class PortalInteractionRangeMixin {
     return PortalPassagePose.interactionBounds(entity, original.call(entity));
   }
 
-  @Inject(method = "isWithinBlockInteractionRange", at = @At("RETURN"), cancellable = true)
-  private void portalix$block(
-      BlockPos pos, double buffer, CallbackInfoReturnable<Boolean> callback) {
-    if (callback.getReturnValueZ()) return;
-    var player = (Player) (Object) this;
-    double range = player.blockInteractionRange() + buffer;
-    if (PortalInteractionPath.distance(player, new AABB(pos), range) < range)
-      callback.setReturnValue(true);
-  }
-
-  @Inject(
-      method = "isWithinEntityInteractionRange(Lnet/minecraft/world/phys/AABB;D)Z",
-      at = @At("RETURN"),
-      cancellable = true)
-  private void portalix$entity(
-      AABB target, double buffer, CallbackInfoReturnable<Boolean> callback) {
-    if (callback.getReturnValueZ()) return;
-    var player = (Player) (Object) this;
-    double range = player.entityInteractionRange() + buffer;
-    if (PortalInteractionPath.distance(player, target, range) < range)
-      callback.setReturnValue(true);
-  }
-
-  @Inject(method = "isWithinAttackRange", at = @At("RETURN"), cancellable = true)
-  private void portalix$attack(
-      ItemStack weapon, AABB target, double buffer, CallbackInfoReturnable<Boolean> callback) {
-    if (callback.getReturnValueZ()) return;
-    var player = (Player) (Object) this;
-    if (PortalInteractionPath.attack(player, weapon, target, buffer).isPresent())
-      callback.setReturnValue(true);
+  @WrapOperation(
+      method = {
+        "isWithinBlockInteractionRange",
+        "isWithinEntityInteractionRange(Lnet/minecraft/world/phys/AABB;D)Z"
+      },
+      at = @At(value = "INVOKE", target =
+          "Lnet/minecraft/world/phys/AABB;distanceToSqr(Lnet/minecraft/world/phys/Vec3;)D"),
+      require = 2, allow = 2)
+  private double portalix$interactionDistance(AABB target, Vec3 eye, Operation<Double> original,
+      @Local(ordinal = 1) double range) {
+    double direct = original.call(target, eye);
+    if (direct < range * range || range <= 0) return direct;
+    double routed = PortalInteractionPath.distance((Player) (Object) this, target, range);
+    return Math.min(direct, routed * routed);
   }
 }

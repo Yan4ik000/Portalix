@@ -2,7 +2,6 @@ package dev.portalix.fabric;
 
 import dev.portalix.network.ModNetworking;
 import java.util.function.BiConsumer;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -34,7 +33,7 @@ final class FabricNetworking implements ModNetworking.Registration {
   @Override
   public <T extends CustomPacketPayload> void clientbound(
       CustomPacketPayload.Type<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec) {
-    PayloadTypeRegistry.clientboundPlay().register(type, codec);
+    FabricPayloadAccess.registerClientboundPlay(type, codec);
   }
 
   @Override
@@ -42,7 +41,7 @@ final class FabricNetworking implements ModNetworking.Registration {
       CustomPacketPayload.Type<T> type,
       StreamCodec<? super RegistryFriendlyByteBuf, T> codec,
       BiConsumer<ServerPlayer, T> receiver) {
-    PayloadTypeRegistry.serverboundPlay().register(type, codec);
+    FabricPayloadAccess.registerServerboundPlay(type, codec);
     ServerPlayNetworking.registerGlobalReceiver(type,
         (payload, context) -> receiver.accept(context.player(), payload));
   }

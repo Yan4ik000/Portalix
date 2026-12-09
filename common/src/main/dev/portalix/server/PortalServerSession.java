@@ -57,6 +57,7 @@ public final class PortalServerSession {
   }
 
   public void tick(MinecraftServer server) {
+    for (var player : server.getPlayerList().getPlayers()) gunCommands.updateMoisture(player);
     shots.tick(server);
     stateSync.flushPending(server);
     stateSync.synchronizeEquipment(server, portalRegistry.tick());

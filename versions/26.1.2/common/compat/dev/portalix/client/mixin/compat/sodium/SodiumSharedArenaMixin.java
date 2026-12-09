@@ -23,7 +23,7 @@ abstract class SodiumSharedArenaMixin implements SodiumSharedArenaRetirement {
   }
 
   @WrapOperation(
-      method = "deleteSingleOwner",
+      method = {"deleteSingleOwner", "close"}, allow = 1,
       at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/gl/device/CommandList;deleteBuffer(Lnet/caffeinemc/mods/sodium/client/gl/buffer/GlBuffer;)V"))
   private void portalix$returnRetiredBuffer(CommandList commands, GlBuffer buffer, Operation<Void> operation) {
     if (portalix$recycleOnRetirement) {

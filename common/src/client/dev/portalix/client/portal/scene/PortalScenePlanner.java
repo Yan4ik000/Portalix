@@ -2,6 +2,7 @@ package dev.portalix.client.portal.scene;
 
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.client.portal.clip.PortalCullPlane;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalViewLimits;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -11,15 +12,14 @@ import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
+import org.joml.Quaternionfc;
+import org.jspecify.annotations.Nullable;
 
 final class PortalScenePlanner {
   static final int SCREEN_AREA_LIMIT = 2;
@@ -37,14 +37,15 @@ final class PortalScenePlanner {
   private final Predicate<PortalEndpoint> primaryVisible;
   private final int width;
   private final int height;
-  private int remainingViews;
+  private final int viewLimit;
+  private int selectedViews;
   private long remainingPixels;
   private final LongOpenHashSet regions = new LongOpenHashSet();
 
   private PortalScenePlanner(
-      ResourceKey<Level> dimension, CameraRenderState root, Matrix4fc projection,
+      ResourceKey<Level> dimension, Quaternionfc rootOrientation, Matrix4fc projection,
       Matrix4fc modelView, BiFunction<Vec3, Double, List<PortalLink>> links, double range,
-      Predicate<PortalEndpoint> primaryVisible, int width, int height, int maxViews,
+      Predicate<PortalEndpoint> primaryVisible, int width, int height, int viewLimit,
       Vec3 rootOrigin, @Nullable PortalLink cameraView, ToIntFunction<PortalLink> previewRadius) {
     this.dimension = dimension;
     this.previewRadius = previewRadius;
@@ -54,43 +55,41 @@ final class PortalScenePlanner {
     this.links = links;
     this.range = range;
     this.projection = projection;
-    viewEffects = new Matrix4f(modelView).rotate(root.orientation);
+    viewEffects = new Matrix4f(modelView).rotate(rootOrientation);
     rangeSquared = range * range;
     this.primaryVisible = primaryVisible;
     this.width = width;
     this.height = height;
-    remainingViews = maxViews;
+    this.viewLimit = viewLimit;
     remainingPixels = (long) width * height * SCREEN_AREA_LIMIT;
   }
 
   static List<View> plan(
-      ResourceKey<Level> dimension, CameraRenderState root, Matrix4fc projection,
+      ResourceKey<Level> dimension, Vec3 rootPosition, Quaternionfc rootOrientation, Matrix4fc projection,
       Matrix4fc modelView, BiFunction<Vec3, Double, List<PortalLink>> links, double range,
-      Predicate<PortalEndpoint> primaryVisible, int width, int height, int maxViews,
+      Predicate<PortalEndpoint> primaryVisible, int width, int height, int viewLimit, int recursionDepth,
       Vec3 rootOrigin, @Nullable PortalLink cameraView, ToIntFunction<PortalLink> previewRadius) {
-    return new PortalScenePlanner(dimension, root, projection, modelView, links, range,
-        primaryVisible, width, height, maxViews, rootOrigin, cameraView, previewRadius)
-        .plan(root, modelView);
+    return new PortalScenePlanner(dimension, rootOrientation, projection, modelView, links, range,
+        primaryVisible, width, height, viewLimit, rootOrigin, cameraView, previewRadius)
+        .plan(rootPosition, rootOrientation, modelView, recursionDepth);
   }
 
   private static long chunk(Vec3 point) {
-    return ChunkPos.pack((int) Math.floor(point.x) >> 4, (int) Math.floor(point.z) >> 4);
+    return ChunkPositions.pack((int) Math.floor(point.x) >> 4, (int) Math.floor(point.z) >> 4);
   }
 
-  private List<View> plan(CameraRenderState root, Matrix4fc modelView) {
+  private List<View> plan(Vec3 rootPosition, Quaternionfc rootOrientation, Matrix4fc modelView, int recursionDepth) {
     var views = new ArrayList<View>();
     var roots = new ArrayList<Candidate>();
-    collectCandidates(List.of(), root, modelView, PortalScreenVisibility.SCREEN, roots, views);
+    collectCandidates(List.of(), rootPosition, rootOrientation, modelView, PortalScreenVisibility.SCREEN, roots, views);
     var parents = selectViews(roots, views);
-    if (parents.isEmpty() || remainingViews == 0) return views;
-    var camera = new CameraRenderState();
-    for (int depth = 1; depth < PortalViewLimits.DEPTH && remainingViews > 0 && !parents.isEmpty(); depth++) {
+    var childView = new Matrix4f();
+    for (int depth = 1; depth <= recursionDepth && selectedViews < viewLimit && !parents.isEmpty(); depth++) {
       var candidates = new ArrayList<Candidate>();
       for (var parent : parents) {
-        camera.pos = parent.position();
-        camera.orientation.set(parent.orientation());
-        camera.viewRotationMatrix.rotation(new Quaternionf(parent.orientation()).conjugate()).mulLocal(viewEffects);
-        collectCandidates(parent.path(), camera, camera.viewRotationMatrix, parent.bounds(), candidates, views);
+        childView.rotation(new Quaternionf(parent.orientation()).conjugate()).mulLocal(viewEffects);
+        collectCandidates(parent.path(), parent.position(), parent.orientation(),
+            childView, parent.bounds(), candidates, views);
       }
       parents = selectViews(candidates, views);
     }
@@ -103,7 +102,7 @@ final class PortalScenePlanner {
         .thenComparingDouble(Candidate::distanceSquared));
     var selected = new ArrayList<View>();
     for (var candidate : candidates) {
-      if (remainingViews == 0) break;
+      if (selectedViews >= viewLimit) break;
       if (candidate.pixels() > remainingPixels) continue;
       var view = candidate.view();
       long region = chunk(PortalViewLimits.origin(view.link().exit().endpoint()));
@@ -111,14 +110,14 @@ final class PortalScenePlanner {
       regions.add(region);
       selected.add(view);
       remainingPixels -= candidate.pixels();
-      remainingViews--;
+      selectedViews++;
     }
     renderOrder.addAll(0, selected);
     return selected;
   }
 
   private void collectCandidates(
-      List<PortalLink> path, CameraRenderState parent, Matrix4fc modelView,
+      List<PortalLink> path, Vec3 parentPosition, Quaternionfc parentOrientation, Matrix4fc modelView,
       PortalScreenVisibility.Bounds parentBounds, List<Candidate> visible, List<View> hidden) {
     var origin = path.isEmpty() ? rootOrigin : PortalViewLimits.origin(path.getLast().exit().endpoint());
     var viewThrough = path.isEmpty() ? cameraView : path.getLast();
@@ -132,18 +131,18 @@ final class PortalScenePlanner {
       if (!entrance.dimension().equals(dimension)
           || !link.exit().endpoint().dimension().equals(dimension)) continue;
       if (!path.isEmpty() && path.getLast().exit().equals(link.entrance())) continue;
-      double distanceSquared = parent.pos.distanceToSqr(entrance.center());
+      double distanceSquared = parentPosition.distanceToSqr(entrance.center());
       if (viewThrough == null) {
         if (distanceSquared > rangeSquared) continue;
       } else if (!PortalViewLimits.containsEntrance(origin, entrance, radius)) continue;
-      var bounds = PortalScreenVisibility.project(entrance, parent, viewProjection, parentBounds, exitPlane);
+      var bounds = PortalScreenVisibility.project(entrance, parentPosition, viewProjection, parentBounds, exitPlane);
       if (bounds != null && path.isEmpty() && !primaryVisible.test(entrance)) bounds = null;
       if (!path.isEmpty() && bounds == null) continue;
       var child = new ArrayList<>(path);
       child.add(link);
       var transform = link.transform();
-      var view = new View(List.copyOf(child), bounds, transform.point(parent.pos),
-          transform.rotation().mul(parent.orientation));
+      var view = new View(List.copyOf(child), bounds, transform.point(parentPosition),
+          transform.rotation().mul(parentOrientation));
       if (bounds == null) {
         hidden.add(view);
       } else {

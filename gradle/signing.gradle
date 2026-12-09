@@ -9,7 +9,7 @@ def executableName = System.getProperty('os.name').toLowerCase(Locale.ROOT).cont
     ? 'jarsigner.exe' : 'jarsigner'
 
 def launcher = javaToolchains.launcherFor(java.toolchain)
-tasks.named('jar', Jar) {
+tasks.named(releaseArchiveTask, org.gradle.jvm.tasks.Jar) {
     inputs.property('signingEnabled', enabled)
     if (!enabled) return
 

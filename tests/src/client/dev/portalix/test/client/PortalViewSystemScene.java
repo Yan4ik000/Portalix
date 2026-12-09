@@ -1,7 +1,10 @@
 package dev.portalix.test.client;
 
+import dev.portalix.api.PortalEndpoint;
+
 import dev.portalix.client.compat.minecraft.GuiAccess;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.test.TestContent;
 import net.minecraft.world.level.chunk.LevelChunk;
 import dev.portalix.portal.traversal.EntityPortalState;
@@ -29,6 +32,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -45,36 +49,49 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 final class PortalViewSystemScene implements ClientSystemScene {
-  private enum Kind { RESIDENT_RANGE, ORIENTATION, OCCLUSION, GLASS, WATER, ENTITY, PARALLAX_PARTICLES, RECURSION, DISTANT, VIEW_BUDGET }
+  private enum Kind { SUPPORT_DEPTH, RESIDENT_RANGE, ORIENTATION, OCCLUSION, GLASS, WATER, ENTITY, PARALLAX_PARTICLES, RECURSION, REPEATING_FLOOR, REPEATING_VERTICAL, DISTANT, VIEW_BUDGET }
   private enum Phase { SETUP, READY, ACTION, NEXT, DONE }
   private record Case(String id, Kind kind, Direction entry, Direction exit, float roll) {}
   private record ChromaChange(double meanChange, int increasedPixels, int samples) {
     double increasedFraction() { return (double) increasedPixels / samples; }
   }
+  private static final Case PARTICLES = effect("parallax-and-native-particles", Kind.PARALLAX_PARTICLES);
   private static final List<Case> CASES = List.of(
+      effect("repeating-floor-from-above", Kind.REPEATING_FLOOR),
+      effect("oblique-coplanar-support", Kind.SUPPORT_DEPTH),
       effect("resident-terrain-range", Kind.RESIDENT_RANGE),
       orientation("south-wall", Direction.SOUTH, Direction.SOUTH, 0),
       orientation("floor-rolled-forty-five", Direction.SOUTH, Direction.UP, 45),
       orientation("ceiling-rolled-forty-five", Direction.SOUTH, Direction.DOWN, 45),
       effect("opaque-remote-occlusion", Kind.OCCLUSION), effect("transparent-remote-glass", Kind.GLASS),
       effect("transparent-remote-water", Kind.WATER), effect("entity-front-straddle-and-behind-plane", Kind.ENTITY),
-      effect("parallax-and-native-particles", Kind.PARALLAX_PARTICLES),
+      PARTICLES,
       effect("second-level-recursive-scene", Kind.RECURSION),
       effect("exit-beyond-preview-distance", Kind.DISTANT),
-      effect("visible-distant-view-under-hidden-competition", Kind.VIEW_BUDGET));
+      effect("visible-distant-view-under-hidden-competition", Kind.VIEW_BUDGET),
+      effect("repeating-floor-vertical", Kind.REPEATING_VERTICAL));
 
   private final Minecraft client;
   private final ScenarioFrames frames;
+  private final List<Case> cases;
+  private final AsyncParticleObservation asyncParticles;
   private final ScenarioInput input;
   private final CameraType previousPerspective;
   private final int previousFov;
   private final boolean previousHidden;
+  private final float previousTickRate;
   private final List<String> passed = new ArrayList<>();
   private final List<SkippedCase> skipped = new ArrayList<>();
   private final List<Map<String, Object>> proof = new ArrayList<>();
   private PortalSystemFixture fixture;
   private PortalSystemFixture.Arrangement scene;
   private PortalSystemFixture.Nested nested;
+  private PortalSystemFixture.Nested boundary;
+  private PortalViewStability stability;
+  private PortalFallingViewCase fallingView;
+  private boolean longFall;
+  private double staticChroma;
+  private final LinkedHashMap<Long, Double> crossingChroma = new LinkedHashMap<>();
   private PortalSystemFixture.ClipSentinel sentinel;
   private PortalViewParallaxCase parallax;
   private PortalSystemFixture.RangeCourse rangeCourse;
@@ -124,12 +141,22 @@ final class PortalViewSystemScene implements ClientSystemScene {
   private Map<String, Object> capturedState;
 
   PortalViewSystemScene(Minecraft client, ScenarioFrames frames) {
+    this(client, frames, null);
+  }
+
+  PortalViewSystemScene(Minecraft client, ScenarioFrames frames, AsyncParticleObservation asyncParticles) {
+    this.asyncParticles = asyncParticles;
+    cases = asyncParticles == null ? CASES : List.of(PARTICLES);
     check(ModResourceReload.bundledPortalShaders(),
         "The stock portal-view fixture did not load the bundled portal shaders");
+    if ("oit".equals(RegressionTransparency.current(client)))
+      check(ModResourceReload.bundledPortalRefraction(),
+          "The stock OIT fixture did not load the bundled refraction shaders");
     this.client = client; this.frames = frames;
     input = new ScenarioInput(client);
     previousPerspective = client.options.getCameraType(); previousFov = client.options.fov().get();
     previousHidden = GuiAccess.hidden(client);
+    previousTickRate = client.level.tickRateManager().tickrate();
   }
 
   @Override public List<String> passed() { return List.copyOf(passed); }
@@ -147,7 +174,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
   private boolean advance() {
     if (phase == Phase.DONE) return true;
     check(++age < 700, "Portal view case timed out: " + spec().id + "/" + phase + "/" + action);
-    GuiAccess.setOverlayMessage(client, Component.literal("Portal view system: " + spec().id), false);
+    RegressionGraphics.showCaption(client, Component.literal("Portal view system: " + spec().id));
     switch (phase) {
       case SETUP -> {
         if (!frames.pause()) return false;
@@ -160,17 +187,28 @@ final class PortalViewSystemScene implements ClientSystemScene {
           return false;
         }
         input.stop();
-        if (!GuiAccess.hidden(client)) { input.click(client.options.keyToggleGui); return false; }
+        if (!GuiAccess.hidden(client)) RegressionGraphics.toggleHud(client);
         if (setup == null) {
           client.options.setCameraType(CameraType.FIRST_PERSON); client.options.fov().set(70);
           var owner = client.player.getUUID();
           var server = client.getSingleplayerServer();
+          boolean temporal = spec().kind == Kind.RESIDENT_RANGE || spec().kind == Kind.RECURSION;
+          float tickRate = temporal ? Math.min(ScenarioFrames.TEMPORAL_TICK_RATE, previousTickRate) : previousTickRate;
           setup = server.submit(() -> {
+            // Give short visibility transitions enough presented frames on software renderers.
+            if (server.tickRateManager().tickrate() != tickRate) server.tickRateManager().setTickRate(tickRate);
             if (fixture == null) fixture = new PortalSystemFixture(server.getPlayerList().getPlayer(owner), 512, 64);
             if (spec().kind == Kind.RESIDENT_RANGE) {
               rangeCourse = fixture.prepareRangeCourse();
               return rangeCourse.view();
             }
+            if (spec().kind == Kind.SUPPORT_DEPTH) return prepareSupportDepth();
+            if (spec().kind == Kind.REPEATING_VERTICAL) {
+              var prepared = fixture.prepareFallingView();
+              if (prepared.isPresent()) { longFall = true; return prepared.get(); }
+            }
+            if (spec().kind == Kind.REPEATING_FLOOR || spec().kind == Kind.REPEATING_VERTICAL)
+              return prepareRepeatingFloor(spec().kind == Kind.REPEATING_VERTICAL);
             var arrangement = spec().kind == Kind.VIEW_BUDGET ? fixture.prepareCompetingViews(viewRadius)
                 : spec().kind == Kind.DISTANT ? fixture.prepare(Direction.SOUTH, Direction.SOUTH, 0,
                     Math.min(viewRadius - 1, PortalViewLimits.preview(viewRadius) + 2) * 16, viewRadius * 64)
@@ -183,6 +221,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
         }
         if (!setup.isDone()) return false;
         scene = setup.join(); setup = null;
+        if (longFall) fallingView = new PortalFallingViewCase(client, frames, fixture, scene);
         if (spec().kind == Kind.RESIDENT_RANGE) {
           rangeCase = new PortalViewRangeCase(client, frames, fixture, rangeCourse);
           next(Phase.ACTION);
@@ -193,9 +232,9 @@ final class PortalViewSystemScene implements ClientSystemScene {
             && link.generation() == scene.generation() && link.entrance().endpoint().equals(scene.entrance()))
             .findFirst().orElse(null);
         boolean ready = client.player.position().distanceTo(scene.feet()) < .12
-            && GuiAccess.hidden(client) && GuiAccess.renderedHudHidden(client)
+            && GuiAccess.hidden(client) && RegressionGraphics.renderedHudHidden(client)
             && client.levelRenderer.hasRenderedAllSections()
-            && PortalSystemFixture.markerLightingReady(client.level, scene)
+            && (fallingView != null || PortalSystemFixture.markerLightingReady(client.level, scene))
             && sourceLink != null && PortalSceneManager.hasRenderedView(sourceLink)
             && PortalOpeningReadiness.fullyOpen(sourceLink) && PortalViewTerrainReadiness.complete(sourceLink);
         if (sentinel != null) ready &= sentinel.ready(client.level);
@@ -206,6 +245,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
       }
       case ACTION -> {
         switch (spec().kind) {
+          case SUPPORT_DEPTH -> supportDepth();
           case RESIDENT_RANGE -> {
             if (rangeCase.tick()) { proof.add(rangeCase.verifyAndReport()); next(Phase.NEXT); }
           }
@@ -218,14 +258,43 @@ final class PortalViewSystemScene implements ClientSystemScene {
           case OCCLUSION, GLASS, WATER -> material();
           case ENTITY -> entity();
           case PARALLAX_PARTICLES -> {
-            if (parallax == null) parallax = new PortalViewParallaxCase(client, frames, scene, sourceLink);
+            if (parallax == null) parallax = new PortalViewParallaxCase(client, frames, scene, sourceLink, asyncParticles);
             if (parallax.tick()) { proof.addAll(parallax.proof()); next(Phase.NEXT); }
           }
           case RECURSION -> recursion();
+          case REPEATING_FLOOR, REPEATING_VERTICAL -> {
+            if (action == 0 && image("downward-recursion", () -> true, frame -> {
+              if (fallingView != null) fallingView.checkCamera(frame);
+              else if (spec().kind == Kind.REPEATING_VERTICAL) {
+                check(Math.abs(frame.cameraPitch() - 90) < .001 && Math.abs(frame.cameraYaw() - 3.165) < .001,
+                    "Expected the recorded vertical camera pose, got " + frame.cameraPitch() + "/" + frame.cameraYaw());
+              }
+              var inner = scene.imagePortal(scene.entrance());
+              var region = PortalSceneAssertions.aperture(frame, inner, .05);
+              var inside = PortalSceneAssertions.pixels(frame, region, pixel -> true, scene.entrance(), inner);
+              check(inside.samples() >= 100, "The repeated floor entrance must be visible from above");
+            })) {
+              // Only the deepest blue portal produces cyan inside the repeated floor opening.
+              if (fallingView == null)
+                observeStability(FrameCapture.Material.CYAN, scene.entrance(), scene.imagePortal(scene.entrance()));
+              action = 1;
+            }
+            if (action == 1) {
+              if (fallingView == null) {
+                if (checkedStability()) next(Phase.NEXT);
+              } else if (fallingView.tick()) {
+                proof.add(fallingView.report());
+                fallingView.close();
+                fallingView = null;
+                longFall = false;
+                next(Phase.NEXT);
+              }
+            }
+          }
           case DISTANT -> {
             var eye = scene.exitPoint(client.player.getEyePosition());
-            var virtual = ChunkPos.containing(BlockPos.containing(eye));
-            check(client.level.getChunkSource().getChunk(virtual.x(), virtual.z(), ChunkStatus.FULL, false) == null,
+            var virtual = ChunkPositions.containing(BlockPos.containing(eye));
+            check(client.level.getChunkSource().getChunk(ChunkPositions.x(virtual), ChunkPositions.z(virtual), ChunkStatus.FULL, false) == null,
                 "A distant virtual eye requested terrain behind the exit");
             next(Phase.NEXT);
           }
@@ -236,8 +305,8 @@ final class PortalViewSystemScene implements ClientSystemScene {
         if (!frames.pause()) return false;
         if (parallax != null) { parallax.close(); parallax = null; }
         if (uploads != null) { uploads.close(); uploads = null; }
-        passed.add("portal_views/" + spec().id);
-        if (++index == CASES.size()) {
+        passed.add((asyncParticles == null ? "portal_views" : asyncParticles.sceneId()) + "/" + spec().id);
+        if (++index == cases.size()) {
           writeProof(); phase = Phase.DONE; return true;
         }
         action = 0; stableTicks = 0; actorId = -1; actorBounds = null; nested = null; baseline = null; obstacle = null;
@@ -251,6 +320,92 @@ final class PortalViewSystemScene implements ClientSystemScene {
       default -> {}
     }
     return phase == Phase.DONE;
+  }
+
+  private PortalSystemFixture.Arrangement prepareRepeatingFloor(boolean vertical) {
+    var base = fixture.prepare(Direction.UP, Direction.DOWN, 0, 2.2, 0);
+    var center = base.entrance().center();
+    var feet = base.feet().add(.06, 0, vertical ? .45 : .8);
+    var aim = vertical ? new Vec3(feet.x, center.y, feet.z) : center.add(0, 0, .2);
+    if (vertical) fixture.teleport(feet, 3.165f, 90);
+    else fixture.teleport(feet, aim);
+    return new PortalSystemFixture.Arrangement(base.entrance(), base.exit(), feet, aim, base.markers(), base.generation());
+  }
+
+  private void observeStability(FrameCapture.Material landmark, PortalEndpoint... surfaces) {
+    stability = new PortalViewStability(spec().id, frames.directory(), landmark, surfaces);
+    frames.setTerrainCheck(() -> stability::observe);
+  }
+
+  private boolean checkedStability() {
+    if (!stability.sampled() || !frames.pause()) return false;
+    frames.setTerrainCheck(null);
+    proof.add(stability.verify());
+    stability = null;
+    frames.monitor(true);
+    return true;
+  }
+
+  private PortalSystemFixture.Arrangement prepareSupportDepth() {
+    // Keep the observer and foreground block out of the destination image.
+    var arrangement = fixture.prepare(Direction.SOUTH, Direction.SOUTH, 0, .454);
+    var portal = arrangement.entrance();
+    var lower = BlockPos.containing(portal.center().subtract(portal.normal().scale(.5)).subtract(portal.up().scale(.5)));
+    var wall = TestContent.concrete(DyeColor.MAGENTA).defaultBlockState();
+    fixture.block(lower, wall);
+    fixture.block(lower.above(), wall);
+    fixture.block(foregroundBlock(portal), TestContent.concrete(DyeColor.CYAN).defaultBlockState());
+    // Just below a Sodium camera rounding boundary, where the wall is drawn closer.
+    var eye = portal.center().add(portal.normal().scale(.4539717))
+        .add(portal.right().scale(-.37)).add(portal.up().scale(.62));
+    var feet = new Vec3(eye.x, arrangement.feet().y, eye.z);
+    var aim = eye.subtract(portal.normal()).add(portal.right().scale(.98)).subtract(portal.up().scale(.24));
+    fixture.teleport(feet, aim);
+    return new PortalSystemFixture.Arrangement(portal, arrangement.exit(), feet, aim,
+        arrangement.markers(), arrangement.generation());
+  }
+
+  private static BlockPos foregroundBlock(PortalEndpoint portal) {
+    return BlockPos.containing(portal.center().add(portal.normal().scale(1.5)).add(portal.up().scale(.5)));
+  }
+
+  private void supportDepth() {
+    var portal = scene.entrance();
+    var block = foregroundBlock(portal);
+    var foreground = TestContent.concrete(DyeColor.CYAN).defaultBlockState();
+    if (action == 0) {
+      if (!image("wall-hidden", () -> true, frame -> {
+        var aperture = PortalSceneAssertions.aperture(frame, portal, .05);
+        IntPredicate wall = rgb -> FrameCapture.Material.MAGENTA.test(rgb)
+            && (rgb >> 16 & 255) >= 85 && (rgb & 255) >= 85;
+        var image = new FrameCapture.Region(0, 0, frame.width(), frame.height());
+        check(frame.statistics(image, wall).matched() > 200, "The magenta support test wall is not visible");
+        var pixels = PortalSceneAssertions.pixels(frame, aperture, wall, portal);
+        proof.add(Map.of("case", spec().id, "supportPixels", pixels.matched(), "aperturePixels", pixels.samples()));
+        check(pixels.samples() > 2_000 && pixels.fraction() < .001,
+            "The coplanar support wall intruded into the aperture: " + pixels.matched() + "/" + pixels.samples());
+      })) return;
+      var position = portal.center().add(portal.normal().scale(2.5));
+      var feet = new Vec3(position.x, scene.feet().y, position.z);
+      var next = new PortalSystemFixture.Arrangement(portal, scene.exit(), feet, portal.center(),
+          scene.markers(), scene.generation());
+      setup = client.getSingleplayerServer().submit(() -> {
+        fixture.teleport(next.feet(), next.aim());
+        return next;
+      });
+      action = 1;
+    }
+    if (action == 1) {
+      if (!setup.isDone()) return;
+      scene = setup.join(); setup = null; action = 2;
+    }
+    if (image("foreground-preserved", () -> client.player.position().distanceTo(scene.feet()) < .12
+        && client.level.getBlockState(block).equals(foreground)
+        && client.levelRenderer.hasRenderedAllSections(), frame -> {
+          var aperture = PortalSceneAssertions.aperture(frame, portal, .05);
+          var pixels = PortalSceneAssertions.pixels(frame, aperture, FrameCapture.Material.CYAN, portal);
+          check(pixels.fraction() > .2, "The portal drew through the real foreground block: " + pixels);
+        })) next(Phase.NEXT);
   }
 
   private void material() {
@@ -268,7 +423,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
         default -> Blocks.QUARTZ_BLOCK.defaultBlockState();
       };
       materialBefore.keySet().forEach(position -> expectedMaterial.put(position, material));
-      uploads = new PortalTerrainUploadProbe(obstacle);
+      uploads = PortalTerrainUploadProbe.watchingSettledTerrain(obstacle);
       blocker = client.getSingleplayerServer().submit(() -> fixture.placeMaterial(material));
       action = 1;
     }
@@ -298,7 +453,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
       if (spec().kind != Kind.OCCLUSION) { changeMarker(DyeColor.WHITE, 5); return; }
       uploads.close();
       expectedMaterial.clear(); expectedMaterial.putAll(materialBefore);
-      uploads = new PortalTerrainUploadProbe(obstacle);
+      uploads = PortalTerrainUploadProbe.watchingSettledTerrain(obstacle);
       mutation = client.getSingleplayerServer().submit(() -> fixture.restoreMaterial());
       action = 3;
     }
@@ -329,7 +484,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
         uploads.close();
         material = Blocks.QUARTZ_BLOCK.defaultBlockState();
         materialBefore.keySet().forEach(position -> expectedMaterial.put(position, material));
-        uploads = new PortalTerrainUploadProbe(obstacle);
+        uploads = PortalTerrainUploadProbe.watchingSettledTerrain(obstacle);
         blocker = client.getSingleplayerServer().submit(() -> fixture.placeMaterial(material));
         action = 9;
       }
@@ -356,7 +511,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
     var position = BlockPos.containing(marker.getCenter());
     var state = TestContent.concrete(color).defaultBlockState();
     expectedMaterial.put(position, state);
-    uploads = new PortalTerrainUploadProbe(marker);
+    uploads = PortalTerrainUploadProbe.watchingSettledTerrain(marker);
     mutation = client.getSingleplayerServer().submit(() -> fixture.block(position, state));
     action = nextAction;
   }
@@ -504,7 +659,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
     if (action == 0) {
       if (!image("single-level", () -> true, frame -> PortalSceneAssertions.landmarks(frame, scene))) return;
       mutationFrame = frames.submittedFrames();
-      nestedSetup = client.getSingleplayerServer().submit(() -> fixture.recursivePair()); action = 1;
+      nestedSetup = client.getSingleplayerServer().submit(() -> fixture.recursivePair(scene, 32)); action = 1;
     }
     if (action == 1) {
       if (!nestedSetup.isDone()) return;
@@ -523,7 +678,71 @@ final class PortalViewSystemScene implements ClientSystemScene {
         PortalSceneAssertions.sprite(frame, region, marker.material(), 5, scene.entrance(),
             scene.imagePortal(nested.arrangement().entrance()));
       }
-    })) next(Phase.NEXT);
+    })) {
+      observeStability(FrameCapture.Material.GREEN, scene.entrance(), scene.imagePortal(nested.arrangement().entrance()));
+      action = 3;
+    }
+    if (action == 3 && checkedStability()) {
+      nestedSetup = client.getSingleplayerServer().submit(() -> fixture.recursivePair(nested.arrangement(), 48));
+      action = 4;
+    }
+    if (action == 4 && nestedSetup.isDone()) {
+      boundary = nestedSetup.join();
+      nestedSetup = null;
+      mutationFrame = client.level.getGameTime();
+      action = 5;
+    }
+    if (action == 5 && image("recursion-boundary", () -> client.level.getGameTime() > mutationFrame + 25
+        && PortalTopology.links(client.level).stream().anyMatch(link -> link.gun().equals(boundary.gun())),
+        frame -> {
+          staticChroma = boundaryChroma(frame, false);
+          check(staticChroma < -8, "Missing blue unlinked surface at the recursion boundary: " + staticChroma);
+        })) {
+      var last = EntityPortalState.of(client.player).lastCrossing();
+      previousCrossingId = last == null ? -1 : last.eventId();
+      frames.setTerrainCheck(() -> frame -> {
+        if (frame.cameraPosition().distanceToSqr(scene.exit().center())
+            < frame.cameraPosition().distanceToSqr(scene.entrance().center()))
+          crossingChroma.put(frame.id(), boundaryChroma(frame, true));
+      });
+      input.forward(true);
+      action = 6;
+    }
+    if (action == 6) {
+      var last = EntityPortalState.of(client.player).lastCrossing();
+      if (last == null || last.eventId() == previousCrossingId) return;
+      check(last.link().equals(sourceLink), "Camera crossed a different portal");
+      input.stop();
+      mutationFrame = client.level.getGameTime();
+      action = 7;
+    }
+    if (action == 7 && client.level.getGameTime() > mutationFrame + 30 && !crossingChroma.isEmpty()
+        && crossingChroma.lastEntry().getValue() > 8 && frames.pause()) {
+      double open = crossingChroma.lastEntry().getValue();
+      double span = open - staticChroma;
+      check(crossingChroma.values().stream().anyMatch(value -> value > staticChroma + .2 * span && value < open - .2 * span),
+          "The last portal jumped from blue static to its green destination without an intermediate frame: "
+              + staticChroma + " -> " + crossingChroma);
+      frames.setTerrainCheck(null);
+      proof.add(Map.of("case", spec().id, "boundaryGreenMinusBlue", staticChroma,
+          "afterCrossingGreenMinusBlue", List.copyOf(crossingChroma.values())));
+      next(Phase.NEXT);
+    }
+  }
+
+  private double boundaryChroma(FrameCapture.Frame frame, boolean crossed) {
+    var last = boundary.arrangement();
+    var green = last.markers().stream().filter(marker -> marker.material() == FrameCapture.Material.GREEN)
+        .findFirst().orElseThrow();
+    var bounds = nested.arrangement().imageBounds(last.imageBounds(green.bounds().deflate(.35)));
+    var region = frame.project(crossed ? bounds : scene.imageBounds(bounds)).orElseThrow();
+    long sum = 0;
+    for (int y = region.y(); y < region.y() + region.height(); y++)
+      for (int x = region.x(); x < region.x() + region.width(); x++) {
+        int pixel = frame.pixel(x, y);
+        sum += ((pixel >> 8) & 255) - (pixel & 255);
+      }
+    return (double) sum / region.area();
   }
 
   private boolean viewRangeLoaded() {
@@ -540,15 +759,15 @@ final class PortalViewSystemScene implements ClientSystemScene {
       var hidden = PortalTopology.links(client.level).stream()
           .filter(link -> !link.gun().equals(fixture.gunId()) && eye.distanceTo(link.entrance().endpoint().center()) < 4).toList();
       check(hidden.size() == 4, "Four nearby hidden views must compete for the loading budget");
-      var destination = ChunkPos.containing(BlockPos.containing(scene.exit().center()));
+      var destination = ChunkPositions.containing(BlockPos.containing(scene.exit().center()));
       var primary = client.player.chunkPosition();
-      check(Math.max(Math.abs(destination.x() - primary.x()), Math.abs(destination.z() - primary.z())) > radius * 2,
+      check(Math.max(Math.abs(ChunkPositions.x(destination) - ChunkPositions.x(primary)), Math.abs(ChunkPositions.z(destination) - ChunkPositions.z(primary))) > radius * 2,
           "The observed destination overlaps the native primary view");
       for (var link : hidden) {
         check(link.entrance().endpoint().center().subtract(eye).dot(scene.entrance().normal()) > 0,
             "A competing entrance must remain behind the actual camera");
-        var other = ChunkPos.containing(BlockPos.containing(link.exit().endpoint().center()));
-        check(Math.max(Math.abs(destination.x() - other.x()), Math.abs(destination.z() - other.z())) > radius * 2,
+        var other = ChunkPositions.containing(BlockPos.containing(link.exit().endpoint().center()));
+        check(Math.max(Math.abs(ChunkPositions.x(destination) - ChunkPositions.x(other)), Math.abs(ChunkPositions.z(destination) - ChunkPositions.z(other))) > radius * 2,
             "A competing view must not load the observed destination");
       }
       if (previewObservation == null) {
@@ -568,11 +787,11 @@ final class PortalViewSystemScene implements ClientSystemScene {
       if (!previewObservation.isDone()) return;
       check(previewObservation.join(), "The server must observe the far target chunk exclusively through the visible portal");
     }
-    var departure = ChunkPos.containing(BlockPos.containing(scene.entrance().center()));
-    int probeX = departure.x() + Math.min(radius - 1, 11);
+    var departure = ChunkPositions.containing(BlockPos.containing(scene.entrance().center()));
+    int probeX = ChunkPositions.x(departure) + Math.min(radius - 1, 11);
     if (action == 0) {
       if (!image("preview-loaded", this::viewRangeLoaded, frame -> PortalSceneAssertions.landmarks(frame, scene))) return;
-      retainedColumn = client.level.getChunkSource().getChunk(probeX, departure.z(), ChunkStatus.FULL, false);
+      retainedColumn = client.level.getChunkSource().getChunk(probeX, ChunkPositions.z(departure), ChunkStatus.FULL, false);
       check(retainedColumn != null, "The departure landmark must be loaded before the first crossing");
       var last = EntityPortalState.of(client.player).lastCrossing();
       previousCrossingId = last == null ? -1 : last.eventId();
@@ -581,7 +800,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
       action = 1;
     }
     if (action == 1) {
-      check(client.level.getChunkSource().getChunk(probeX, departure.z(), ChunkStatus.FULL, false) == retainedColumn,
+      check(client.level.getChunkSource().getChunk(probeX, ChunkPositions.z(departure), ChunkStatus.FULL, false) == retainedColumn,
           "Traversal unloaded the departure landmark");
       var last = EntityPortalState.of(client.player).lastCrossing();
       if (last == null || last.eventId() == previousCrossingId) return;
@@ -590,12 +809,12 @@ final class PortalViewSystemScene implements ClientSystemScene {
       action = 2;
       age = 0;
     }
-    var destination = ChunkPos.containing(BlockPos.containing(scene.exit().center()));
+    var destination = ChunkPositions.containing(BlockPos.containing(scene.exit().center()));
     if (!nativeViewRestored && !verifyArrival(destination, radius)) return;
-    if (client.level.getChunkSource().getChunk(destination.x() + Math.max(1, radius - 1),
-        destination.z(), ChunkStatus.FULL, false) == null) return;
-    if (probeX - departure.x() > PortalViewLimits.preview(radius) + 1
-        && client.level.getChunkSource().getChunk(probeX, departure.z(), ChunkStatus.FULL, false) != null) return;
+    if (client.level.getChunkSource().getChunk(ChunkPositions.x(destination) + Math.max(1, radius - 1),
+        ChunkPositions.z(destination), ChunkStatus.FULL, false) == null) return;
+    if (probeX - ChunkPositions.x(departure) > PortalViewLimits.preview(radius) + 1
+        && client.level.getChunkSource().getChunk(probeX, ChunkPositions.z(departure), ChunkStatus.FULL, false) != null) return;
     frames.setTerrainCheck(null);
     check(departureFrames > 0 && destinationFrames > 0, "No terrain samples on both sides of the portal crossing");
     proof.add(Map.of("case", spec().id, "sourceFramesWithLandmarks", departureFrames,
@@ -627,11 +846,11 @@ final class PortalViewSystemScene implements ClientSystemScene {
       arrivalObservation = server.submit(() -> {
         var player = server.getPlayerList().getPlayer(owner);
         if (!(player.getChunkTrackingView() instanceof ChunkTrackingView.Positioned view)
-            || Math.abs(view.center().x() - destination.x()) > 2
-            || Math.abs(view.center().z() - destination.z()) > 2) return null;
+            || Math.abs(ChunkPositions.x(view.center()) - ChunkPositions.x(destination)) > 2
+            || Math.abs(ChunkPositions.z(view.center()) - ChunkPositions.z(destination)) > 2) return null;
         if (EntityPortalState.of(player).crossingSequence() <= firstServerCrossing) return null;
         long tick = player.level().getGameTime();
-        long far = ChunkPos.pack(destination.x() + radius - 1, destination.z());
+        long far = ChunkPositions.pack(ChunkPositions.x(destination) + radius - 1, ChunkPositions.z(destination));
         var sender = (ChunkDeliveryAccess) player.connection.chunkSender;
         return new ArrivalSample(tick, view.viewDistance(), PlayerPortalVisibility.of(player).delayingLoading(tick),
             player.level().getChunkSource().getChunkNow(ChunkPos.getX(far), ChunkPos.getZ(far)) != null,
@@ -670,7 +889,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
     if (capture == null) {
       settlingAnchor = null;
       capture = frames.reservedCheckpoint(name(suffix), () -> {
-        if (!GuiAccess.hidden(client) || !GuiAccess.renderedHudHidden(client)) return false;
+        if (!GuiAccess.hidden(client) || !RegressionGraphics.renderedHudHidden(client)) return false;
         if (sentinel != null && !sentinel.ready(client.level)) return false;
         if (!condition.getAsBoolean()) return false;
         capturedPlayer = client.player.position(); capturedState = clientState(); return true;
@@ -737,7 +956,7 @@ final class PortalViewSystemScene implements ClientSystemScene {
     state.put("player", client.player.position().toString());
     state.put("camera", MinecraftRenderAccess.camera(client).position().toString());
     state.put("hudHidden", GuiAccess.hidden(client));
-    state.put("renderedHudHidden", GuiAccess.renderedHudHidden(client));
+    state.put("renderedHudHidden", RegressionGraphics.renderedHudHidden(client));
     state.put("velocity", client.player.getDeltaMovement().toString());
     state.put("flying", client.player.getAbilities().flying);
     state.put("nativeButtons", Map.of("forward", client.options.keyUp.isDown(), "backward", client.options.keyDown.isDown(),
@@ -840,18 +1059,21 @@ final class PortalViewSystemScene implements ClientSystemScene {
 
   @Override public CompletableFuture<Void> cleanup() {
     frames.setTerrainCheck(null);
+    if (fallingView != null) fallingView.close();
     input.stop(); client.options.fov().set(previousFov); client.options.setCameraType(previousPerspective);
-    if (GuiAccess.hidden(client) != previousHidden) GuiAccess.toggleHud(client);
+    if (GuiAccess.hidden(client) != previousHidden) RegressionGraphics.toggleHud(client);
     if (parallax != null) parallax.close();
     if (uploads != null) uploads.close();
     CompletableFuture<Void> pending = CompletableFuture.allOf(Stream.of(setup, blocker, mutation, spawn, actorMove, nestedSetup, diagnostics, settlingSample, previewObservation, arrivalObservation)
         .filter(Objects::nonNull).toArray(CompletableFuture<?>[]::new));
-    return pending.handle((ignored, failure) -> null).thenCompose(ignored -> client.getSingleplayerServer().submit(() -> {
+    var server = client.getSingleplayerServer();
+    return pending.handle((ignored, failure) -> null).thenCompose(ignored -> server.submit(() -> {
+      if (server.tickRateManager().tickrate() != previousTickRate) server.tickRateManager().setTickRate(previousTickRate);
       if (fixture != null) fixture.close();
     }));
   }
 
-  private Case spec() { return CASES.get(index); }
+  private Case spec() { return cases.get(index); }
   private String name(String suffix) { return "view-" + spec().id + "-" + suffix; }
   private void next(Phase value) { input.stop(); phase = value; age = 0; }
   private static Case orientation(String id, Direction entry, Direction exit, float roll) {

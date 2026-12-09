@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Afferra / rilascia oggetto",
   "key.portalix.reset": "Reimposta portali",
+  "subtitles.portalix.drying_warning": "Il dispositivo per portali emette un segnale",
   "subtitles.portalix.fire_blue": "Portalix spara il portale primario",
   "subtitles.portalix.fire_orange": "Portalix spara il portale secondario",
   "subtitles.portalix.invalid": "Impossibile posizionare il portale",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "Impossibile afferrare l’oggetto",
   "subtitles.portalix.portal_traverse": "Attraversamento del portale",
   "item.portalix.portalix": "Sparaportali",
-  "item.portalix.orange_portalix": "Sparaportali",
-  "item.portalix.blue_portalix": "Sparaportali",
+  "item.portalix.orange_portalix": "Sparaportali arancione",
+  "item.portalix.blue_portalix": "Sparaportali blu",
   "item.portalix.green_portalix": "Sparaportali verde",
   "item.portalix.amethyst_portalix": "Sparaportali ametista",
   "item.portalix.neon_portalix": "Sparaportali neon",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Mirino di Portalix",
   "options.portalix.own_portal_distance": "Distanza visiva dai propri portali (chunk)",
   "options.portalix.other_portal_distance": "Distanza visiva dai portali altrui (chunk)",
-  "options.portalix.distance_warning": "Valori superiori a 16 chunk possono causare forti scatti all’apertura dei portali.",
+  "options.portalix.preview_limit": "Limite attuale della distanza di visualizzazione attraverso i portali (chunk): %s",
+  "options.portalix.recursion_depth": "Livelli dei portali annidati",
   "options.portalix.portal_ambient_sound": "Suono continuo dei portali",
   "options.portalix.save_error": "Impossibile salvare il file delle impostazioni di Portalix."
 }

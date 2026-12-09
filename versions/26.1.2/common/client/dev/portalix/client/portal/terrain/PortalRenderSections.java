@@ -1,12 +1,12 @@
 package dev.portalix.client.portal.terrain;
 
 import dev.portalix.client.world.RetainedChunkStorage;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Consumer;
 import java.util.function.LongPredicate;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
 
 /** World coordinates own section lifetime; moving a camera never repurposes a live section. */
@@ -46,13 +46,14 @@ public final class PortalRenderSections {
   public @Nullable RenderSection getExisting(long node) {
     int y = SectionPos.y(node);
     if (y < minY || y > maxY) return null;
-    var column = columns.get(ChunkPos.pack(SectionPos.x(node), SectionPos.z(node)));
+    var column = columns.get(ChunkPositions.pack(SectionPos.x(node), SectionPos.z(node)));
     return column == null ? null : column.get(y - minY);
   }
 
   public @Nullable RenderSection getValue(int x, int y, int z) {
-    if (closed || y < minY || y > maxY || !loaded.test(ChunkPos.pack(x, z))) return null;
-    long position = ChunkPos.pack(x, z);
+    if (closed || y < minY || y > maxY) return null;
+    long position = ChunkPositions.pack(x, z);
+    if (!loaded.test(position)) return null;
     var column = columns.get(position);
     var value = column == null ? null : column.get(y - minY);
     if (value != null) return value;
@@ -74,7 +75,7 @@ public final class PortalRenderSections {
   }
 
   public synchronized void removeColumn(int x, int z, Consumer<RenderSection> release) {
-    var column = columns.remove(ChunkPos.pack(x, z));
+    var column = columns.remove(ChunkPositions.pack(x, z));
     if (column == null) return;
     for (int i = 0; i < column.length(); i++) {
       var value = column.get(i);

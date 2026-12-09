@@ -3,12 +3,12 @@ package dev.portalix.client.mixin.compat.sodium;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import dev.portalix.client.compat.sodium.SharedSodiumTerrain;
 import dev.portalix.client.compat.PortalTerrainBackend;
 import dev.portalix.client.compat.iris.IrisShaders;
-import dev.portalix.client.compat.sodium.SodiumColumnRetirement;
+import dev.portalix.client.compat.sodium.SharedSodiumTerrain;
 import dev.portalix.client.compat.sodium.SodiumRegionViews;
 import dev.portalix.client.compat.sodium.SodiumSectionNeighbors;
+import dev.portalix.client.compat.sodium.SodiumTerrainSections;
 import dev.portalix.client.compat.sodium.SodiumViewCulling;
 import dev.portalix.client.compat.sodium.SodiumViewSortTask;
 import dev.portalix.client.portal.scene.PortalSceneManager;
@@ -26,10 +26,9 @@ import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.BuilderTaskOutput;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.JobDurationEstimator;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.MeshTaskSizeEstimator;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.UnlimitedResourceBudget;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.UploadDurationEstimator;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.UploadResourceBudget;
-import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.UnlimitedResourceBudget;
-import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobCollector;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobResult;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.DeferredTaskList;
@@ -38,7 +37,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.GraphDirection;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.SectionTree;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
-import net.caffeinemc.mods.sodium.client.render.chunk.storage.SectionStorage;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.caffeinemc.mods.sodium.client.util.MathUtil;
@@ -65,8 +63,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
   @Shadow @Final private ClientLevel level;
   @Shadow @Final public RenderRegionManager regions;
-  @Shadow @Final private SectionStorage renderSections;
-  @Shadow @Final private ChunkBuilder builder;
+
   @Shadow @Final private int renderDistance;
   @Shadow @Final private JobDurationEstimator jobDurationEstimator;
   @Shadow @Final private MeshTaskSizeEstimator meshTaskSizeEstimator;
@@ -116,8 +113,8 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
           ((SodiumRegionViews) region).portalix$removeGeometry(entry.getLongValue());
       }
     }
-    var storage = (SodiumColumnRetirement) renderSections;
-    storage.portalix$beginColumns();
+    var storage = ((SodiumTerrainSections) this).portalix$queuedStorage();
+    if (storage != null) storage.portalix$beginColumns();
     try {
       for (long chunk : chunks) {
         int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
@@ -130,7 +127,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
         onChunkRemoved(x, z);
       }
     } finally {
-      storage.portalix$endColumns();
+      if (storage != null) storage.portalix$endColumns();
       portalix$retainedDirections = -1;
     }
   }
@@ -158,11 +155,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
   private void portalix$physicalFrameTiming(Vector3dc position, CallbackInfo ci) {
     long current = PortalFrameTerrainBudget.frame();
     portalix$updateTiming = portalix$timingFrame != current;
-    if (portalix$updateTiming) {
-      portalix$timingFrame = current;
-      portalix$frameJobs = null;
-      portalix$frameUploads = null;
-    }
+    if (portalix$updateTiming) portalix$timingFrame = current;
   }
 
   @WrapOperation(
@@ -192,7 +185,6 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
       ci.cancel();
       return;
     }
-    portalix$budgetFrame = current;
     ((SodiumViewCulling) this).portalix$cullingState().pruneQueues(Minecraft.getInstance().levelRenderer);
     portalix$sorts.removeIf(
         task -> {
@@ -200,7 +192,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
           if (task.getRenderSection().isDisposed()
               || task.view != Minecraft.getInstance().levelRenderer
                   && !PortalSceneManager.isActiveView(task.view)) {
-            task.result.cancel(false);
+            task.result().cancel(false);
             return true;
           }
           return false;
@@ -237,6 +229,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
           sort.calculateEstimations(
               jobDurationEstimator, meshTaskSizeEstimator, jobUploadDurationEstimator);
           PortalTerrainBackend.invalidatePrimaryDemand();
+          var builder = ((RenderSectionManager) (Object) this).getBuilder();
           sort.job = builder.scheduleTask(sort, false, collector::onJobFinished);
           sort.getRenderSection().addRunningJob(sort.job);
           collector.addSubmittedJob(sort.job);
@@ -244,7 +237,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
           continue;
         }
         if (next == null) break;
-        var section = renderSections.getConsistent(next.dequeueNextSectionPos());
+        var section = ((SodiumTerrainSections) this).portalix$section(next.dequeueNextSectionPos());
         if (section == null) {
           PortalFrameTerrainBudget.claim(owner).skipped();
         } else {
@@ -267,8 +260,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
   public void portalix$queueSort(SodiumViewSortTask task) {
     task.prioritize(renderDistance * 16.0f);
     portalix$sorts.add(task);
-    if (portalix$frameJobs != null)
-      submitDeferredSectionTasks(portalix$frameJobs, portalix$frameUploads);
+    portalix$submitFrameWork();
   }
 
   @Override
@@ -276,7 +268,13 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
     if (taskLists == null) return;
     ((SodiumViewCulling) this).portalix$cullingState().queueShadow(
         Minecraft.getInstance().levelRenderer, taskLists, new Vector3d(cameraPosition));
-    if (portalix$frameJobs != null)
+    portalix$submitFrameWork();
+  }
+
+  @Unique
+  private void portalix$submitFrameWork() {
+    // Iris can prepare portal views before Sodium creates this frame's budget for the main view.
+    if (portalix$budgetFrame == PortalFrameTerrainBudget.frame())
       submitDeferredSectionTasks(portalix$frameJobs, portalix$frameUploads);
   }
 
@@ -315,7 +313,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
 
   @Inject(method = "destroy", at = @At("HEAD"))
   private void portalix$cancelSorts(CallbackInfo ci) {
-    for (var task : portalix$sorts) task.result.cancel(false);
+    for (var task : portalix$sorts) task.result().cancel(false);
     portalix$sorts.clear();
   }
 
@@ -335,10 +333,14 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
     ((SodiumViewCulling) this).portalix$prepareView(viewport, fog, culling);
     ((SodiumViewCulling) this).portalix$cullingState().queueTerrain(
         Minecraft.getInstance().levelRenderer, taskLists, next);
-    // All cameras feed one physical frame's queue. Results are published before drawing views.
-    if (portalix$frameJobs != null)
-      submitDeferredSectionTasks(portalix$frameJobs, portalix$frameUploads);
+    portalix$submitFrameWork();
     tickVisibleRenders();
+  }
+
+  @Override
+  public void portalix$releaseView(LevelRenderer renderer) {
+    ((SodiumViewCulling) this).portalix$releaseCulling(renderer);
+    for (var region : regions.getLoadedRegions()) ((SodiumRegionViews) region).portalix$releaseView(renderer);
   }
 
   @Override
@@ -375,6 +377,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
       Operation<Void> original) {
     portalix$frameJobs = deferred;
     portalix$frameUploads = budget;
+    portalix$budgetFrame = PortalFrameTerrainBudget.frame();
     original.call(manager, immediate, next, deferred, budget, viewport);
   }
 }

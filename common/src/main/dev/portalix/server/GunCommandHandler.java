@@ -1,10 +1,15 @@
 package dev.portalix.server;
 
+import dev.portalix.PortalixMod;
 import dev.portalix.gun.GunFireTiming;
+import dev.portalix.gun.GunMoisture;
+import dev.portalix.gun.GunMuzzle;
 import dev.portalix.gun.GunPermissions;
 import dev.portalix.item.PortalixIdentity;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.gun.GunEventKind;
+import dev.portalix.portal.camera.PortalEyePose;
+import dev.portalix.portal.placement.BlockPortalPlacement;
 import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.server.carry.CarryController;
 import dev.portalix.server.portal.GunPortalRegistry;
@@ -42,6 +47,16 @@ final class GunCommandHandler {
     this.access = access;
   }
 
+  void updateMoisture(ServerPlayer player) {
+    if (!PortalixMod.isHoldingPortalix(player)) return;
+    var stack = player.getMainHandItem();
+    var muzzle = GunMuzzle.position(player, PortalEyePose.sample(player));
+    if (GunMoisture.update(stack, BlockPortalPlacement.inWater(player.level(), muzzle), player.level().getGameTime())
+        && GunPermissions.canUse(player) && access.allows(player)) {
+      reset(player, PortalixIdentity.ensure(stack), true);
+    }
+  }
+
   void receiveCommand(ServerPlayer player, GunCommand command) {
     carryController.checkEquipment(player);
     if (command == GunCommand.SYNC_STATE) {
@@ -55,14 +70,13 @@ final class GunCommandHandler {
       Long previousDenial = lastDenialTick.get(owner);
       if (previousDenial == null || tick - previousDenial >= DENIAL_INTERVAL_TICKS) {
         lastDenialTick.put(owner, tick);
-        player.sendOverlayMessage(Component.translatable("message.portalix.access.denied"));
+        player.sendSystemMessage(Component.translatable("message.portalix.access.denied"), true);
       }
       return;
     }
     if (command == GunCommand.RESET
         && EntityPortalState.of(player).crossedWithin(GunFireTiming.RESET_CROSSING_COOLDOWN_NANOS))
       return;
-    UUID gun = PortalixIdentity.ensure(player.getMainHandItem());
     Map<UUID, Long> cooldown =
         command == GunCommand.TOGGLE_GRAB ? lastGrabTick : lastAcceptedCommandTick;
     boolean immediate = command == GunCommand.RELEASE || command == GunCommand.RESET;
@@ -71,22 +85,41 @@ final class GunCommandHandler {
       if (previous != null && tick - previous < GunFireTiming.ACTION_COOLDOWN_TICKS) return;
       cooldown.put(owner, tick);
     }
+    if (!immediate) updateMoisture(player);
+    var stack = player.getMainHandItem();
+    long since = GunMoisture.dryingSince(stack);
+    if (GunMoisture.blocked(since, player.level().getGameTime())) {
+      if (command.firing()) broadcaster.sendEvent(player,
+          GunEventKind.fire(command == GunCommand.FIRE_ORANGE));
+      else if (command == GunCommand.TOGGLE_GRAB && since != GunMoisture.SUBMERGED)
+        broadcaster.sendEvent(player, GunEventKind.GRAB_FAILED);
+      return;
+    }
     switch (command) {
       case TOGGLE_GRAB -> carryController.toggleGrab(player);
       case RELEASE -> carryController.requestRelease(player, false);
-      case RESET -> {
-        boolean changed = shots.cancel(gun);
-        changed |= carryController.requestRelease(player, false);
-        changed |= portalRegistry.clear(gun);
-        if (changed) broadcaster.sendEvent(player, GunEventKind.RESET);
-        else stateSync.requestSync(player);
-      }
+      case RESET -> reset(player, PortalixIdentity.ensure(stack), false);
       case FIRE_BLUE, FIRE_ORANGE -> {
         if (carryController.isHolding(owner))
           carryController.requestRelease(player, command == GunCommand.FIRE_BLUE);
-        else shots.fire(player, command == GunCommand.FIRE_ORANGE);
+        else {
+          if (since != GunMoisture.DRY) GunMoisture.clear(stack);
+          shots.fire(player, command == GunCommand.FIRE_ORANGE);
+        }
       }
     }
+  }
+
+  private void reset(ServerPlayer player, UUID gun, boolean submerged) {
+    boolean cancelled = shots.cancel(gun);
+    boolean released = submerged
+        ? carryController.dropForReset(player) : carryController.requestRelease(player, false);
+    boolean closed = portalRegistry.clear(gun);
+    if (cancelled || released || closed) {
+      var event = GunEventKind.RESET;
+      if (submerged) event = released ? GunEventKind.WATER_RESET_WITH_RELEASE : GunEventKind.WATER_RESET;
+      broadcaster.sendEvent(player, event);
+    } else if (!submerged) stateSync.requestSync(player);
   }
 
   void disconnect(ServerPlayer player) {

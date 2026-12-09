@@ -1,7 +1,7 @@
 def gameTestReportFile = layout.buildDirectory.file('reports/gametest/results.xml')
 def gameTestRunDirectory = layout.buildDirectory.dir('run/gametest')
 
-loom {
+if (!rootProject.remappedMinecraft || !rootProject.regressionPackaged) loom {
     runs {
         regressionServer {
             server()

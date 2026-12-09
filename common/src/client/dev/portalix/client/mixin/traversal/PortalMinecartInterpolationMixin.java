@@ -4,6 +4,7 @@ import dev.portalix.client.portal.RemotePortalInterpolation;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.minecart.MinecartBehavior;
 import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -26,6 +27,11 @@ abstract class PortalMinecartInterpolationMixin extends MinecartBehavior
   @Override
   public RemotePortalInterpolation portalix$interpolation() {
     if (portalix$path == null) portalix$path = new RemotePortalInterpolation(minecart);
+    return portalix$path;
+  }
+
+  @Override
+  public @Nullable RemotePortalInterpolation portalix$existingInterpolation() {
     return portalix$path;
   }
 

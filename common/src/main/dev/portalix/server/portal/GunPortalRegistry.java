@@ -3,11 +3,13 @@ package dev.portalix.server.portal;
 import dev.portalix.api.PortalColor;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.item.PortalixIdentity;
 import dev.portalix.item.PortalixVariant;
 import dev.portalix.network.ModNetworking;
 import dev.portalix.network.portal.PortalOwnedStatePayload;
 import dev.portalix.network.portal.PortalStatePayload;
+import dev.portalix.network.portal.PortalStatePayload.Effects;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.placement.BlockPortalPlacement;
@@ -123,19 +125,16 @@ public final class GunPortalRegistry {
     BooleanSupplier stillApplicable = () ->
         permitted.getAsBoolean() && previous == states.get(gun)
             && (beforeClearance == revision || !overlaps(gun, color, endpoint));
-    if (!BlockPortalPlacement.prepare(player, endpoint, footprint, stillApplicable)
-        || !stillApplicable.getAsBoolean()) return false;
     var blue = previous == null ? null : previous.blue();
     var orange = previous == null ? null : previous.orange();
-    var portal = new PortalInstance(endpoint, server.getTickCount(), ++revision, variant);
     var columns = new LongOpenHashSet();
-    for (var block : footprint.blocks()) columns.add(ChunkPos.pack(block.getX() >> 4, block.getZ() >> 4));
-    var member = new Member(portal, player.getUUID(), footprint, columns.toLongArray());
-    update(
-        gun,
-        color == PortalColor.BLUE ? member : blue,
-        color == PortalColor.ORANGE ? member : orange);
-    return true;
+    for (var block : footprint.blocks()) columns.add(ChunkPositions.pack(block.getX() >> 4, block.getZ() >> 4));
+    return BlockPortalPlacement.place(player, endpoint, footprint, stillApplicable, () -> {
+      var portal = new PortalInstance(endpoint, server.getTickCount(), ++revision, variant);
+      var member = new Member(portal, player.getUUID(), footprint, columns.toLongArray());
+      update(gun, color == PortalColor.BLUE ? member : blue,
+          color == PortalColor.ORANGE ? member : orange, Effects.NORMAL);
+    });
   }
 
   private boolean overlaps(UUID gun, PortalColor color, PortalEndpoint endpoint) {
@@ -143,7 +142,7 @@ public final class GunPortalRegistry {
         .anyMatch(other -> PortalSurface.overlapsPortal(endpoint, other));
   }
 
-  private void update(UUID gun, Member blue, Member orange) {
+  private void update(UUID gun, Member blue, Member orange, Effects effects) {
     Pair state = new Pair(gun, blue, orange);
     dirty.add(gun);
     Pair previous = states.get(gun);
@@ -171,10 +170,10 @@ public final class GunPortalRegistry {
       var level = server.getLevel(member.endpoint().dimension());
       if (level != null) {
         for (long column : member.columns)
-          observers.addAll(level.getChunkSource().chunkMap.getPlayers(ChunkPos.unpack(column), false));
+          observers.addAll(level.getChunkSource().chunkMap.getPlayers(ChunkPositions.unpack(column), false));
       }
     }
-    for (ServerPlayer observer : observers) refreshGun(observer, gun, true);
+    for (ServerPlayer observer : observers) refreshGun(observer, gun, effects);
   }
 
   private void addIndex(UUID gun, Member member) {
@@ -238,7 +237,7 @@ public final class GunPortalRegistry {
     return member != null && member.portal.identity() == entrance && member.author.equals(player);
   }
 
-  private void send(ServerPlayer observer, Pair state, boolean effects) {
+  private void send(ServerPlayer observer, Pair state, Effects effects) {
     boolean ownership = ModNetworking.canPlayerReceive(observer, PortalOwnedStatePayload.TYPE);
     if (!ownership && !ModNetworking.canPlayerReceive(observer, PortalStatePayload.TYPE)) return;
     var snapshot = new PortalStatePayload(state.gun(), ++revision, server.getTickCount(),
@@ -278,7 +277,7 @@ public final class GunPortalRegistry {
   }
 
   public void observePortal(ServerPlayer observer, UUID gun) {
-    refreshGun(observer, gun, false);
+    refreshGun(observer, gun, Effects.NONE);
   }
 
   private boolean near(ServerPlayer observer, Member member) {
@@ -294,7 +293,7 @@ public final class GunPortalRegistry {
     return subscriptions.computeIfAbsent(observer.getUUID(), key -> new Subscription());
   }
 
-  private void refreshGun(ServerPlayer observer, UUID gun, boolean effects) {
+  private void refreshGun(ServerPlayer observer, UUID gun, Effects effects) {
     var known = subscription(observer).known;
     Pair state = states.get(gun);
     boolean wanted =
@@ -328,9 +327,9 @@ public final class GunPortalRegistry {
           && columns.size() > delivered.size() + primaryArea(positioned)) {
         int radius = positioned.viewDistance() + 1;
         var center = positioned.center();
-        for (int x = center.x() - radius; x <= center.x() + radius; x++)
-          for (int z = center.z() - radius; z <= center.z() + radius; z++) {
-            var guns = columns.get(ChunkPos.pack(x, z));
+        for (int x = ChunkPositions.x(center) - radius; x <= ChunkPositions.x(center) + radius; x++)
+          for (int z = ChunkPositions.z(center) - radius; z <= ChunkPositions.z(center) + radius; z++) {
+            var guns = columns.get(ChunkPositions.pack(x, z));
             if (guns != null) candidates.addAll(guns);
           }
         for (long column : delivered) {
@@ -354,11 +353,11 @@ public final class GunPortalRegistry {
         wanted.put(gun, state);
     }
     for (UUID gun : known.keySet()) {
-      if (!wanted.containsKey(gun)) send(observer, new Pair(gun, null, null), false);
+      if (!wanted.containsKey(gun)) send(observer, new Pair(gun, null, null), Effects.NONE);
     }
     for (var entry : wanted.entrySet()) {
       if (force || known.get(entry.getKey()) != entry.getValue())
-        send(observer, entry.getValue(), false);
+        send(observer, entry.getValue(), Effects.NONE);
     }
     known.clear();
     known.putAll(wanted);
@@ -378,7 +377,7 @@ public final class GunPortalRegistry {
       Member blue = validate(state.blue());
       Member orange = validate(state.orange());
       if (blue != state.blue() || orange != state.orange()) {
-        update(state.gun(), blue, orange);
+        update(state.gun(), blue, orange, Effects.NORMAL);
       }
     }
     boolean inventoryCheck = server.getTickCount() % 10 == 0;
@@ -386,7 +385,7 @@ public final class GunPortalRegistry {
       var subscription = subscriptions.get(observer.getUUID());
       if (inventoryCheck) refresh(observer, false);
       else if (subscription != null)
-        for (var gun : subscription.changedDelivery) refreshGun(observer, gun, false);
+        for (var gun : subscription.changedDelivery) refreshGun(observer, gun, Effects.NONE);
       if (subscription != null) subscription.changedDelivery.clear();
     }
     Set<UUID> changed = Set.copyOf(dirty);
@@ -402,7 +401,7 @@ public final class GunPortalRegistry {
 
   public boolean clear(UUID gun) {
     if (!states.containsKey(gun)) return false;
-    update(gun, null, null);
+    update(gun, null, null, Effects.NORMAL);
     return true;
   }
 

@@ -11,7 +11,11 @@ public interface ModPresence {
           .findFirst()
           .orElseThrow();
 
+  String loaderId();
+
   boolean isLoaded(String id);
+
+  @Nullable String version(String id);
 
   @Nullable InputStream openResource(String id, String path) throws IOException;
 }

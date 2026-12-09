@@ -7,13 +7,17 @@ import dev.portalix.api.PortalEndpoint;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.network.portal.EntityPortalCrossingPayload;
 import dev.portalix.portal.query.PlayerPortalVisibility;
+import dev.portalix.portal.query.PortalPlayerContacts;
+import dev.portalix.portal.placement.PortalSurface;
 import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.portal.traversal.PortalCollisionWorld;
 import dev.portalix.portal.traversal.PortalEntityCollisions;
 import dev.portalix.portal.traversal.PortalEntityMovement;
 import dev.portalix.portal.traversal.PortalItemRotation;
 import dev.portalix.portal.traversal.PortalPassengerGroup;
+import dev.portalix.portal.traversal.PortalPassagePose;
 import dev.portalix.test.mixin.RegressionMinecartBehaviorAccessor;
+import dev.portalix.server.portal.PortalClosureResolver;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -28,6 +32,8 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.vehicle.minecart.Minecart;
 import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
 import net.minecraft.util.ProblemReporter;
@@ -44,6 +50,24 @@ final class NativeEntityRegression {
   private NativeEntityRegression() {}
 
   static void run(RegressionWorld world) {
+    for (double clearance : new double[] {-.02, 0, .08, .3}) {
+      closingFloor(world, clearance);
+      world.reset();
+    }
+    closingFloorIgnoresReturningTrident(world);
+    world.reset();
+    var link = portals(world, Direction.UP);
+    var entry = link.entrance().endpoint();
+    var moving = world.item(entry.center().add(entry.normal().scale(.1)));
+    moving.setDeltaMovement(entry.normal().scale(-.12));
+    moving.move(MoverType.SELF, moving.getDeltaMovement());
+    check(EntityPortalState.of(moving).lastCrossing() != null, "Closing-floor fixture missed its actual crossing");
+    closeAndSettle(world, moving, link.exit().endpoint());
+    world.reset();
+    pickup(world);
+    world.reset();
+    compactPlayerQueries(world);
+    world.reset();
     itemPersistence(world);
     world.reset();
     boatReplayWithLaggingPassenger(world);
@@ -342,6 +366,87 @@ final class NativeEntityRegression {
     var link = world.link(entrance, exit);
     world.publish(link);
     return link;
+  }
+
+  private static void closingFloor(RegressionWorld world, double clearance) {
+    var link = portals(world, Direction.UP);
+    var floor = link.exit().endpoint();
+    var item = world.item(floor.center().add(0, clearance, 0));
+    closeAndSettle(world, item, floor);
+  }
+
+  private static void closingFloorIgnoresReturningTrident(RegressionWorld world) {
+    var floor = portals(world, Direction.UP).exit().endpoint();
+    var trident = world.add(TestEntityTypes.TRIDENT.create(world.level, EntitySpawnReason.COMMAND));
+    Vec3 position = floor.center().subtract(0, trident.getBbHeight() / 2, 0);
+    trident.setPos(position);
+    trident.setNoPhysics(true);
+    PortalClosureResolver.updateLinks(world.level, List.of());
+    near(trident.position(), position, 1e-8, "Closing a portal displaced a trident in its no-physics return phase");
+  }
+
+  private static void closeAndSettle(RegressionWorld world, ItemEntity item, PortalEndpoint floor) {
+    var centerY = item.getBoundingBox().getCenter().y;
+    item.setNoGravity(false);
+    item.setDeltaMovement(0, -.2, 0);
+    PortalClosureResolver.updateLinks(world.level, List.of());
+    for (int tick = 0; tick < 10; tick++) world.level.tickNonPassenger(item);
+    check(item.isAlive() && item.getY() >= floor.center().y - 1e-6 && item.onGround(),
+        "Item fell through the restored floor when its center was " + (centerY - floor.center().y) + " from the plane");
+  }
+
+  private static void pickup(RegressionWorld world) {
+    var link = portals(world, Direction.UP);
+    var entry = link.entrance().endpoint();
+    var exit = link.exit().endpoint();
+    var player = world.player;
+    Vec3 center = entry.center().add(entry.normal().scale(.45));
+    player.snapTo(center.subtract(0, player.getBbHeight() / 2, 0), 0, 0);
+    PlayerPortalVisibility.of(player).ready(link);
+    var reachable = world.item(exit.center().add(exit.normal().scale(.25)));
+    var behindExit = world.item(exit.center().subtract(exit.normal().scale(.3)));
+    var behindEntry = world.item(entry.center().subtract(entry.normal().scale(.3)));
+    var delayed = world.item(reachable.position().add(0, .1, 0));
+    var fish = world.add(TestEntityTypes.PUFFERFISH.create(world.level, EntitySpawnReason.COMMAND));
+    fish.setPos(exit.center().add(0, .3, 0));
+    var area = player.getBoundingBox().inflate(1.0, .5, 1.0);
+    var contacts = PortalPlayerContacts.collect(player, area, world.level.getEntities(player, area));
+    check(contacts.routes().containsKey(reachable) && !contacts.entities().contains(fish),
+        "Remote pickup did not limit contact callbacks to pickup entities");
+    for (var item : List.of(reachable, behindExit, behindEntry)) item.setNoPickUpDelay();
+    player.aiStep();
+    check(reachable.isRemoved() && behindEntry.isAlive() && behindExit.isAlive() && delayed.isAlive(),
+        "Native pickup must reach only eligible items through the open side of the portal");
+
+    var covered = world.item(exit.center().add(0, .75, 0));
+    covered.setNoPickUpDelay();
+    for (var support : PortalSurface.placementFootprint(exit).blocks())
+      world.block(support.above(), Blocks.STONE_SLAB.defaultBlockState());
+    player.aiStep();
+    check(covered.isAlive(), "Remote pickup passed through a collision shape above the exit");
+    for (var support : PortalSurface.placementFootprint(exit).blocks())
+      world.block(support.above(), Blocks.AIR.defaultBlockState());
+    player.aiStep();
+    check(covered.isRemoved(), "Removing the obstruction did not restore remote pickup");
+  }
+
+  private static void compactPlayerQueries(RegressionWorld world) {
+    var player = world.player;
+    PortalPassagePose.set(player, .5F);
+    var body = player.getBoundingBox();
+    var interaction = PortalPassagePose.interactionBounds(player);
+    double y = (body.maxY + interaction.maxY) / 2;
+    var center = new Vec3(player.getX(), y, player.getZ());
+    var from = center.add(-1, 0, 0);
+    var to = center.add(1, 0, 0);
+    var area = new AABB(from, to).inflate(.05);
+    check(!world.level.getEntities(null, area).contains(player)
+            && !world.level.getEntitiesOfClass(Player.class, area).contains(player),
+        "Physical queries included a player above their compact collision box");
+    var source = world.item(from);
+    var hit = ProjectileUtil.getEntityHitResult(world.level, source, from, to, area,
+        candidate -> candidate == player, 0F);
+    check(hit != null && hit.getEntity() == player, "Projectile query lost the compact player's visible hitbox");
   }
 
   private static void itemPersistence(RegressionWorld world) {

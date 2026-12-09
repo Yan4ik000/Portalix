@@ -5,9 +5,12 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.compat.PortalTerrainBackend;
 import dev.portalix.client.compat.minecraft.SceneExtractorAccess;
 import dev.portalix.client.portal.PortalMousePicking;
+import dev.portalix.client.portal.entity.PortalEntityRenderHooks;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientChunkCache;
@@ -33,6 +36,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LevelExtractor.class)
 public abstract class PortalLevelExtractorMixin {
+  @WrapOperation(method = "extractEntity", at = @At(value = "INVOKE", target =
+      "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;extractEntity(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;"),
+      require = 1, allow = 1)
+  private EntityRenderState portalix$worldState(EntityRenderDispatcher dispatcher, Entity entity,
+      float partial, Operation<EntityRenderState> original) {
+    return PortalEntityScenes.extractWorld(dispatcher, entity, partial, original);
+  }
+
   @Inject(method = "isEntityVisible", at = @At("HEAD"), cancellable = true)
   private void portalix$deferParts(
       Entity entity,
@@ -51,7 +62,7 @@ public abstract class PortalLevelExtractorMixin {
       DeltaTracker delta,
       LevelRenderState output,
       CallbackInfo ci) {
-    PortalEntityScenes.extractParts(frustum, delta, output);
+    PortalEntityRenderHooks.extractParts(frustum, delta, output);
   }
 
   @Inject(method = "extractBlockOutline", at = @At("HEAD"), cancellable = true)
@@ -129,7 +140,7 @@ public abstract class PortalLevelExtractorMixin {
   private void portalix$retainChunkEvents(ClientChunkCache cache, Operation<Void> original) {
     if (!PortalSceneManager.isPortalView()) original.call(cache);
     else if (PortalTerrainBackend.usesVanillaChunkEvents())
-      PortalSceneManager.copyChunkEvents(levelRenderState.chunkLoadingRenderState);
+      PortalTerrainBackend.copyChunkEvents(levelRenderState.chunkLoadingRenderState);
   }
 
   @WrapOperation(

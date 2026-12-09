@@ -1,5 +1,6 @@
 package dev.portalix.client.mixin.terrain.vanilla;
 
+import dev.portalix.client.compat.TerrainIntegration;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.terrain.PortalInitialTerrainVisibility;
 import dev.portalix.client.portal.terrain.PortalOcclusionContext;
@@ -54,7 +55,11 @@ abstract class TerrainViewGraphMixin implements PortalTerrainGraphAccess {
       Frustum frustum,
       List<RenderSection> visible,
       List<RenderSection> nearby) {
-    portalix$initial.collect(viewArea, PortalTerrainColumns.current(), camera, frustum, visible, nearby);
+    var height = viewArea.getLevelHeightAccessor();
+    portalix$initial.collect(
+        PortalTerrainColumns.current(), camera.pos, () -> TerrainIntegration.usesOcclusionCulling(camera),
+        viewArea.getViewDistance(), height.getSectionsCount(), height.getMinSectionY(), height.getMinY(),
+        ((PortalTerrainViewArea) viewArea).storage()::getValue, frustum, visible, nearby);
   }
 
   @Override

@@ -15,9 +15,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -46,10 +46,12 @@ public final class FrameCapture {
     return requested == null && reading < MAX_IN_FLIGHT;
   }
 
-  public static synchronized CompletableFuture<Frame> capture(Minecraft client, String name, Path directory) {
+  /** A rejected checkpoint returns no frame and leaves no file for that name. */
+  static synchronized CompletableFuture<Frame> capture(Minecraft client, String name, Path directory,
+      Predicate<Frame> accept) {
     RenderSystem.assertOnRenderThread();
     if (client != Minecraft.getInstance()) throw new IllegalArgumentException("Different Minecraft instance");
-    Request request = request(Objects.requireNonNull(name), Objects.requireNonNull(directory));
+    Request request = request(Objects.requireNonNull(name), Objects.requireNonNull(directory), accept);
     requested = request;
     return request.result;
   }
@@ -57,16 +59,31 @@ public final class FrameCapture {
   public static synchronized CompletableFuture<Frame> captureSample(Minecraft client) {
     RenderSystem.assertOnRenderThread();
     if (client != Minecraft.getInstance()) throw new IllegalArgumentException("Different Minecraft instance");
-    Request request = request(null, null);
+    Request request = request(null, null, null);
     requested = request;
     return request.result;
   }
 
-  private static Request request(String name, Path directory) {
+  static CompletableFuture<int[]> readPixels(RenderTarget target) {
+    var result = new CompletableFuture<int[]>();
+    Screenshot.takeScreenshot(target, image -> {
+      int[] pixels;
+      try (image) {
+        pixels = image.getPixels();
+      } catch (Throwable failure) {
+        result.completeExceptionally(failure);
+        return;
+      }
+      result.complete(pixels);
+    });
+    return result;
+  }
+
+  private static Request request(String name, Path directory, Predicate<Frame> accept) {
     if (name != null && !name.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) throw new IllegalArgumentException("Invalid capture name: " + name);
     if (!canCapture() || name != null && reading != 0)
       throw new IllegalStateException("The frame capture queue has no capacity for this request");
-    return new Request(name, directory, new CompletableFuture<>());
+    return new Request(name, directory, accept, new CompletableFuture<>());
   }
 
   public static void beginFrame() {
@@ -79,8 +96,9 @@ public final class FrameCapture {
   static CameraSnapshot worldCamera() { return worldCamera; }
   static Presentation presentation() { return presentation; }
 
-  public static void worldProjection(Matrix4fc projection, CameraRenderState camera) {
-    worldCamera = cameraSnapshot(projection, camera);
+  public static void worldProjection(Matrix4fc projection, Matrix4fc viewRotation, Vec3 position, float pitch, float yaw) {
+    worldCamera = new CameraSnapshot(position, pitch, yaw, new Matrix4f(projection), new Matrix4f(viewRotation),
+        MinecraftRenderAccess.zeroToOneDepth());
   }
 
   /** Called exactly once immediately before Minecraft blits its completed image into the window. */
@@ -93,12 +111,6 @@ public final class FrameCapture {
     requested = null;
     reading++;
     read(target, request, worldCamera, "main-window-before-blit");
-  }
-
-  private static CameraSnapshot cameraSnapshot(Matrix4fc projection, CameraRenderState camera) {
-    return new CameraSnapshot(camera.pos, camera.xRot, camera.yRot,
-        new Matrix4f(projection), new Matrix4f(camera.viewRotationMatrix),
-        MinecraftRenderAccess.zeroToOneDepth());
   }
 
   private static void read(RenderTarget target, Request request, CameraSnapshot camera, String source) {
@@ -116,6 +128,11 @@ public final class FrameCapture {
           int[] pixels = image.getPixels();
           Frame frame = new Frame(id, presentationNanos, tick, playerTick, width, height, pixels, camera,
               request.directory == null ? null : request.directory.resolve(request.name + ".png"), source);
+          if (request.accept != null && !request.accept.test(frame)) {
+            image.close();
+            finish(request, null, null);
+            return;
+          }
           if (request.directory == null) {
             image.close();
             finish(request, frame, null);
@@ -149,7 +166,7 @@ public final class FrameCapture {
     else request.result.completeExceptionally(failure);
   }
 
-  private record Request(String name, Path directory, CompletableFuture<Frame> result) {}
+  private record Request(String name, Path directory, Predicate<Frame> accept, CompletableFuture<Frame> result) {}
   record CameraSnapshot(Vec3 position, float pitch, float yaw, Matrix4f projection,
                                 Matrix4f viewRotation, boolean zeroToOne) {}
   record Presentation(long frameId, long nanos, CameraSnapshot camera) {}

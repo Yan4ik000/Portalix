@@ -44,7 +44,6 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
-import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.MoverType;
@@ -54,15 +53,13 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
 
 public final class ClientSessionRegression {
-  private enum Stage { START, DISCONNECTED, REJOIN, SERVER_READY, EQUIPMENT_SYNC, CLEAR_EQUIPMENT, RESTORED, DONE }
+  private enum Stage { START, PAUSING, DISCONNECTED, REJOIN, SERVER_READY, EQUIPMENT_SYNC, CLEAR_EQUIPMENT, RESTORED, DONE }
   private record GpuImage(GpuTextureView view, GpuTexture texture) {}
 
   private static final int STAGE_TIMEOUT_TICKS = 400;
@@ -82,6 +79,7 @@ public final class ClientSessionRegression {
   private static ClientCarryController oldCarry;
   private static List<PortalLink> oldLinks;
   private static List<GpuImage> oldGpuImages;
+  private static CompletableFuture<Boolean> serverPause;
   private static CompletableFuture<UUID> equipment;
   private static CompletableFuture<Void> cleared;
   private static UUID gun;
@@ -110,7 +108,7 @@ public final class ClientSessionRegression {
         for (var link : oldLinks) {
           var image = PortalSceneManager.portalImage(link.entrance().endpoint());
           if (image == null) continue;
-          var view = image.texture();
+          var view = image.target().getColorTextureView();
           var texture = view.texture();
           check(!view.isClosed() && !texture.isClosed(), "The live portal image already owns a closed GPU resource");
           if (images.stream().noneMatch(saved -> saved.view == view && saved.texture == texture))
@@ -120,13 +118,23 @@ public final class ClientSessionRegression {
         oldGpuImages = List.copyOf(images);
         verifyRelativePositionPackets(client, oldLinks.stream()
             .filter(PortalSceneManager::hasRenderedView).findFirst().orElseThrow());
+        client.pauseGame(false);
+        transition(Stage.PAUSING);
+      }
+      case PAUSING -> {
+        if (!client.isPaused()) return false;
+        if (serverPause == null) serverPause = oldServer.submit(oldServer::isPaused);
+        if (!serverPause.isDone()) return false;
+        boolean paused = serverPause.join();
+        serverPause = null;
+        if (!paused) return false;
         transition(Stage.DISCONNECTED);
         client.disconnectFromWorld(ClientLevel.DEFAULT_QUIT_MESSAGE);
       }
       case DISCONNECTED -> {
         if (client.level != null || client.player != null || client.getSingleplayerServer() != null
             || !oldServer.isShutdown() || !(GuiAccess.screen(client) instanceof TitleScreen)
-            || GuiAccess.overlay(client) != null || PortalixClient.portals() == oldRegistry)
+            || RegressionGraphics.hasOverlay(client) || PortalixClient.portals() == oldRegistry)
           return false;
         check(PortalTopology.links(oldLevel).isEmpty(), "Disconnected world retained its portal topology");
         for (var link : oldLinks) {
@@ -142,9 +150,7 @@ public final class ClientSessionRegression {
           check(image.texture.isClosed(), "Disconnected portal retained its native GPU texture allocation");
         }
         String world = "portalix-regression-" + UUID.randomUUID();
-        var settings = new LevelSettings(world, GameType.CREATIVE,
-            new LevelSettings.DifficultySettings(Difficulty.NORMAL, false, true), true,
-            WorldDataConfiguration.DEFAULT);
+        var settings = RegressionClientWorld.settings(world);
         transition(Stage.REJOIN);
         client.createWorldOpenFlows().createFreshLevel(world, settings, new WorldOptions(1, false, false),
             lookup -> lookup.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT)
@@ -152,7 +158,7 @@ public final class ClientSessionRegression {
       }
       case REJOIN -> {
         if (client.level == null || client.player == null || client.getSingleplayerServer() == null
-            || GuiAccess.screen(client) != null || GuiAccess.overlay(client) != null)
+            || GuiAccess.screen(client) != null || RegressionGraphics.hasOverlay(client))
           return false;
         check(client.level != oldLevel && client.player != oldPlayer
             && client.getSingleplayerServer() != oldServer,

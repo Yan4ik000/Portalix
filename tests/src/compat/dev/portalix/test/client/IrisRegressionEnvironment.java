@@ -1,14 +1,26 @@
 package dev.portalix.test.client;
 
 import java.util.LinkedHashMap;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 
 public final class IrisRegressionEnvironment implements ClientRegressionRunner.ShaderEnvironment {
   @Override
-  public void reloadShadersAfterResourceReload() {
+  public void prepareFirstShaderEnable() {
+    toggleShaders(false);
+    // The suite starts with shaders on. Recreate the material state of a game started with shaders off.
+    WorldRenderingSettings.INSTANCE.setBlockStateIds(null);
+  }
+
+  @Override
+  public void enableShaders() {
+    toggleShaders(true);
+  }
+
+  private static void toggleShaders(boolean enabled) {
     try {
-      net.irisshaders.iris.Iris.reload();
+      net.irisshaders.iris.Iris.toggleShaders(net.minecraft.client.Minecraft.getInstance(), enabled);
     } catch (java.io.IOException failure) {
-      throw new java.io.UncheckedIOException("Cannot reload the active shader pack", failure);
+      throw new java.io.UncheckedIOException("Cannot toggle shaders", failure);
     }
   }
 

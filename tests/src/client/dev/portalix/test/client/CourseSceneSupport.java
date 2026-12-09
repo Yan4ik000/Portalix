@@ -1,6 +1,5 @@
 package dev.portalix.test.client;
 
-import dev.portalix.client.compat.minecraft.GuiAccess;
 import dev.portalix.test.WorldScenarioFixture;
 import dev.portalix.test.mixin.PortalServerSessionAccessor;
 import dev.portalix.test.mixin.PortalServerEventsAccessor;
@@ -86,7 +85,7 @@ abstract class CourseSceneSupport implements ClientSystemScene {
     }
     if (!preparation.isDone()) return false;
     fixture = preparation.join();
-    if (client.player.position().distanceTo(feet) > .1 || GuiAccess.overlay(client) != null
+    if (client.player.position().distanceTo(feet) > .1 || RegressionGraphics.hasOverlay(client)
         || !client.levelRenderer.hasRenderedAllSections()) return false;
     return true;
   }

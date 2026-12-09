@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Chwyć / puść obiekt",
   "key.portalix.reset": "Zresetuj portale",
+  "subtitles.portalix.drying_warning": "Działo portalowe wydaje sygnał ostrzegawczy",
   "subtitles.portalix.fire_blue": "Portalix wystrzeliwuje pierwszy portal",
   "subtitles.portalix.fire_orange": "Portalix wystrzeliwuje drugi portal",
   "subtitles.portalix.invalid": "Nie można umieścić portalu",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "Nie można chwycić obiektu",
   "subtitles.portalix.portal_traverse": "Przejście przez portal",
   "item.portalix.portalix": "Działo portalowe",
-  "item.portalix.orange_portalix": "Działo portalowe",
-  "item.portalix.blue_portalix": "Działo portalowe",
+  "item.portalix.orange_portalix": "Pomarańczowe działo portalowe",
+  "item.portalix.blue_portalix": "Niebieskie działo portalowe",
   "item.portalix.green_portalix": "Zielone działo portalowe",
   "item.portalix.amethyst_portalix": "Ametystowe działo portalowe",
   "item.portalix.neon_portalix": "Neonowe działo portalowe",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Celownik Portalix",
   "options.portalix.own_portal_distance": "Zasięg widoku przez własne portale (chunki)",
   "options.portalix.other_portal_distance": "Zasięg widoku przez cudze portale (chunki)",
-  "options.portalix.distance_warning": "Wartości powyżej 16 chunków mogą powodować silne zacięcia przy otwieraniu portali.",
+  "options.portalix.preview_limit": "Bieżący limit zasięgu widoku przez portale (chunki): %s",
+  "options.portalix.recursion_depth": "Głębokość zagnieżdżenia portali",
   "options.portalix.portal_ambient_sound": "Ciągły dźwięk portali",
   "options.portalix.save_error": "Nie udało się zapisać pliku ustawień Portalix."
 }

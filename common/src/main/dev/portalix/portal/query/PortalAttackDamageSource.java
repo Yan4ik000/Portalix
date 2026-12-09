@@ -23,11 +23,11 @@ public final class PortalAttackDamageSource extends DamageSource {
 
   public static DamageSource throughPortal(
       Player player, Entity target, ItemStack weapon, DamageSource original) {
-    var selected =
-        PortalInteractionPath.attack(player, weapon, PortalPassagePose.interactionBounds(target), 3);
-    if (selected.isEmpty()) return original;
-    var route = selected.orElseThrow();
-    if (route.links().isEmpty()) return original;
+    var frame = PortalWeaponTrace.frame(player, target);
+    var route = frame == null
+        ? PortalInteractionPath.attack(player, weapon, PortalPassagePose.interactionBounds(target), 3).orElse(null)
+        : frame.route();
+    if (route == null || route.links().isEmpty()) return original;
     float yaw = player.getYRot();
     float pitch = 0;
     for (var link : route.links()) {

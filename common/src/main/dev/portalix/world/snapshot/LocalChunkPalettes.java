@@ -1,5 +1,6 @@
 package dev.portalix.world.snapshot;
 
+import dev.portalix.compat.java.ScopedValue;
 import io.netty.buffer.ByteBuf;
 import java.util.List;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;

@@ -5,10 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout.UniformDescription;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
+import dev.portalix.client.compat.minecraft.VulkanDescriptorChanges;
 import it.unimi.dsi.fastutil.objects.ReferenceList;
-import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.List;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
@@ -27,10 +25,8 @@ abstract class VulkanDescriptorBindingsMixin {
   @Unique private boolean portalix$updating;
   @Unique private boolean portalix$publishingAll;
   @Unique private VulkanRenderPipeline portalix$boundPipeline;
-  @Unique private BitSet portalix$dirty;
+  @Unique private VulkanDescriptorChanges<UniformDescription> portalix$changes;
   @Unique private List<UniformDescription> portalix$entries;
-  @Unique private ArrayList<UniformDescription> portalix$partialEntries;
-  @Unique private IntArrayList portalix$bindings;
 
   @Inject(method = "setPipeline", at = @At("HEAD"))
   private void portalix$pipelineChanged(CallbackInfo ci) {
@@ -40,8 +36,8 @@ abstract class VulkanDescriptorBindingsMixin {
   @Inject(method = "setUniform", at = @At("RETURN"))
   private void portalix$uniformChanged(int index, Object value, CallbackInfo ci) {
     if (portalix$fullPush || pipeline != portalix$boundPipeline) return;
-    if (portalix$dirty == null) portalix$dirty = new BitSet(pipeline.uniforms().size());
-    portalix$dirty.set(index);
+    if (portalix$changes == null) portalix$changes = new VulkanDescriptorChanges<>(pipeline.uniforms().size());
+    portalix$changes.mark(index);
   }
 
   @Inject(method = "pushDescriptors", at = @At("HEAD"))
@@ -52,20 +48,8 @@ abstract class VulkanDescriptorBindingsMixin {
     portalix$publishingAll = portalix$fullPush || pipeline != portalix$boundPipeline;
     if (portalix$publishingAll) {
       portalix$entries = entries;
-    } else if (portalix$dirty == null || portalix$dirty.isEmpty()) {
-      portalix$entries = List.of();
     } else {
-      if (portalix$partialEntries == null) {
-        portalix$partialEntries = new ArrayList<>();
-        portalix$bindings = new IntArrayList();
-      }
-      portalix$partialEntries.clear();
-      portalix$bindings.clear();
-      for (int i = portalix$dirty.nextSetBit(0); i >= 0; i = portalix$dirty.nextSetBit(i + 1)) {
-        portalix$partialEntries.add(entries.get(i));
-        portalix$bindings.add(i);
-      }
-      portalix$entries = portalix$partialEntries;
+      portalix$entries = portalix$changes == null ? List.of() : portalix$changes.select(entries);
     }
   }
 
@@ -84,7 +68,7 @@ abstract class VulkanDescriptorBindingsMixin {
   @WrapOperation(method = "pushDescriptors", at = @At(value = "INVOKE",
       target = "Lit/unimi/dsi/fastutil/objects/ReferenceList;get(I)Ljava/lang/Object;"), allow = 3)
   private Object portalix$boundUniform(ReferenceList<?> uniforms, int index, Operation<Object> original) {
-    return original.call(uniforms, portalix$publishingAll ? index : portalix$bindings.getInt(index));
+    return original.call(uniforms, portalix$publishingAll ? index : portalix$changes.binding(index));
   }
 
   @WrapOperation(
@@ -96,7 +80,7 @@ abstract class VulkanDescriptorBindingsMixin {
                   "Lorg/lwjgl/vulkan/VkWriteDescriptorSet;dstBinding(I)Lorg/lwjgl/vulkan/VkWriteDescriptorSet;"))
   private VkWriteDescriptorSet portalix$bindingNumber(
       VkWriteDescriptorSet write, int index, Operation<VkWriteDescriptorSet> original) {
-    return original.call(write, portalix$publishingAll ? index : portalix$bindings.getInt(index));
+    return original.call(write, portalix$publishingAll ? index : portalix$changes.binding(index));
   }
 
   @WrapOperation(
@@ -119,7 +103,7 @@ abstract class VulkanDescriptorBindingsMixin {
   @Inject(method = "pushDescriptors", at = @At("RETURN"))
   private void portalix$publishedBindings(CallbackInfo ci) {
     if (!portalix$updating) return;
-    if (portalix$dirty != null) portalix$dirty.clear();
+    if (portalix$changes != null) portalix$changes.clear();
     portalix$boundPipeline = pipeline;
     portalix$fullPush = false;
   }

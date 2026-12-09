@@ -1,5 +1,7 @@
 package dev.portalix.fabric;
 
+import dev.portalix.compat.java.ScopedValue;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jspecify.annotations.Nullable;
@@ -21,7 +23,7 @@ public final class ChunkInitializationScope {
     for (var scope = INITIALIZING.get(); scope != null; scope = scope.previous) {
       var chunk = scope.chunk;
       var pos = chunk.getPos();
-      if (chunk.getLevel() == level && pos.x() == x && pos.z() == z) return chunk;
+      if (chunk.getLevel() == level && ChunkPositions.x(pos) == x && ChunkPositions.z(pos) == z) return chunk;
     }
     return null;
   }

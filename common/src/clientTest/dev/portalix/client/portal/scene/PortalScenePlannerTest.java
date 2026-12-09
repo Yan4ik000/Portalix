@@ -4,16 +4,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
+import dev.portalix.client.compat.iris.IrisPortalScene;
 import dev.portalix.client.portal.clip.PortalCullPlane;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.test.ClientPortalFixtures;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
 import net.minecraft.SharedConstants;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
@@ -46,10 +47,70 @@ class PortalScenePlannerTest {
   }
 
   @Test
+  void recursionDepthCountsNestedImagesAlongTheSamePortalLoop() {
+    var portal = link(1, -4, 4, Direction.SOUTH);
+    var camera = root();
+    for (int depth = 0; depth <= PortalViewLimits.MAX_RECURSION_DEPTH; depth++) {
+      var plans = PortalScenePlanner.plan(portal.entrance().endpoint().dimension(), camera.pos, camera.orientation,
+          camera.projectionMatrix, camera.viewRotationMatrix, (position, distance) -> List.of(portal),
+          128, entrance -> true, 1920, 1080, IrisPortalScene.MAX_VIEWS, depth, camera.pos, null, link -> 8);
+      assertEquals(depth + 1, plans.size());
+      for (int i = 0; i < plans.size(); i++) {
+        assertEquals(Collections.nCopies(depth + 1 - i, portal), plans.get(i).path());
+        assertNotNull(plans.get(i).bounds());
+      }
+    }
+  }
+
+  @Test
+  void anEstablishedViewReturnsImmediatelyAfterItsImageIsUnavailable() {
+    var entrance = link(1, -4, 4, Direction.SOUTH).entrance().endpoint();
+    var transitions = new PortalSurfaceTransitions();
+    assertEquals(0f, transitions.unlinkedOpacity(List.of(), entrance, true, 0, 1, 200));
+    assertEquals(1f, transitions.unlinkedOpacity(List.of(), entrance, false, 0, 2, 200.1));
+    assertEquals(0f, transitions.unlinkedOpacity(List.of(), entrance, true, 0, 3, 200.2));
+  }
+
+  @Test
+  void lastSurfaceOpensInItsOwnViewAfterCrossingAtEveryDepth() {
+    var portal = link(1, -4, 4, Direction.SOUTH);
+    var entrance = portal.entrance().endpoint();
+    for (int depth = 0; depth <= PortalViewLimits.MAX_RECURSION_DEPTH; depth++) {
+      var last = Collections.nCopies(depth + 1, portal);
+      var nearer = Collections.nCopies(depth, portal);
+      var transitions = new PortalSurfaceTransitions();
+      assertEquals(1f, transitions.unlinkedOpacity(last, entrance, false, depth, 1, 200));
+      assertEquals(0f, transitions.unlinkedOpacity(nearer, entrance, true, depth, 1, 200));
+
+      transitions.beginFrame(2);
+      transitions.changeCameraSpace(portal);
+      assertEquals(1f, transitions.unlinkedOpacity(last, entrance, false, depth, 2, 200.1));
+      assertEquals(1f, transitions.unlinkedOpacity(nearer, entrance, true, depth, 2, 200.1));
+      transitions.beginFrame(3);
+      assertEquals(.5f, transitions.unlinkedOpacity(nearer, entrance, true, depth, 3, 200.6), 1e-5f);
+      assertEquals(1f, transitions.unlinkedOpacity(last, entrance, false, depth, 3, 200.6));
+      transitions.beginFrame(4);
+      assertEquals(0f, transitions.unlinkedOpacity(nearer, entrance, true, depth, 4, 201.2));
+    }
+  }
+
+  @Test
+  void disablingRecursionStillDrawsDirectViewsFromDifferentGuns() {
+    var portals = List.of(link(1, -4, -400, Direction.SOUTH), link(2, -8, -800, Direction.SOUTH));
+    var camera = root();
+    var plans = PortalScenePlanner.plan(portals.getFirst().entrance().endpoint().dimension(),
+        camera.pos, camera.orientation, camera.projectionMatrix, camera.viewRotationMatrix,
+        (position, distance) -> portals, 128, entrance -> true, 1920, 1080,
+        PortalViewLimits.ROUTES, 0, camera.pos, null, link -> 8);
+    assertEquals(portals.stream().map(List::of).toList(), plans.stream().map(PortalScenePlanner.View::path).toList());
+    assertTrue(plans.stream().allMatch(view -> view.bounds() != null));
+  }
+
+  @Test
   void partialExitClippingReducesTheProjectedBounds() {
     var root = root();
     var entrance = ClientPortalFixtures.endpoint(new Vec3(0, 0, -4), Direction.SOUTH);
-    var bounds = PortalScreenVisibility.project(entrance, root, root.projectionMatrix,
+    var bounds = PortalScreenVisibility.project(entrance, root.pos, root.projectionMatrix,
         PortalScreenVisibility.SCREEN, new PortalCullPlane(1, 0, 0, 0));
     assertNotNull(bounds);
     assertEquals(0, bounds.left(), 1e-6);
@@ -118,12 +179,12 @@ class PortalScenePlannerTest {
     assertTrue(plans.indexOf(child) < plans.indexOf(parent), "children render before their parents");
     assertTrue(plans.stream().noneMatch(plan -> plan.path().equals(List.of(first, first.inverse()))));
 
-    var camera = new CameraRenderState();
+    var camera = new SceneTestCamera();
     camera.pos = first.transform().point(root.pos);
     camera.orientation.set(first.transform().rotation().mul(root.orientation));
     camera.viewRotationMatrix.rotation(new Quaternionf(camera.orientation).conjugate()).mulLocal(modelView);
     var viewProjection = new Matrix4f(root.projectionMatrix).mul(camera.viewRotationMatrix);
-    assertEquals(PortalScreenVisibility.project(second.entrance().endpoint(), camera,
+    assertEquals(PortalScreenVisibility.project(second.entrance().endpoint(), camera.pos,
         viewProjection, parent.bounds(), null), child.bounds());
   }
 
@@ -148,9 +209,9 @@ class PortalScenePlannerTest {
     var second = link(2, -500, -800, Direction.SOUTH);
     var camera = root();
     for (int radius : new int[] {4, 8}) {
-      var plans = PortalScenePlanner.plan(first.entrance().endpoint().dimension(), camera,
+      var plans = PortalScenePlanner.plan(first.entrance().endpoint().dimension(), camera.pos, camera.orientation,
           camera.projectionMatrix, camera.viewRotationMatrix, (position, distance) -> List.of(first, second),
-          128, entrance -> true, 1920, 1080, PortalViewLimits.ROUTES, camera.pos, null,
+          128, entrance -> true, 1920, 1080, PortalViewLimits.ROUTES, PortalViewLimits.DEFAULT_RECURSION_DEPTH, camera.pos, null,
           link -> link.equals(first) ? radius : 16);
       assertEquals(radius == 8, plans.stream().anyMatch(plan -> plan.path().equals(List.of(first, second))));
     }
@@ -207,17 +268,16 @@ class PortalScenePlannerTest {
   }
 
   private static List<PortalScenePlanner.View> plan(
-      ResourceKey<Level> dimension, CameraRenderState root, Matrix4fc projection, Matrix4fc modelView,
+      ResourceKey<Level> dimension, SceneTestCamera root, Matrix4fc projection, Matrix4fc modelView,
       List<PortalLink> links, double range, Predicate<PortalEndpoint> primaryVisible) {
-    return PortalScenePlanner.plan(dimension, root, projection, modelView,
+    return PortalScenePlanner.plan(dimension, root.pos, root.orientation, projection, modelView,
         (position, distance) -> links, range, primaryVisible,
-        1920, 1080, PortalViewLimits.ROUTES, root.pos, null,
+        1920, 1080, PortalViewLimits.ROUTES, PortalViewLimits.DEFAULT_RECURSION_DEPTH, root.pos, null,
         link -> PortalViewLimits.preview((int) Math.ceil(range / 16)));
   }
 
-  private static CameraRenderState root() {
-    var root = new CameraRenderState();
-    root.pos = Vec3.ZERO;
+  private static SceneTestCamera root() {
+    var root = new SceneTestCamera();
     root.projectionMatrix.perspective((float) Math.toRadians(90), 1, .05f, 256);
     return root;
   }

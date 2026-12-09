@@ -1,5 +1,7 @@
 package dev.portalix.client.gun.sound;
 
+import dev.portalix.PortalixMod;
+import dev.portalix.gun.GunMoisture;
 import dev.portalix.gun.GunPermissions;
 import dev.portalix.network.gun.GunEventKind;
 import dev.portalix.sound.GunSounds;
@@ -23,6 +25,7 @@ public final class GunSoundPlayer {
   private final List<CarryLoopSound> fading = new ArrayList<>();
   private final SoundVoiceLimiter responses;
   private SoundInstance activation;
+  private long lastSoundTick = -1;
   private int lastActivation = INITIAL_ACTIVATION_TICK;
   private final Minecraft client;
   private final IntUnaryOperator target;
@@ -51,6 +54,11 @@ public final class GunSoundPlayer {
       case THROWN, RELEASED -> {
         stopHold(player);
         play(player, GunSounds.RELEASE);
+      }
+      case WATER_RESET, WATER_RESET_WITH_RELEASE -> {
+        stopHoldImmediate(player);
+        if (kind == GunEventKind.WATER_RESET_WITH_RELEASE) play(player, GunSounds.RELEASE);
+        play(player, GunSounds.FIZZLE);
       }
       case RESET -> {
         if (holds.containsKey(player)) play(player, GunSounds.RELEASE);
@@ -186,9 +194,14 @@ public final class GunSoundPlayer {
       }
     }
     if (client.level != null) {
+      long now = client.level.getGameTime();
       for (AbstractClientPlayer player : client.level.players()) {
+        if (PortalixMod.isHoldingPortalix(player)
+            && GunMoisture.warningPulse(GunMoisture.dryingSince(player.getMainHandItem()), lastSoundTick, now))
+          play(player.getId(), GunSounds.DRYING_WARNING);
         if (target.applyAsInt(player.getId()) >= 0) synchronizeHold(player.getId());
       }
+      lastSoundTick = now;
     }
   }
 }

@@ -1,6 +1,7 @@
 package dev.portalix.world.chunk;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.PortalViewLimits;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.HashMap;
@@ -68,8 +69,8 @@ public final class PortalRetainedTerrain {
       var center = center(endpoint, captured, candidate);
       int extent = candidate + loadingHalo;
       // The weighted native source also loads a square FULL halo. Capture only a ready footprint.
-      int nextMinX = center.x() - extent, nextMaxX = center.x() + extent;
-      int nextMinZ = center.z() - extent, nextMaxZ = center.z() + extent;
+      int nextMinX = ChunkPositions.x(center) - extent, nextMaxX = ChunkPositions.x(center) + extent;
+      int nextMinZ = ChunkPositions.z(center) - extent, nextMaxZ = ChunkPositions.z(center) + extent;
       // Clamping the center makes successive squares nested; check only their new rows and columns.
       for (int x = nextMinX; x <= nextMaxX; x++) {
         if (x < minX || x > maxX) {
@@ -87,7 +88,7 @@ public final class PortalRetainedTerrain {
 
   private static boolean residentRow(LongPredicate resident, int x, int minZ, int maxZ) {
     for (int z = minZ; z <= maxZ; z++)
-      if (!resident.test(ChunkPos.pack(x, z))) return false;
+      if (!resident.test(ChunkPositions.pack(x, z))) return false;
     return true;
   }
 
@@ -96,8 +97,8 @@ public final class PortalRetainedTerrain {
     var original = captured.center();
     int margin = captured.viewDistance() - radius;
     return new ChunkPos(
-        Math.clamp((int) Math.floor(point.x) >> 4, original.x() - margin, original.x() + margin),
-        Math.clamp((int) Math.floor(point.z) >> 4, original.z() - margin, original.z() + margin));
+        Math.clamp((int) Math.floor(point.x) >> 4, ChunkPositions.x(original) - margin, ChunkPositions.x(original) + margin),
+        Math.clamp((int) Math.floor(point.z) >> 4, ChunkPositions.z(original) - margin, ChunkPositions.z(original) + margin));
   }
 
   private void allocate(int radius) {
@@ -143,7 +144,7 @@ public final class PortalRetainedTerrain {
   public record Claim(ChunkTrackingView.Positioned captured, ChunkPos center, int radius) {
     public void addChunks(LongOpenHashSet chunks) {
       ChunkTrackingView.of(center, radius).forEach(position -> {
-        if (captured.contains(position)) chunks.add(position.pack());
+        if (captured.contains(position)) chunks.add(ChunkPositions.pack(position));
       });
     }
   }

@@ -37,6 +37,27 @@ public final class ColumnSectionMap<T> extends AbstractLong2ReferenceMap<T> {
     return removed;
   }
 
+  public void moveFrom(ColumnSectionMap<T> source) {
+    columns.ensureCapacity(columns.size() + source.columns.size());
+    var pending = source.columns.long2ReferenceEntrySet().fastIterator();
+    while (pending.hasNext()) {
+      var entry = pending.next();
+      var incoming = entry.getValue();
+      var existing = columns.putIfAbsent(entry.getLongKey(), incoming);
+      if (existing == null) {
+        size += Integer.bitCount(incoming.occupied);
+        continue;
+      }
+      size += Integer.bitCount(incoming.occupied & ~existing.occupied);
+      for (int occupied = incoming.occupied; occupied != 0; occupied &= occupied - 1) {
+        int index = Integer.numberOfTrailingZeros(occupied);
+        existing.values[index] = incoming.values[index];
+      }
+      existing.occupied |= incoming.occupied;
+    }
+    source.clear();
+  }
+
   @Override
   @SuppressWarnings("unchecked")
   public T get(long key) {

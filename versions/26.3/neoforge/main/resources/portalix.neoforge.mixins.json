@@ -13,8 +13,10 @@
     "PortalSweepHitboxMixin"
   ],
   "client": [
+    "PortalCameraRollMixin",
     "PortalChunkAttachmentsMixin",
     "PortalChunkLoadEventMixin",
+    "AttachmentHolderAccessor",
     "PortalAttachmentSyncMixin",
     "PortalScreenEffectsMixin",
     "PortalFluidScreenEffectsMixin",

@@ -2,13 +2,13 @@ package dev.portalix.server.portal;
 
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
 final class PortalSpatialIndex {
@@ -44,7 +44,7 @@ final class PortalSpatialIndex {
     if (chunks == null) return result;
     for (int x = (int) Math.floor(minX) >> 4; x <= (int) Math.floor(maxX) >> 4; x++) {
       for (int z = (int) Math.floor(minZ) >> 4; z <= (int) Math.floor(maxZ) >> 4; z++) {
-        var guns = chunks.get(ChunkPos.pack(x, z));
+        var guns = chunks.get(ChunkPositions.pack(x, z));
         if (guns != null) result.addAll(guns);
       }
     }
@@ -56,7 +56,7 @@ final class PortalSpatialIndex {
   }
 
   private static long chunk(PortalEndpoint endpoint) {
-    return ChunkPos.pack(
+    return ChunkPositions.pack(
         (int) Math.floor(endpoint.center().x) >> 4, (int) Math.floor(endpoint.center().z) >> 4);
   }
 }

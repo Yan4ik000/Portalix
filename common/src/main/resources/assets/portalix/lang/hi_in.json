@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "वस्तु उठाएँ / छोड़ें",
   "key.portalix.reset": "पोर्टल रीसेट करें",
+  "subtitles.portalix.drying_warning": "पोर्टल गन की चेतावनी की बीप",
   "subtitles.portalix.fire_blue": "Portalix प्राथमिक पोर्टल दागता है",
   "subtitles.portalix.fire_orange": "Portalix द्वितीयक पोर्टल दागता है",
   "subtitles.portalix.invalid": "पोर्टल नहीं लगाया जा सका",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "वस्तु नहीं उठाई जा सकती",
   "subtitles.portalix.portal_traverse": "पोर्टल से गुज़रना",
   "item.portalix.portalix": "पोर्टल गन",
-  "item.portalix.orange_portalix": "पोर्टल गन",
-  "item.portalix.blue_portalix": "पोर्टल गन",
+  "item.portalix.orange_portalix": "नारंगी पोर्टल गन",
+  "item.portalix.blue_portalix": "नीली पोर्टल गन",
   "item.portalix.green_portalix": "हरी पोर्टल गन",
   "item.portalix.amethyst_portalix": "जामुनी पोर्टल गन",
   "item.portalix.neon_portalix": "नियॉन पोर्टल गन",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Portalix का निशाना",
   "options.portalix.own_portal_distance": "अपने पोर्टलों से दिखने की दूरी (चंक)",
   "options.portalix.other_portal_distance": "दूसरे खिलाड़ियों के पोर्टलों से दिखने की दूरी (चंक)",
-  "options.portalix.distance_warning": "16 चंक से ज़्यादा दूरी पर पोर्टल खुलते समय गेम बुरी तरह अटक सकता है।",
+  "options.portalix.preview_limit": "पोर्टल से दिखने की दूरी की मौजूदा सीमा (चंक): %s",
+  "options.portalix.recursion_depth": "पोर्टल के अंदर दिखने वाली परतें",
   "options.portalix.portal_ambient_sound": "पोर्टलों की लगातार आने वाली आवाज़",
   "options.portalix.save_error": "Portalix की सेटिंग फ़ाइल सहेजी नहीं जा सकी।"
 }

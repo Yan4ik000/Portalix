@@ -1,6 +1,7 @@
 package dev.portalix.network.gun;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.network.PayloadCodecs;
 import java.util.Objects;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -18,9 +19,9 @@ public record GunEventPayload(int playerId, GunEventKind kind) implements Custom
       CustomPacketPayload.codec(
           (payload, buffer) -> {
             buffer.writeVarInt(payload.playerId);
-            buffer.writeEnum(payload.kind);
+            PayloadCodecs.EVENT.encode(buffer, payload.kind);
           },
-          buffer -> new GunEventPayload(buffer.readVarInt(), buffer.readEnum(GunEventKind.class)));
+          buffer -> new GunEventPayload(buffer.readVarInt(), PayloadCodecs.EVENT.decode(buffer)));
 
   public Type<GunEventPayload> type() {
     return TYPE;

@@ -35,8 +35,7 @@ public final class PortalViewHorizon {
   }
 
   static int terrainRadius(PortalLink view, int limit) {
-    if (view != null) return (int) Math.ceil(remoteRadius(view, frameTick, limit));
-    return holdingPrimary() ? (int) Math.ceil(arrivalRadius(limit)) : limit;
+    return (int) Math.ceil(fogRadius(view, limit));
   }
 
   static double fogRadius(PortalLink view, int limit) {
@@ -54,6 +53,11 @@ public final class PortalViewHorizon {
 
   public static void acceptLoadingDeadline(long tick) {
     resumeLoadingAt = tick > 0 ? tick : Double.NEGATIVE_INFINITY;
+  }
+
+  public static void correctLoading(long tick, int serverArrivalRadius) {
+    if (arrivalRadius == 0) arrivalRadius = serverArrivalRadius;
+    acceptLoadingDeadline(tick);
   }
 
   public static void bodyCrossed(PortalLink link, long tick) {
@@ -97,6 +101,7 @@ public final class PortalViewHorizon {
 
   private static double remoteRadius(PortalLink view, double tick, int limit) {
     int preview = PortalixClient.portalPreviewRadius(view, limit);
+    if (DEPARTURES.isEmpty()) return preview;
     var departure = DEPARTURES.get(view);
     return departure == null ? preview
         : departure.visibleRadius(tick, preview, Math.max(limit, preview), horizonFadeTicks());

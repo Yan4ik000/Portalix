@@ -1,9 +1,9 @@
 package dev.portalix.world.chunk;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import static org.junit.jupiter.api.Assertions.*;
 
 import dev.portalix.test.MinecraftTestBootstrap;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.ArrayList;
@@ -31,35 +31,6 @@ class ChunkAlgorithmsTest {
   }
 
   @Test
-  void nativeLoadingSourcesCoverTheBorderOfAnExtendedPortalView() {
-    var center = new ChunkPos(-126, 37);
-    // Native player loading also makes the adjacent columns block ticking.
-    int halo = 1;
-    for (int nativeRadius : new int[] {2, 10, 32}) {
-      var sources = new Long2IntOpenHashMap();
-      PortalLoadingSources.addRegion(sources, center.pack(), 64, nativeRadius);
-      var columns = new LongOpenHashSet();
-      for (var source : sources.long2IntEntrySet()) {
-        int weight = source.getIntValue();
-        assertTrue(weight >= 0 && weight <= nativeRadius);
-        var tile = ChunkPos.unpack(source.getLongKey());
-        int extent = nativeRadius - weight + halo;
-        for (int x = tile.x() - extent; x <= tile.x() + extent; x++)
-          for (int z = tile.z() - extent; z <= tile.z() + extent; z++)
-            columns.add(ChunkPos.pack(x, z));
-      }
-      ChunkTrackingView.of(center, 64).forEach(pos -> assertTrue(columns.contains(pos.pack())));
-      int width = 2 * (64 + halo) + 1;
-      assertEquals(width * width, columns.size());
-      assertFalse(columns.contains(ChunkPos.pack(center.x() + 65 + halo, center.z())));
-    }
-    var sources = new Long2IntOpenHashMap();
-    PortalLoadingSources.addRegion(sources, center.pack(), 8, 16);
-    assertEquals(1, sources.size());
-    assertEquals(8, sources.get(center.pack()));
-  }
-
-  @Test
   void retainedTerrainSharesOneGlobalViewWithoutExtendingObservedTerrain() {
     var dimension = ResourceKey.<Level>create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
     int radius = 16;
@@ -72,7 +43,7 @@ class ChunkAlgorithmsTest {
         var center = new ChunkPos(player * 256, -player * 256);
         var primary = ChunkTrackingView.of(center, radius);
         var endpoint = new PortalEndpoint(dimension,
-            new Vec3((center.x() + radius - 1) * 16 + 8, 100, center.z() * 16 + 8),
+            new Vec3((ChunkPositions.x(center) + radius - 1) * 16 + 8, 100, ChunkPositions.z(center) * 16 + 8),
             new Vec3(0, 0, 1), new Vec3(0, 1, 0), 1, 2);
         retained.observe(id, endpoint, primary, radius, position -> true);
       }
@@ -89,10 +60,10 @@ class ChunkAlgorithmsTest {
         claim.addChunks(chunks);
         assertFalse(chunks.isEmpty());
         for (long chunk : chunks)
-          assertTrue(claim.captured().contains(ChunkPos.unpack(chunk)), "cache cannot request unseen client terrain");
+          assertTrue(claim.captured().contains(ChunkPositions.unpack(chunk)), "cache cannot request unseen client terrain");
         int margin = claim.captured().viewDistance() - claim.radius();
-        assertTrue(Math.abs(claim.center().x() - claim.captured().center().x()) <= margin
-            && Math.abs(claim.center().z() - claim.captured().center().z()) <= margin,
+        assertTrue(Math.abs(ChunkPositions.x(claim.center()) - ChunkPositions.x(claim.captured().center())) <= margin
+            && Math.abs(ChunkPositions.z(claim.center()) - ChunkPositions.z(claim.captured().center())) <= margin,
             "weighted loading and its FULL halo stay inside the previous native view");
       }
       long budgetWidth = 2L * (radius + 2) + 1;

@@ -46,7 +46,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** An isolated server-owned render laboratory; setup teleports are outside the observed action. */
-final class PortalSystemFixture implements AutoCloseable {
+final class PortalSystemFixture implements PortalFallingViewCase.Fixture {
   record Marker(AABB bounds, FrameCapture.Material material) {}
   record Nested(UUID gun, Arrangement arrangement) {}
   record ClipSentinel(AABB bounds, List<BlockPos> blocks, List<BlockPos> lightProbes, List<BlockPos> lights) {
@@ -156,8 +156,6 @@ final class PortalSystemFixture implements AutoCloseable {
     requireServerThread();
     clearArrangement();
     player.setGameMode(GameType.CREATIVE);
-    player.getAbilities().flying = true;
-    player.onUpdateAbilities();
     player.setDeltaMovement(Vec3.ZERO);
     player.setShiftKeyDown(false);
     player.setSprinting(false);
@@ -191,8 +189,13 @@ final class PortalSystemFixture implements AutoCloseable {
     Vec3 eye = entry.center().add(entry.normal().scale(eyeDistance));
     if (entryFace.getAxis() != Direction.Axis.Y) eye = eye.add(0, player.getEyeHeight() - 1, 0);
     Vec3 feet = eye.add(0, -player.getEyeHeight(), 0);
+    if (entryFace.getAxis().isHorizontal())
+      block(BlockPos.containing(feet).below(), Blocks.QUARTZ_BLOCK.defaultBlockState());
     Vec3 aim = eye.add(entry.normal().scale(-5));
     teleport(feet, aim);
+    // An abilities packet processed before teleporting can cancel flight at the old grounded position.
+    player.getAbilities().flying = true;
+    player.onUpdateAbilities();
     long generation = PortalTopology.links(level).stream().filter(link -> link.gun().equals(gunId))
         .findFirst().orElseThrow().generation();
     current = new Arrangement(entry, exit, feet, aim, markers, generation);
@@ -248,10 +251,14 @@ final class PortalSystemFixture implements AutoCloseable {
   }
 
   void teleport(Vec3 feet, Vec3 aim) {
-    requireServerThread();
     Vec3 direction = aim.subtract(feet.add(0, player.getEyeHeight(), 0));
     float yaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
     float pitch = (float) -Math.toDegrees(Math.atan2(direction.y, direction.horizontalDistance()));
+    teleport(feet, yaw, pitch);
+  }
+
+  void teleport(Vec3 feet, float yaw, float pitch) {
+    requireServerThread();
     // Native block packets must precede the position packet, so old walls cannot push the new observer away.
     ((ServerChunkCacheAccessor) (Object) level.getChunkSource()).portalix$broadcastChangedChunks(Profiler.get());
     if (!player.teleportTo(level, feet.x, feet.y, feet.z, Set.of(), yaw, pitch, true))
@@ -321,6 +328,15 @@ final class PortalSystemFixture implements AutoCloseable {
     return new AABB(first).minmax(new AABB(last));
   }
 
+  void moveEntrance() {
+    requireServerThread();
+    var old = current.entrance();
+    var moved = new PortalEndpoint(old.dimension(), old.center().add(old.right().scale(2)), old.normal(),
+        old.up(), old.width(), old.height());
+    if (!registry.apply(player, gunId, PortalColor.BLUE, moved, PortalixVariant.STANDARD, () -> true))
+      throw new AssertionError("Could not replace the camera course entrance");
+  }
+
   void clearPortals() { requireServerThread(); registry.clear(gunId); }
 
   ClipSentinel clipSentinel() {
@@ -342,14 +358,14 @@ final class PortalSystemFixture implements AutoCloseable {
     return new ClipSentinel(bounds, positions, List.copyOf(probes), List.copyOf(lights));
   }
 
-  Nested recursivePair() {
+  Nested recursivePair(Arrangement parent, int exitOffset) {
     requireServerThread();
     UUID nestedGun = UUID.randomUUID();
     additionalGuns.add(nestedGun);
-    for (int x = (originX + 24) >> 4; x <= (originX + 42) >> 4; x++)
+    for (int x = (originX + exitOffset - 8) >> 4; x <= (originX + exitOffset + 10) >> 4; x++)
       for (int z = (originZ - 8) >> 4; z <= (originZ + 9) >> 4; z++) level.getChunk(x, z);
-    var entry = endpoint(current.exit.center().add(0, 0, 4), Direction.NORTH, 0);
-    var exit = endpoint(new Vec3(originX + 32.5, 101, originZ), Direction.SOUTH, 0);
+    var entry = endpoint(parent.exit.center().add(0, 0, 4), Direction.NORTH, 0);
+    var exit = endpoint(new Vec3(originX + exitOffset + .5, 101, originZ), Direction.SOUTH, 0);
     panel(entry); panel(exit);
     var markers = List.of(marker(exit, -.6, -.5, DyeColor.CYAN, FrameCapture.Material.CYAN),
         marker(exit, .6, -.5, DyeColor.ORANGE, FrameCapture.Material.ORANGE),
@@ -358,7 +374,7 @@ final class PortalSystemFixture implements AutoCloseable {
     lightLandmarks(exit, markers);
     if (!registry.apply(player, nestedGun, PortalColor.BLUE, entry, PortalixVariant.STANDARD, () -> true)
         || !registry.apply(player, nestedGun, PortalColor.ORANGE, exit, PortalixVariant.STANDARD, () -> true))
-      throw new AssertionError("The second real portal pair failed placement validation");
+      throw new AssertionError("The nested portal pair failed placement validation");
     long generation = PortalTopology.links(level).stream().filter(link -> link.gun().equals(nestedGun))
         .findFirst().orElseThrow().generation();
     return new Nested(nestedGun, new Arrangement(entry, exit, current.feet, current.aim, markers, generation));

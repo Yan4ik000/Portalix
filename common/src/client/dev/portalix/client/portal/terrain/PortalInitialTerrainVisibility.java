@@ -1,22 +1,22 @@
 package dev.portalix.client.portal.terrain;
 
 import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.client.mixin.terrain.ViewAreaAccessor;
 import dev.portalix.client.mixin.terrain.vanilla.FrustumAccessor;
 import dev.portalix.client.portal.clip.PortalFrustumState;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongFunction;
 import net.minecraft.client.renderer.Octree;
-import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 
 /** Immediate connectivity without materializing render sections for the air between meshes. */
@@ -34,20 +34,22 @@ public final class PortalInitialTerrainVisibility {
   private long[][] columns = new long[0][];
 
   public void collect(
-      ViewArea area,
       PortalTerrainColumns terrain,
-      CameraRenderState camera,
+      Vec3 cameraPosition,
+      BooleanSupplier occlusionCulling,
+      int radius,
+      int height,
+      int minY,
+      int minBlockY,
+      LongFunction<RenderSection> sections,
       Frustum frustum,
       List<RenderSection> visible,
       List<RenderSection> nearby) {
-    var origin = PortalSceneManager.terrainOrigin(camera.pos);
+    var origin = PortalSceneManager.terrainOrigin(cameraPosition);
     var center = SectionPos.of(origin);
-    int radius = area.getViewDistance();
     int diameter = radius * 2 + 1;
-    int height = area.sectionCount();
     int minX = center.x() - radius;
     int minZ = center.z() - radius;
-    int minY = area.minSectionY();
     int columnCount = diameter * diameter;
     int cameraY = center.y() - minY;
     boolean cameraColumnMissing = terrain.isMissingAt(center);
@@ -77,8 +79,7 @@ public final class PortalInitialTerrainVisibility {
     var cull = new Frustum(frustum).offsetToFullyIncludeCameraCube(8);
     var window = new Frustum(cull);
     ((PortalFrustumState) window).portalix$exitPlane(null);
-    var tree = new Octree(center, radius, height, area.minY());
-    var sections = ((ViewAreaAccessor) area).portalix$sections();
+    var tree = new Octree(center, radius, height, minBlockY);
     int tail = 0;
     if (cameraY >= 0 && cameraY < height) {
       int cameraColumn = radius * diameter + radius;
@@ -118,6 +119,7 @@ public final class PortalInitialTerrainVisibility {
           });
     }
 
+    boolean smartCull = occlusionCulling.getAsBoolean();
     for (int head = 0; head < tail; head++) {
       int index = queue[head];
       int column = index / height;
@@ -132,7 +134,7 @@ public final class PortalInitialTerrainVisibility {
       boolean open = empty;
       if (!empty) {
         long node = SectionPos.asLong(minX + x, minY + y, minZ + z);
-        var section = sections.getValue(node);
+        var section = sections.apply(node);
         mesh = section.getSectionMesh();
         open = PortalOcclusionOpenings.contains(node);
         tree.add(section);
@@ -164,7 +166,7 @@ public final class PortalInitialTerrainVisibility {
                   : OUTSIDE_FRUSTUM;
         }
         if (states[next] == OUTSIDE_FRUSTUM) continue;
-        if (camera.smartCull) {
+        if (smartCull) {
           if ((pathDirections[index] & 1 << direction.getOpposite().ordinal()) != 0) continue;
           if (!open && incomingDirections[index] != 0) {
             boolean connected = false;

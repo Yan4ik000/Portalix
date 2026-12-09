@@ -11,8 +11,10 @@ import dev.portalix.portal.traversal.PortalTraversalReadiness;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import org.jspecify.annotations.Nullable;
 
 public final class PortalViewReadiness {
   private static final Long2ObjectOpenHashMap<Ready> notified = new Long2ObjectOpenHashMap<>();
@@ -34,9 +36,9 @@ public final class PortalViewReadiness {
   }
 
   public static boolean ready(PortalLink link) {
-    var client = Minecraft.getInstance();
-    if (client.level == null || !exitLoaded(client, link)) return false;
-    return notifyServer(link).confirmed;
+    var level = Minecraft.getInstance().level;
+    var registration = level == null ? null : notifyIfLoaded(level, link);
+    return registration != null && registration.confirmed;
   }
 
   public static void tick(Minecraft client) {
@@ -54,11 +56,7 @@ public final class PortalViewReadiness {
       return;
     }
     chunksChanged = false;
-    for (var link : links) {
-      var known = notified.get(link.entrance().identity());
-      if ((known == null || known.generation != link.generation()) && exitLoaded(client, link))
-        notifyServer(link);
-    }
+    for (var link : links) notifyIfLoaded(client.level, link);
   }
 
   public static void chunkLoaded() {
@@ -66,26 +64,25 @@ public final class PortalViewReadiness {
   }
 
   public static void chunkForgotten(ChunkPos position) {
+    // A registration certifies that these columns stay resident until one is dropped.
     notified.values().removeIf(ready ->
         ready.center.getChessboardDistance(position) <= PortalViewLimits.CORE_RADIUS);
   }
 
-  private static Ready notifyServer(PortalLink link) {
+  private static @Nullable Ready notifyIfLoaded(ClientLevel level, PortalLink link) {
     long entrance = link.entrance().identity(), generation = link.generation();
     var known = notified.get(entrance);
     if (known != null && known.generation == generation) return known;
+    var center = PortalViewLimits.frontColumn(link.exit().endpoint());
+    var chunks = level.getChunkSource();
+    if (!PortalViewLimits.hasExitCore(center, key ->
+        chunks.getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), ChunkStatus.FULL, false) != null)) return null;
     boolean serverConfirms = ClientNetworking.canServerReceive(PortalViewStatusPayload.TYPE);
-    known = new Ready(generation, PortalViewLimits.frontColumn(link.exit().endpoint()), !serverConfirms);
+    known = new Ready(generation, center, !serverConfirms);
     notified.put(entrance, known);
     ClientNetworking.sendToServer(serverConfirms
         ? new PortalViewStatusPayload(entrance, generation, true) : new PortalViewReadyPayload(entrance, generation));
     return known;
-  }
-
-  private static boolean exitLoaded(Minecraft client, PortalLink link) {
-    var chunks = client.level.getChunkSource();
-    return PortalViewLimits.hasExitCore(link.exit().endpoint(), key ->
-        chunks.getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), ChunkStatus.FULL, false) != null);
   }
 
   public static void clear() {

@@ -9,7 +9,6 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalDoubleRef;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
-import dev.portalix.server.portal.PlayerPortalMoveState;
 import java.util.List;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
@@ -20,7 +19,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
@@ -61,20 +59,14 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
   private void portalix$playerMovementBudget(
       double x, double y, double z, float yaw, float pitch, boolean onGround,
       boolean horizontalCollision, CallbackInfo ci) {
-    var replay = PlayerPortalMoveState.of(player);
-    if (player.isPassenger() || player.isSleeping()) return;
-    boolean started = replay.movementStarted();
-    if (!started && !replay.continuesMovement(player)) return;
+    if (!ServerPlayerMotion.checksNativePlayerMovement(player)) return;
     var target = new Vec3(clampHorizontal(x), clampVertical(y), clampHorizontal(z));
     boolean fallFlying = player.isFallFlying();
     boolean checkDistance = player.level().tickRateManager().runsNormally()
         && shouldCheckPlayerMovement(fallFlying);
-    if (!replay.beginNativeMovement(Util.getMillis(), player.getDeltaMovement(),
-        target.distanceTo(player.position()), fallFlying, checkDistance)) {
+    if (!ServerPlayerMotion.acceptNativeMovement(player, player, target, fallFlying, checkDistance)) {
       ServerPlayerMotion.synchronizePosition(player, List.of());
       ci.cancel();
-    } else if (!started) {
-      ServerPlayerMotion.rebaseMovementBudget(player, player);
     }
   }
 
@@ -84,20 +76,23 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
           "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;clampHorizontal(D)D", ordinal = 0),
       cancellable = true, require = 1, allow = 1)
   private void portalix$vehicleMovementBudget(ServerboundMoveVehiclePacket packet, CallbackInfo ci) {
-    var replay = PlayerPortalMoveState.of(player);
     var vehicle = player.getRootVehicle();
-    boolean started = replay.movementStarted();
-    if (!started && !replay.continuesMovement(vehicle)) return;
+    if (!ServerPlayerMotion.checksNativeMovement(player, vehicle)) return;
     Vec3 position = packet.movingTo().position();
     var target = new Vec3(clampHorizontal(position.x),
         clampVertical(position.y), clampHorizontal(position.z));
-    if (!replay.beginNativeMovement(Util.getMillis(), vehicle.getDeltaMovement(),
-        target.distanceTo(vehicle.position()), false, !isSingleplayerOwner())) {
+    if (!ServerPlayerMotion.acceptNativeMovement(player, vehicle, target, false, !isSingleplayerOwner())) {
       player.connection.send(ClientboundMoveVehiclePacket.fromEntity(vehicle));
       ci.cancel();
-    } else if (!started) {
-      ServerPlayerMotion.rebaseMovementBudget(player, vehicle);
     }
+  }
+
+  @Inject(method = "handleAcceptTeleportPacket", at = @At(value = "INVOKE", target =
+      "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;handlePlayerPositionChange(DDDFFZZ)V"),
+      require = 1, allow = 1)
+  private void portalix$rebaseAfterTeleport(CallbackInfo ci) {
+    // The acknowledgement supplies movement from the position the server just installed.
+    ServerPlayerMotion.rebaseMovementBudget(player, player);
   }
 
   @Definition(id = "player", field =
@@ -128,8 +123,7 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
   @Unique
   private double portalix$trustedTickImpulse(double original, LocalDoubleRef impulse) {
     impulse.set(original);
-    var replay = PlayerPortalMoveState.of(player);
-    return replay.movementStarted() ? replay.movementImpulseSquared(original) : original;
+    return ServerPlayerMotion.validatedNativeImpulse(player, original);
   }
 
   @WrapOperation(
@@ -161,10 +155,6 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
   private void portalix$recordNativeMovement(
       ServerGamePacketListenerImpl listener, Vec3 movement, Operation<Void> original,
       @Share("nativeImpulse") LocalDoubleRef impulse) {
-    var replay = PlayerPortalMoveState.of(player);
-    // Vanilla is responsible for ordinary movement. Only its accepted distance counts if this tick later replays a portal move.
-    replay.recordNativeMovement(movement.length(), impulse.get());
-    var subject = player.getRootVehicle();
-    original.call(listener, replay.replayedMovement(subject) ? replay.recordReplay(subject, movement) : movement);
+    original.call(listener, ServerPlayerMotion.recordNativeMovement(player, movement, impulse.get()));
   }
 }

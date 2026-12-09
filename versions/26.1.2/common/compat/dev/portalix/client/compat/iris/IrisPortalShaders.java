@@ -1,6 +1,5 @@
 package dev.portalix.client.compat.iris;
 
-import com.mojang.blaze3d.shaders.ShaderType;
 import dev.portalix.client.portal.clip.PortalClipShaders;
 import dev.portalix.client.portal.clip.PortalClipShaders.ClipAbi;
 import dev.portalix.client.portal.clip.PortalShaderInterface;
@@ -28,7 +27,7 @@ public final class IrisPortalShaders {
       boolean shadow,
       boolean terrain,
       boolean fallback,
-      IrisShaderAbi.VertexPosition position) {}
+      boolean clouds) {}
 
   private IrisPortalShaders() {}
 
@@ -50,38 +49,37 @@ public final class IrisPortalShaders {
         };
     boolean shadow = key.isShadow();
     boolean advanced = geometry != null || evaluation != null;
-    var position = !projected || fallback || advanced
-        ? IrisShaderAbi.VertexPosition.ATTRIBUTE : IrisShaderAbi.position(key, new GlslSource(vertex));
+    boolean clouds = projected && !fallback && key == ShaderKey.CLOUDS;
     return new Program(
         advanced
             ? vertex
-            : irisShader(vertex, ShaderType.VERTEX, projected, shadow, false, fallback, position),
+            : irisShader(vertex, IrisStage.VERTEX, projected, shadow, false, fallback, clouds),
         irisRasterShader(geometry, true, projected, shadow, false),
         control,
         geometry == null
             ? irisRasterShader(evaluation, false, projected, shadow, false)
             : evaluation,
-        irisShader(fragment, ShaderType.FRAGMENT, projected, shadow, false, fallback, position));
+        irisShader(fragment, IrisStage.FRAGMENT, projected, shadow, false, fallback, false));
   }
 
   private static String irisShader(
       String source,
-      ShaderType type,
+      IrisStage stage,
       boolean projected,
       boolean shadow,
       boolean terrain,
       boolean fallback,
-      IrisShaderAbi.VertexPosition position) {
+      boolean clouds) {
     if (source == null) return null;
     return irisShaders.computeIfAbsent(
         new IrisShader(
             source,
-            type == ShaderType.VERTEX ? IrisStage.VERTEX : IrisStage.FRAGMENT,
+            stage,
             projected,
             shadow,
             terrain,
             fallback,
-            position),
+            clouds),
         IrisPortalShaders::patchIrisShader);
   }
 
@@ -96,10 +94,10 @@ public final class IrisPortalShaders {
             shadow,
             terrain,
             false,
-            IrisShaderAbi.VertexPosition.ATTRIBUTE);
+            false);
     return irisShaders.computeIfAbsent(key, shader -> PortalClipShaders.patch(
         shader.source,
-        ShaderType.VERTEX,
+        true,
         true,
         new PortalShaderInterface(shader.projected, shader.terrain,
             "vec4 portalix_UnclippedPosition = gl_Position; ", shader.shadow),
@@ -113,7 +111,7 @@ public final class IrisPortalShaders {
     boolean hasGeometry = program.get(PatchShaderType.GEOMETRY) != null;
     if (!hasGeometry && program.get(PatchShaderType.TESS_EVAL) == null) {
       patched.computeIfPresent(PatchShaderType.VERTEX, (stage, source) -> irisShader(
-          source, ShaderType.VERTEX, true, shadow, true, false, IrisShaderAbi.VertexPosition.ATTRIBUTE));
+          source, IrisStage.VERTEX, true, shadow, true, false, false));
     }
     patched.computeIfPresent(PatchShaderType.GEOMETRY,
         (stage, source) -> irisRasterShader(source, true, true, shadow, true));
@@ -122,7 +120,7 @@ public final class IrisPortalShaders {
           (stage, source) -> irisRasterShader(source, false, true, shadow, true));
     }
     patched.computeIfPresent(PatchShaderType.FRAGMENT, (stage, source) -> irisShader(
-        source, ShaderType.FRAGMENT, true, shadow, true, false, IrisShaderAbi.VertexPosition.ATTRIBUTE));
+        source, IrisStage.FRAGMENT, true, shadow, true, false, false));
     return patched;
   }
 
@@ -131,19 +129,20 @@ public final class IrisPortalShaders {
   }
 
   private static String patchIrisShader(IrisShader shader) {
-    var type = shader.stage == IrisStage.VERTEX ? ShaderType.VERTEX : ShaderType.FRAGMENT;
-    var shaderInterface = type == ShaderType.VERTEX
-        ? IrisShaderAbi.vertex(
-            new GlslSource(shader.source), shader.projected, shader.shadow, shader.terrain,
-            shader.fallback, shader.position)
-        : new PortalShaderInterface(shader.projected, shader.terrain, "", shader.shadow);
-    boolean needsRegionOffset = type == ShaderType.VERTEX && shader.terrain
-        && !new GlslSource(shader.source).hasDeclaration("vec3", "u_RegionOffset");
-    String source = needsRegionOffset
-        ? shader.source + "\nuniform vec3 u_RegionOffset;\n" : shader.source;
+    boolean vertex = shader.stage == IrisStage.VERTEX;
+    String source = shader.source;
+    PortalShaderInterface shaderInterface;
+    if (vertex && shader.projected && !shader.fallback) {
+      var parsed = new GlslSource(source);
+      shaderInterface = IrisShaderAbi.vertex(parsed, shader.shadow, shader.terrain, shader.clouds);
+      if (shader.terrain && !parsed.hasDeclaration("vec3", "u_RegionOffset"))
+        source += "\nuniform vec3 u_RegionOffset;\n";
+    } else {
+      shaderInterface = new PortalShaderInterface(shader.projected, shader.terrain, "", shader.shadow);
+    }
     return PortalClipShaders.patch(
         source,
-        type,
+        vertex,
         true,
         shaderInterface,
         false,

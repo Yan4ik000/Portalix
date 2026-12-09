@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Objekt aufnehmen / loslassen",
   "key.portalix.reset": "Portale zurücksetzen",
+  "subtitles.portalix.drying_warning": "Portalkanone gibt einen Warnton ab",
   "subtitles.portalix.fire_blue": "Portalix feuert das erste Portal ab",
   "subtitles.portalix.fire_orange": "Portalix feuert das zweite Portal ab",
   "subtitles.portalix.invalid": "Portal konnte nicht platziert werden",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "Objekt kann nicht aufgenommen werden",
   "subtitles.portalix.portal_traverse": "Durchgang durch ein Portal",
   "item.portalix.portalix": "Portalkanone",
-  "item.portalix.orange_portalix": "Portalkanone",
-  "item.portalix.blue_portalix": "Portalkanone",
+  "item.portalix.orange_portalix": "Orangefarbene Portalkanone",
+  "item.portalix.blue_portalix": "Blaue Portalkanone",
   "item.portalix.green_portalix": "Grüne Portalkanone",
   "item.portalix.amethyst_portalix": "Amethystfarbene Portalkanone",
   "item.portalix.neon_portalix": "Neon-Portalkanone",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Portalix-Fadenkreuz",
   "options.portalix.own_portal_distance": "Sichtweite durch eigene Portale (Chunks)",
   "options.portalix.other_portal_distance": "Sichtweite durch fremde Portale (Chunks)",
-  "options.portalix.distance_warning": "Werte über 16 Chunks können beim Öffnen von Portalen zu starken Rucklern führen.",
+  "options.portalix.preview_limit": "Aktuelle Obergrenze für die Sichtweite durch Portale (Chunks): %s",
+  "options.portalix.recursion_depth": "Tiefe verschachtelter Portale",
   "options.portalix.portal_ambient_sound": "Dauerhafter Portalklang",
   "options.portalix.save_error": "Die Portalix-Einstellungsdatei konnte nicht gespeichert werden."
 }

@@ -63,11 +63,13 @@ public final class PortalAperture {
   }
 
   public static double signedDistance(PortalEndpoint portal, Vec3 point) {
+    return signedDistance(portal, point.x, point.y, point.z);
+  }
+
+  public static double signedDistance(PortalEndpoint portal, double x, double y, double z) {
     var center = portal.center();
     var normal = portal.normal();
-    return (point.x - center.x) * normal.x
-        + (point.y - center.y) * normal.y
-        + (point.z - center.z) * normal.z;
+    return (x - center.x) * normal.x + (y - center.y) * normal.y + (z - center.z) * normal.z;
   }
 
   public static boolean contains(PortalEndpoint portal, Vec3 point) {
@@ -127,8 +129,12 @@ public final class PortalAperture {
 
   public static Optional<Vec3> fitHull(PortalEndpoint portal, AABB hull, Vec3 center) {
     if (portal.normal().y == 1) return Optional.of(new PortalEllipse(portal, 0).project(center));
-    double right = passageHalfWidth(portal) - supportRadius(hull, portal.right());
-    double up = passageHalfHeight(portal) - supportRadius(hull, portal.up());
+    return fitInsideFace(portal, hull, center);
+  }
+
+  public static Optional<Vec3> fitInsideFace(PortalEndpoint portal, AABB hull, Vec3 center) {
+    double right = portal.width() / 2 - supportRadius(hull, portal.right());
+    double up = portal.height() / 2 - supportRadius(hull, portal.up());
     if (right < 0 || up < 0) return Optional.empty();
     Vec3 relative = center.subtract(portal.center());
     double x = relative.dot(portal.right()), y = relative.dot(portal.up());

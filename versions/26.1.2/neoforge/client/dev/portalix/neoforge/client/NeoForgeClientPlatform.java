@@ -14,6 +14,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
@@ -54,6 +55,8 @@ public final class NeoForgeClientPlatform implements ClientPlatform {
 
   @Override
   public void registerRenderEvents() {
+    eventBus().addListener((RegisterRenderPipelinesEvent event) ->
+        ClientPlatform.registerPipelines(event::registerPipeline));
     NeoForge.EVENT_BUS.addListener((SubmitCustomGeometryEvent event) ->
         GunRenderEvents.collect(event.getSubmitNodeCollector(), event.getLevelRenderState()));
     NeoForge.EVENT_BUS.addListener((RenderGuiLayerEvent.Post event) -> {
@@ -73,7 +76,7 @@ public final class NeoForgeClientPlatform implements ClientPlatform {
       super(
           variant.location(),
           variant.vertexShader(),
-          variant.source().getFragmentShader(),
+          variant.fragmentShader(),
           variant.defines(),
           variant.source().getSamplers(),
           variant.uniforms(),

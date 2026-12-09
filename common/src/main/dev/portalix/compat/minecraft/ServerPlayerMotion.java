@@ -1,18 +1,23 @@
 package dev.portalix.compat.minecraft;
 
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.mixin.traversal.EntityAccessor;
 import dev.portalix.mixin.traversal.PlayerAccessor;
 import dev.portalix.mixin.traversal.ServerPlayerAccessor;
 import dev.portalix.mixin.world.tracking.ServerGamePacketListenerImplAccessor;
+import dev.portalix.network.ModNetworking;
+import dev.portalix.network.portal.PortalPositionCorrectionPayload;
 import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
+import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.portal.traversal.PortalPassagePose;
 import dev.portalix.server.portal.PlayerPortalMoveState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
@@ -66,6 +71,11 @@ public final class ServerPlayerMotion {
     }
     var updates = POSITION_UPDATES.get();
     var packets = new ArrayList<>(updates.prefix());
+    if (ModNetworking.canPlayerReceive(player, PortalPositionCorrectionPayload.TYPE)) {
+      var visibility = PlayerPortalVisibility.of(player);
+      packets.add(new ClientboundCustomPayloadPacket(new PortalPositionCorrectionPayload(
+          visibility.resumeLoadingAt(), visibility.arrivalRadius())));
+    }
     packets.add(packet);
     if (updates.vehicle() != null) packets.add(updates.vehicle());
     return new ClientboundBundlePacket(packets);
@@ -132,6 +142,38 @@ public final class ServerPlayerMotion {
 
   public static boolean awaitingTeleport(ServerPlayer player) {
     return ((ServerGamePacketListenerImplAccessor) player.connection).portalix$awaitingTeleport() != null;
+  }
+
+  public static boolean checksNativePlayerMovement(ServerPlayer player) {
+    return !player.isPassenger() && !player.isSleeping() && checksNativeMovement(player, player);
+  }
+
+  public static boolean checksNativeMovement(ServerPlayer player, Entity subject) {
+    var replay = PlayerPortalMoveState.of(player);
+    return replay.movementStarted() || replay.continuesMovement(subject);
+  }
+
+  public static boolean acceptNativeMovement(
+      ServerPlayer player, Entity subject, Vec3 target, boolean fallFlying, boolean checkDistance) {
+    var replay = PlayerPortalMoveState.of(player);
+    boolean started = replay.movementStarted();
+    if (!replay.beginNativeMovement(Util.getMillis(), subject.getDeltaMovement(),
+        target.distanceTo(subject.position()), fallFlying, checkDistance)) return false;
+    if (!started) rebaseMovementBudget(player, subject);
+    return true;
+  }
+
+  public static double validatedNativeImpulse(ServerPlayer player, double original) {
+    var replay = PlayerPortalMoveState.of(player);
+    return replay.movementStarted() ? replay.movementImpulseSquared(original) : original;
+  }
+
+  public static Vec3 recordNativeMovement(ServerPlayer player, Vec3 movement, double impulse) {
+    var replay = PlayerPortalMoveState.of(player);
+    // Only accepted vanilla movement counts if this tick later replays a portal move.
+    replay.recordNativeMovement(movement.length(), impulse);
+    var subject = player.getRootVehicle();
+    return replay.replayedMovement(subject) ? replay.recordReplay(subject, movement) : movement;
   }
 
   public static void rebaseMovementBudget(ServerPlayer player, Entity subject) {

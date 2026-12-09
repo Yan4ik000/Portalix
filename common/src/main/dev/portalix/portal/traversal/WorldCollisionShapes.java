@@ -3,7 +3,6 @@ package dev.portalix.portal.traversal;
 import com.google.common.collect.Iterables;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.phys.AABB;
@@ -33,11 +32,6 @@ public final class WorldCollisionShapes {
     for (var shape : entities) shape.forAllBoxes(collect);
     if (includeBorder) boxes.addAll(borderBoxes(level.getWorldBorder(), query));
     return boxes;
-  }
-
-  public static Function<AABB, List<AABB>> borderBoxes(Entity entity) {
-    var border = entity.level().getWorldBorder();
-    return query -> borderBoxes(border, query);
   }
 
   public static List<AABB> borderBoxes(WorldBorder border, AABB query) {

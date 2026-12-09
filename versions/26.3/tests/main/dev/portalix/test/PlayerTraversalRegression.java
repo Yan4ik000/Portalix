@@ -194,6 +194,7 @@ final class PlayerTraversalRegression {
     player.setOnGround(false);
     player.fallDistance = 12;
     Vec3 velocity = entrance.normal().scale(-distance);
+    if (mover == MoverType.PLAYER && to.getAxis().isHorizontal()) velocity = velocity.add(0, -.1, 0);
     player.setDeltaMovement(velocity);
     PortalEntityMovement.MoveResult movement;
     if (PortalEntityMovement.clientPredicted(player, mover, velocity, velocity))
@@ -219,7 +220,8 @@ final class PlayerTraversalRegression {
         "Projectile inherited movement in the wrong portal frame: " + to + "/" + approach);
     check(player.position().distanceToSqr(exit.center()) < 16,
         "Player arrived outside the exit scene");
-    check(player.fallDistance == 0, "Player retained entrance fall damage after crossing");
+    if (to.getAxis().isHorizontal())
+      check(player.fallDistance >= 12, "Wall-to-wall crossing lost accumulated fall distance");
     var body = player.getBoundingBox().deflate(1e-6);
     check(!PortalCollisionWorld.query(player, link.inverse(), body).intersects(body),
         "Player arrived inside a solid block " + from + " -> " + to);

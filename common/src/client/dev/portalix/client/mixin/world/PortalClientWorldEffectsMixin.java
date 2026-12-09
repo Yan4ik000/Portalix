@@ -1,5 +1,6 @@
 package dev.portalix.client.mixin.world;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -38,12 +39,14 @@ abstract class PortalClientWorldEffectsMixin {
   @Unique private Observer portalix$observer;
   @Unique private final Map<List<PortalLink>, Integer> portalix$rainTimes = new HashMap<>();
 
-  @WrapOperation(
+  @ModifyExpressionValue(
       method = "doAddParticle",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/Vec3;distanceToSqr(DDD)D"))
   private double portalix$particleDistance(
-      Vec3 camera, double x, double y, double z, Operation<Double> original) {
-    return PortalSceneManager.particleDistance(original.call(camera, x, y, z), x, y, z);
+      double distance, @Local(argsOnly = true, ordinal = 0) double x,
+      @Local(argsOnly = true, ordinal = 1) double y,
+      @Local(argsOnly = true, ordinal = 2) double z) {
+    return PortalSceneManager.particleDistance(distance, x, y, z);
   }
 
   @WrapOperation(
@@ -66,7 +69,7 @@ abstract class PortalClientWorldEffectsMixin {
       @Local(argsOnly = true, ordinal = 0) boolean overrideLimiter) {
     if (portalix$observer != null
         && portalix$observer.exit() != null
-        && PortalAperture.signedDistance(portalix$observer.exit(), new Vec3(x, y, z))
+        && PortalAperture.signedDistance(portalix$observer.exit(), x, y, z)
             < -PortalAperture.PLANE_EPSILON) return null;
     Particle particle = original.call(engine, options, x, y, z, dx, dy, dz);
     if (particle != null)

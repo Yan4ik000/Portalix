@@ -106,7 +106,8 @@ final class PortalClientSession implements AutoCloseable {
 
   int previewRadius(PortalLink view, int limit) {
     if (sentViewSettings == null) return PortalViewLimits.preview(limit);
-    return portals.ownsEntrance(view) ? sentViewSettings.ownRadius() : sentViewSettings.otherRadius();
+    int requested = portals.ownsEntrance(view) ? sentViewSettings.ownRadius() : sentViewSettings.otherRadius();
+    return PortalViewLimits.preview(limit, requested);
   }
 
   private void synchronizeViewSettings() {

@@ -1,7 +1,9 @@
 package dev.portalix.client.render;
 
+import net.minecraft.world.phys.Vec3;
+
 public interface ParticleViewDistance {
-  double portalix$viewDistanceSquared();
+  boolean portalix$withinViewDistance(Vec3 observer);
 
   void portalix$viewDistanceSquared(double distance);
 }

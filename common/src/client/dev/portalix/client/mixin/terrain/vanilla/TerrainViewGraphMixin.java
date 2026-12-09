@@ -61,7 +61,10 @@ abstract class TerrainViewGraphMixin implements PortalTerrainGraphAccess {
       Frustum frustum,
       List<RenderSection> visible,
       List<RenderSection> nearby) {
-    portalix$initial.collect(viewArea, PortalTerrainColumns.current(), camera, frustum, visible, nearby);
+    portalix$initial.collect(
+        PortalTerrainColumns.current(), camera.pos, () -> camera.smartCull, viewArea.getViewDistance(),
+        viewArea.sectionCount(), viewArea.minSectionY(), viewArea.minY(),
+        ((ViewAreaAccessor) viewArea).portalix$sections()::getValue, frustum, visible, nearby);
   }
 
   @Override

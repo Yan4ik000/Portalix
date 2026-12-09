@@ -1,6 +1,7 @@
 package dev.portalix.server.portal;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import dev.portalix.mixin.world.tracking.ChunkMapAccessor;
 import dev.portalix.network.ModNetworking;
@@ -27,10 +28,8 @@ import dev.portalix.world.chunk.ChunkDeliveryAccess;
 import dev.portalix.world.chunk.ChunkViewUnion;
 import dev.portalix.world.chunk.PortalChunkObservers;
 import dev.portalix.world.chunk.PortalLoadingObservers;
-import dev.portalix.world.chunk.PortalLoadingSources;
 import dev.portalix.world.chunk.PortalRetainedTerrain;
 import dev.portalix.world.chunk.PortalRetainedTerrain.Claim;
-import dev.portalix.world.chunk.WarmColumnAccess;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMaps;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -83,12 +82,15 @@ public final class PortalChunkTracker implements AutoCloseable {
       ChunkLevel.byStatus(FullChunkStatus.FULL) - ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING));
   private final Map<ServerLevel, LongOpenHashSet> simulationTickets = new HashMap<>();
   private final Map<ServerLevel, LongOpenHashSet> preparationTickets = new HashMap<>();
+  private final PortalWarmTickets warmTickets = new PortalWarmTickets();
   private final Map<UUID, PlayerTracking> playerTracking = new HashMap<>();
   private final Map<UUID, TrackingMove> trackingMoves = new HashMap<>();
   private final Map<UUID, SimulationView> simulationViews = new HashMap<>();
   private final Set<UUID> observersToRefresh = new HashSet<>();
 
-  public static void initialize() {}
+  public static void initialize() {
+    PortalWarmTickets.initialize();
+  }
 
   public PortalChunkTracker(GunPortalRegistry portals) {
     this.portals = portals;
@@ -179,7 +181,6 @@ public final class PortalChunkTracker implements AutoCloseable {
       int sourceRadius = visibility.loadingTransitionActive(now)
           ? visibility.trackingDistance(now, limit) : returnRadius;
       var warm = tracking.warm;
-      var loading = tracking.warmColumns;
       var source = PortalViewLimits.frontColumn(link.entrance().endpoint());
       var target = PortalViewLimits.frontColumn(link.exit().endpoint());
       warm.crossed(source, target, player.getChunkTrackingView(), limit, sourceRadius, returnRadius, arrivalRadius,
@@ -192,7 +193,7 @@ public final class PortalChunkTracker implements AutoCloseable {
                   || holder.getTickingChunk() == null) return false;
             }
             return delivery.portalix$retain(player, key);
-          }, loading::portalix$retainColumn);
+          }, key -> warmTickets.retain(level, key));
     }
     visibility.portalCrossed(now, arrivalRadius);
     tracking.loadingObservers.portalix$loadingDelayChanged(player);
@@ -207,7 +208,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     var tracking = playerTracking.get(player.getUUID());
     if (tracking == null) return;
     tracking.loadingObservers.portalix$loadingDelayChanged(player);
-    if (tracking.level == player.level()) tracking.warm.clear(key -> releaseColumn(player, tracking.warmColumns, key));
+    if (tracking.level == player.level()) tracking.warm.clear(key -> releaseColumn(player, key));
     else tracking.clearWarm();
     tracking.camera.clear();
     tracking.deferredDemand = null;
@@ -251,7 +252,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     if (previous != null && previous.level == player.level() && previous.player.connection == player.connection) {
       // Same-dimension respawn replaces the player and keeps the delivered chunks.
       visibility.resetObservation(PlayerPortalVisibility.of(previous.player).chunks());
-      previous.warm.clear(key -> releaseColumn(player, previous.warmColumns, key));
+      previous.warm.clear(key -> releaseColumn(player, key));
     } else {
       if (previous != null) previous.clearWarm();
       visibility.resetObservation(new LongOpenHashSet());
@@ -301,7 +302,6 @@ public final class PortalChunkTracker implements AutoCloseable {
     var tracking = playerTracking.get(player.getUUID());
     if (tracking != null && tracking.deferredDemand != null)
       requestCameraViews(player, tracking.deferredDemand.payload);
-    observersToRefresh.add(player.getUUID());
   }
 
   public void tick(MinecraftServer server) {
@@ -346,7 +346,7 @@ public final class PortalChunkTracker implements AutoCloseable {
       for (var region : Long2IntMaps.fastIterable(tracking.centers))
         addLoadingRegion(desiredLoading, player.level(), region.getLongKey(), region.getIntValue());
       if (tracking.retained != null)
-        addLoadingRegion(desiredLoading, player.level(), tracking.retained.center().pack(), tracking.retained.radius());
+        addLoadingRegion(desiredLoading, player.level(), ChunkPositions.pack(tracking.retained.center()), tracking.retained.radius());
       if (tracking.preparationCenter != null)
         desiredPreparation.computeIfAbsent(player.level(), ignored -> new LongOpenHashSet())
             .add(tracking.preparationCenter.longValue());
@@ -408,10 +408,10 @@ public final class PortalChunkTracker implements AutoCloseable {
       var next = desired.getOrDefault(level, new LongOpenHashSet());
       for (long key : previous)
         if (!next.contains(key))
-          level.getChunkSource().removeTicketWithRadius(type, ChunkPos.unpack(key), radius);
+          level.getChunkSource().removeTicketWithRadius(type, ChunkPositions.unpack(key), radius);
       for (long key : next)
         if (!previous.contains(key))
-          level.getChunkSource().addTicketWithRadius(type, ChunkPos.unpack(key), radius);
+          level.getChunkSource().addTicketWithRadius(type, ChunkPositions.unpack(key), radius);
     }
     current.clear();
     current.putAll(desired);
@@ -435,7 +435,7 @@ public final class PortalChunkTracker implements AutoCloseable {
       if (current == null || current.nativeRadius() != nativeRadius || !regions.equals(current.regions())) {
         var sources = new Long2IntOpenHashMap();
         for (var region : Long2IntMaps.fastIterable(regions))
-          PortalLoadingSources.addRegion(sources, region.getLongKey(), region.getIntValue(), nativeRadius);
+          sources.put(region.getLongKey(), nativeRadius - region.getIntValue());
         current = new LoadingRegions(nativeRadius, regions, sources);
         loadingObservers.put(level, current);
       }
@@ -523,7 +523,7 @@ public final class PortalChunkTracker implements AutoCloseable {
       var link = PortalTopology.resolve(level, ids.get(index));
       // Camera-frame prefixes are simplified. The last link describes an actual crossing attempt.
       if (link == null || (index + 1 < ids.size() && previous != null
-          && PortalRoutes.sameIdentity(previous.inverse(), link))) return List.of();
+          && PortalRoutes.areInverse(previous, link))) return List.of();
       path.add(link);
       previous = link;
     }
@@ -537,7 +537,8 @@ public final class PortalChunkTracker implements AutoCloseable {
     if (settings == null) return PortalViewLimits.preview(limit);
     int own = settings.ownRadius();
     int other = settings.otherRadius();
-    return own != other && portals.ownsEntrance(tracking.player.getUUID(), link) ? own : other;
+    int requested = own != other && portals.ownsEntrance(tracking.player.getUUID(), link) ? own : other;
+    return PortalViewLimits.preview(limit, requested);
   }
 
   private void update(ServerPlayer player, boolean captureUnlinkedTerrain) {
@@ -554,7 +555,7 @@ public final class PortalChunkTracker implements AutoCloseable {
           PortalViewLimits.preview(primaryRadius),
           position -> chunkSource.getChunkNow(ChunkPos.getX(position), ChunkPos.getZ(position)) != null);
     var retained = loading ? retainedTerrain.claim(player.getUUID(), chunkMap.portalix$serverViewDistance()) : null;
-    Long preparationCenter = endpoint == null ? null : PortalViewLimits.frontColumn(endpoint).pack();
+    Long preparationCenter = endpoint == null ? null : ChunkPositions.pack(PortalViewLimits.frontColumn(endpoint));
     var links = PortalTopology.links(level);
     var eye = links.isEmpty() ? Vec3.ZERO : player.getEyePosition();
     var velocity = links.isEmpty() ? Vec3.ZERO : ServerPlayerMotion.observationMovement(player);
@@ -568,8 +569,8 @@ public final class PortalChunkTracker implements AutoCloseable {
     int trackingRadius = visibility.trackingDistance(now, primaryRadius);
     if (loading)
       tracking.warm.advance(now, primaryRadius, tracking::canRelease,
-          key -> releaseColumn(player, tracking.warmColumns, key));
-    else tracking.warm.clear(key -> releaseColumn(player, tracking.warmColumns, key));
+          key -> releaseColumn(player, key));
+    else tracking.warm.clear(key -> releaseColumn(player, key));
     boolean replan = tracking.trackingRadius != trackingRadius || tracking.viewDistance != primaryRadius
         || topologyChanged || tracking.demandChanged || !Objects.equals(view, tracking.view)
         || !eye.equals(tracking.eye) || !velocity.equals(tracking.velocity);
@@ -625,7 +626,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     var primary = player.getChunkTrackingView();
     for (long key : previous)
       if (!current.contains(key) && !primary.contains(ChunkPos.getX(key), ChunkPos.getZ(key)))
-        ChunkMapAccessor.portalix$dropChunk(player, ChunkPos.unpack(key));
+        ChunkMapAccessor.portalix$dropChunk(player, ChunkPositions.unpack(key));
     for (long key : current) if (!previous.contains(key)) requestChunk(player, key);
   }
 
@@ -633,7 +634,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     int cx = ChunkPos.getX(center), cz = ChunkPos.getZ(center);
     for (int x = cx - PortalViewLimits.CORE_RADIUS; x <= cx + PortalViewLimits.CORE_RADIUS; x++)
       for (int z = cz - PortalViewLimits.CORE_RADIUS; z <= cz + PortalViewLimits.CORE_RADIUS; z++)
-        chunks.add(ChunkPos.pack(x, z));
+        chunks.add(ChunkPositions.pack(x, z));
   }
 
   public void moveStarted(ServerPlayer player) {
@@ -710,14 +711,14 @@ public final class PortalChunkTracker implements AutoCloseable {
     return tracking != null && tracking.level == player.level() && tracking.warm.contains(column);
   }
 
-  private static void releaseColumn(ServerPlayer player, WarmColumnAccess loading, long column) {
-    loading.portalix$releaseColumn(column);
+  private void releaseColumn(ServerPlayer player, long column) {
+    warmTickets.release(player.level(), column);
     if (!PlayerPortalVisibility.of(player).contains(column)
         && !player.getChunkTrackingView().contains(ChunkPos.getX(column), ChunkPos.getZ(column)))
-      ChunkMapAccessor.portalix$dropChunk(player, ChunkPos.unpack(column));
+      ChunkMapAccessor.portalix$dropChunk(player, ChunkPositions.unpack(column));
   }
 
-  private static final class PlayerTracking {
+  private final class PlayerTracking {
     final ServerLevel level;
     final ServerPlayer player;
     final PortalCameraFrame camera = new PortalCameraFrame();
@@ -739,7 +740,6 @@ public final class PortalChunkTracker implements AutoCloseable {
     @Nullable Claim retained;
     final PortalWarmTerrain warm = new PortalWarmTerrain();
     final PortalLoadingObservers loadingObservers;
-    final WarmColumnAccess warmColumns;
     final TicketStorage tickets;
     int trackingRadius;
     int viewDistance;
@@ -752,7 +752,6 @@ public final class PortalChunkTracker implements AutoCloseable {
       this.player = player;
       this.level = player.level();
       loadingObservers = (PortalLoadingObservers) level.getChunkSource().chunkMap.getDistanceManager();
-      warmColumns = loadingObservers.portalix$warmColumns();
       tickets = level.getChunkSource().getDataStorage().computeIfAbsent(TicketStorage.TYPE);
     }
 
@@ -770,17 +769,11 @@ public final class PortalChunkTracker implements AutoCloseable {
       int x = ChunkPos.getX(column), z = ChunkPos.getZ(column);
       if (!player.getChunkTrackingView().contains(x, z) && !PlayerPortalVisibility.of(player).contains(column)) return true;
       // The tracking view expands before native loading tickets have actually reached every column.
-      int required = ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING);
-      if (tickets.getTicketLevelAt(column, false) <= required) return true;
-      for (int dx = -1; dx <= 1; dx++)
-        for (int dz = -1; dz <= 1; dz++)
-          if ((dx != 0 || dz != 0) && tickets.getTicketLevelAt(ChunkPos.pack(x + dx, z + dz), false) < required)
-            return true;
-      return false;
+      return PortalWarmTickets.hasReplacement(tickets, x, z);
     }
 
     void clearWarm() {
-      warm.clear(warmColumns::portalix$releaseColumn);
+      warm.clear(key -> warmTickets.release(level, key));
     }
   }
 

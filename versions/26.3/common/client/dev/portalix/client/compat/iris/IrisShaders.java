@@ -7,12 +7,10 @@ import net.irisshaders.iris.mixin.IrisMixinPlugin;
 import org.joml.Matrix4f;
 
 public final class IrisShaders {
-  public static final int MAX_PORTAL_VIEWS = 4;
-
   private IrisShaders() {}
 
   public static boolean available() {
-    return ModPresence.INSTANCE.isLoaded("iris") && !IrisMixinPlugin.usingVulkan;
+    return ModPresence.INSTANCE.isLoaded("iris") && (IrisRenderVersions.NATIVE_BACKEND || !IrisMixinPlugin.usingVulkan);
   }
 
   public static boolean active() {

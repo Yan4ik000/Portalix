@@ -8,12 +8,16 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 
 final class ScenarioFrames {
+  static final float TEMPORAL_TICK_RATE = 8.0F;
+
   private enum Kind { TIMELINE, CHECKPOINT, SHOT }
-  private record Checkpoint(String name, BooleanSupplier condition, CompletableFuture<FrameCapture.Frame> result) {}
+  private record Checkpoint(String name, BooleanSupplier condition, Predicate<FrameCapture.Frame> accept,
+                            CompletableFuture<FrameCapture.Frame> result) {}
   private record Capture(CompletableFuture<FrameCapture.Frame> result, Kind kind, String caption,
                          boolean monitored, Checkpoint checkpoint, VisualShotProbe shot,
                          VisualShotProbe.FrameTicket ticket) {}
@@ -65,10 +69,7 @@ final class ScenarioFrames {
   void abortPending() {
     monitor(false);
     pausing = true;
-    if (checkpoint != null && captures.stream().noneMatch(capture -> capture.checkpoint == checkpoint)) {
-      checkpoint.result.cancel(false);
-      checkpoint = null;
-    }
+    cancelCheckpoint();
     if (shot != null) finishShot = true;
   }
 
@@ -83,8 +84,13 @@ final class ScenarioFrames {
   }
 
   CompletableFuture<FrameCapture.Frame> reservedCheckpoint(String name, BooleanSupplier condition) {
+    return reservedCheckpoint(name, condition, null);
+  }
+
+  CompletableFuture<FrameCapture.Frame> reservedCheckpoint(String name, BooleanSupplier condition,
+      Predicate<FrameCapture.Frame> accept) {
     if (checkpoint != null || completion != null) throw new IllegalStateException("Cannot queue a checkpoint now");
-    checkpoint = new Checkpoint(name, condition, new CompletableFuture<>());
+    checkpoint = new Checkpoint(name, condition, accept, new CompletableFuture<>());
     return checkpoint.result;
   }
 
@@ -147,6 +153,7 @@ final class ScenarioFrames {
       var finished = captures.removeFirst();
       try {
         var frame = finished.result.join();
+        if (frame == null) continue;
         // Keep the offending frame even when its visual assertion fails.
         if (recording != null) recording.accept(frame, finished.caption, finished.monitored);
         if (finished.monitored) {
@@ -187,8 +194,8 @@ final class ScenarioFrames {
       if (monitoring) frameGuard.presented(target, terrainCheck == null ? null : terrainCheck.get());
       else frameGuard.release();
       if (reservedReady() && checkpoint.condition.getAsBoolean())
-        captures.addLast(new Capture(FrameCapture.capture(client, checkpoint.name, directory), Kind.CHECKPOINT,
-            stage, monitoring, checkpoint, null, null));
+        captures.addLast(new Capture(FrameCapture.capture(client, checkpoint.name, directory, checkpoint.accept),
+            Kind.CHECKPOINT, stage, monitoring, checkpoint, null, null));
       if (completion == null && !finishShot && shot != null) {
         String blocker = checkpoint != null ? "CHECKPOINT_PENDING"
             : !captures.isEmpty() && captures.getFirst().kind != Kind.SHOT ? captures.getFirst().kind.name() + "_IN_FLIGHT"
@@ -211,12 +218,15 @@ final class ScenarioFrames {
   CompletableFuture<Path> finish() {
     monitor(false);
     frameGuard.finish();
-    if (checkpoint != null && captures.stream().noneMatch(capture -> capture.checkpoint == checkpoint)) {
-      checkpoint.result.cancel(false);
-      checkpoint = null;
-    }
+    cancelCheckpoint();
     if (shot != null) finishShot = true;
     if (completion == null) completion = new CompletableFuture<>();
     return completion;
+  }
+
+  private void cancelCheckpoint() {
+    if (checkpoint == null) return;
+    checkpoint.result.cancel(false);
+    checkpoint = null;
   }
 }

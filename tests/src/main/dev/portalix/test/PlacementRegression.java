@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -26,6 +27,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -35,7 +37,8 @@ final class PlacementRegression {
   private PlacementRegression() {}
 
   private static boolean prepare(ServerPlayer player, PortalEndpoint endpoint) {
-    return BlockPortalPlacement.prepare(player, endpoint, PortalSurface.placementFootprint(endpoint));
+    return BlockPortalPlacement.place(
+        player, endpoint, PortalSurface.placementFootprint(endpoint), () -> true, () -> {});
   }
 
   private static boolean isValid(MinecraftServer server, PortalEndpoint endpoint) {
@@ -44,9 +47,11 @@ final class PlacementRegression {
 
   static void run(RegressionWorld world) {
     var server = world.level.getServer();
+    var wool = BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace("white_wool"));
+    var grate = BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace("copper_grate"));
     for (Direction face : Direction.values()) {
       var endpoint = world.endpoint(face, new Vec3(144, 104, 144));
-      for (Block support : new Block[] {Blocks.STONE, Blocks.GLASS, Blocks.OBSIDIAN}) {
+      for (Block support : new Block[] {Blocks.STONE, wool, Blocks.DIRT, Blocks.FURNACE}) {
         world.surface(endpoint, support.defaultBlockState(), Blocks.AIR.defaultBlockState());
         check(prepare(world.player, endpoint), face + " rejects " + support);
         check(isValid(server, endpoint), face + " invalid support " + support);
@@ -58,21 +63,41 @@ final class PlacementRegression {
             face + " solver accepted an unsupported footprint");
       }
       for (Block support : new Block[] {
-          Blocks.OAK_LEAVES, Blocks.OAK_SLAB, Blocks.CHEST, Blocks.WATER}) {
+          Blocks.OAK_LEAVES, Blocks.SLIME_BLOCK, Blocks.GLASS, Blocks.TINTED_GLASS, grate,
+          Blocks.IRON_BARS, Blocks.OAK_DOOR, Blocks.OAK_TRAPDOOR, Blocks.SHULKER_BOX, Blocks.PISTON,
+          Blocks.STICKY_PISTON, Blocks.CHEST, Blocks.WATER}) {
         world.surface(endpoint, support.defaultBlockState(), Blocks.AIR.defaultBlockState());
         check(!prepare(world.player, endpoint),
             face + " accepts invalid support " + support);
         check(!isValid(server, endpoint),
             face + " retained invalid support " + support);
       }
-      for (Block clearance : new Block[] {Blocks.SHORT_GRASS, Blocks.SNOW, Blocks.MOSS_CARPET}) {
-        world.surface(endpoint, Blocks.STONE.defaultBlockState(), clearance.defaultBlockState());
-        check(!isValid(server, endpoint),
-            "An uncleared portal must not be valid: " + clearance);
-        check(prepare(world.player, endpoint),
-            face + " cannot clear " + clearance);
-        check(isValid(server, endpoint),
-            face + " failed to clear entire footprint for " + clearance);
+      var stairs = Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.WEST);
+      world.surface(endpoint, stairs, Blocks.AIR.defaultBlockState());
+      boolean fullFace = face == Direction.WEST || face == Direction.DOWN;
+      check(prepare(world.player, endpoint) == fullFace && isValid(server, endpoint) == fullFace,
+          "Incorrect stair support on " + face);
+      if (face.getAxis().isHorizontal()) {
+        world.surface(endpoint, Blocks.COMPOSTER.defaultBlockState(), Blocks.AIR.defaultBlockState());
+        var cell = PortalSurface.placementFootprint(endpoint).blocks().getFirst();
+        Vec3 inside = Vec3.atCenterOf(cell);
+        var hit = BlockPortalPlacement.trace(world.player, inside, inside, inside.subtract(endpoint.normal())).hit();
+        check(hit.getBlockPos().equals(cell) && hit.getDirection() == face
+                && BlockPortalPlacement.find(world.player, hit, 0, List.of()).isEmpty(),
+            "Placed a portal inside the composter on " + face);
+      }
+      var footprint = PortalSurface.placementFootprint(endpoint);
+      for (Block clearance : new Block[] {Blocks.SHORT_GRASS, Blocks.DANDELION, Blocks.SNOW, Blocks.MOSS_CARPET}) {
+        var plant = clearance.defaultBlockState();
+        world.surface(endpoint, Blocks.STONE.defaultBlockState(), plant);
+        boolean floor = face == Direction.UP;
+        boolean remains = !floor && plant.getCollisionShape(world.level, footprint.blocks().getFirst().relative(face)).isEmpty();
+        check(isValid(server, endpoint) == remains, face + " incorrect initial clearance for " + clearance);
+        check(prepare(world.player, endpoint) == (floor || remains), face + " incorrect placement for " + clearance);
+        check(isValid(server, endpoint) == (floor || remains), face + " incorrect final clearance for " + clearance);
+        for (var pos : footprint.blocks())
+          check(world.level.getBlockState(pos.relative(face)).is(floor ? Blocks.AIR : clearance),
+              face + " changed the wrong clearance for " + clearance);
       }
       for (Block clearance : new Block[] {
           Blocks.STONE, Blocks.OAK_LEAVES, Blocks.CHEST, Blocks.WATER, Blocks.BEDROCK}) {
@@ -104,11 +129,14 @@ final class PlacementRegression {
       check(!prepare(world.player, endpoint), "Spectator placed a portal");
       world.player.setGameMode(GameType.ADVENTURE);
       world.surface(endpoint, Blocks.STONE.defaultBlockState(), Blocks.SHORT_GRASS.defaultBlockState());
-      check(!prepare(world.player, endpoint),
-          "Adventure placement cleared vegetation");
+      check(prepare(world.player, endpoint) == (face != Direction.UP),
+          "Incorrect adventure vegetation clearance on " + face);
       world.player.setGameMode(GameType.CREATIVE);
 
-      var footprint = PortalSurface.placementFootprint(endpoint);
+      if (face != Direction.UP) {
+        world.reset();
+        continue;
+      }
       world.surface(endpoint, Blocks.STONE.defaultBlockState(), Blocks.SHORT_GRASS.defaultBlockState());
       BlockPos protectedFront = footprint.blocks().getLast().relative(face);
       expectRejection(BEFORE_BREAK, world.player, protectedFront, () -> false,
@@ -144,10 +172,10 @@ final class PlacementRegression {
   }
 
   private static void changeBlockDuringLoot(RegressionWorld world) {
-    var endpoint = world.endpoint(Direction.SOUTH, new Vec3(144, 104, 144));
+    var endpoint = world.endpoint(Direction.UP, new Vec3(144, 104, 144));
     var footprint = PortalSurface.placementFootprint(endpoint);
-    var first = footprint.blocks().getFirst().south();
-    var last = footprint.blocks().getLast().south();
+    var first = footprint.blocks().getFirst().above();
+    var last = footprint.blocks().getLast().above();
     var plants = Blocks.MOSS_CARPET.defaultBlockState();
     var replacement = Blocks.STONE.defaultBlockState();
     var area = new AABB(first).minmax(new AABB(last)).inflate(2);
@@ -161,7 +189,7 @@ final class PlacementRegression {
           return true;
         }, () -> prepare(world.player, endpoint));
         for (var pos : footprint.blocks()) {
-          var front = pos.south();
+          var front = pos.above();
           check(world.level.getBlockState(front) == (front.equals(change.changedPos()) ? replacement : plants),
               "Placement lost a loot callback's block change or failed to roll back its own write");
         }
@@ -181,11 +209,11 @@ final class PlacementRegression {
   private static void removeSupportAfterBreak(RegressionWorld world) {
     var registry = new GunPortalRegistry(world.level.getServer());
     var gun = UUID.randomUUID();
-    var blue = world.endpoint(Direction.SOUTH, new Vec3(144, 104, 144));
+    var blue = world.endpoint(Direction.UP, new Vec3(144, 104, 144));
     var orange = world.endpoint(Direction.WEST, new Vec3(192, 104, 192));
-    var replacement = world.endpoint(Direction.SOUTH, new Vec3(148, 104, 144));
+    var replacement = world.endpoint(Direction.UP, new Vec3(148, 104, 144));
     var support = PortalSurface.placementFootprint(replacement).blocks().getFirst();
-    var front = support.south();
+    var front = support.above();
     var area = new AABB(front).inflate(3);
     var variant = PortalixVariant.STANDARD;
     try {
@@ -194,15 +222,18 @@ final class PlacementRegression {
       world.surface(replacement, Blocks.STONE.defaultBlockState(), Blocks.MOSS_CARPET.defaultBlockState());
       check(registry.apply(world.player, gun, PortalColor.BLUE, blue, variant, () -> true), "Missing old blue portal");
       check(registry.apply(world.player, gun, PortalColor.ORANGE, orange, variant, () -> true), "Missing old orange portal");
-      var before = List.copyOf(PortalTopology.links(world.level));
       world.player.setGameMode(GameType.SURVIVAL);
-      expectRejection(AFTER_BREAK, world.player, front, () -> {
+      check(PlacementTestHooks.observePlacement(AFTER_BREAK, world.player, front, () -> {
+        check(PortalTopology.links(world.level).stream().anyMatch(link -> link.entrance().endpoint().equals(replacement)),
+            "The break callback ran before the replacement was installed");
         world.block(support, Blocks.AIR.defaultBlockState());
         return true;
-      }, () -> registry.apply(world.player, gun, PortalColor.BLUE, replacement, variant, () -> true));
-      check(PortalTopology.links(world.level).equals(before), "Rejected replacement changed the original pair");
+      }, () -> registry.apply(world.player, gun, PortalColor.BLUE, replacement, variant, () -> true)),
+          "A post-break callback rejected an already committed placement");
+      registry.tick();
+      check(PortalTopology.links(world.level).isEmpty(), "Support removed by the callback kept the replacement linked");
       check(world.level.getBlockState(support).isAir() && world.level.getBlockState(front).isAir(),
-          "Rejected replacement reverted a published break or callback change");
+          "Placement reverted a published break or callback change");
       check(!world.level.getEntitiesOfClass(ItemEntity.class, area,
           item -> item.getItem().is(Items.MOSS_CARPET)).isEmpty(), "Published block drops were lost");
     } finally {
@@ -214,23 +245,22 @@ final class PlacementRegression {
   }
 
   private static void doublePlantLoot(RegressionWorld world) {
-    var endpoint = world.endpoint(Direction.SOUTH, new Vec3(144, 104, 144));
+    var endpoint = world.endpoint(Direction.UP, new Vec3(144, 104, 144));
     world.surface(endpoint, Blocks.STONE.defaultBlockState(), Blocks.AIR.defaultBlockState());
-    var lower = PortalSurface.placementFootprint(endpoint).blocks().getFirst().south();
+    var lower = PortalSurface.placementFootprint(endpoint).blocks().getFirst().above();
     world.block(lower.below(), Blocks.DIRT.defaultBlockState());
     var grass = Blocks.TALL_GRASS.defaultBlockState();
     world.block(lower, grass.setValue(DoublePlantBlock.HALF, DoubleBlockHalf.LOWER));
     world.block(lower.above(), grass.setValue(DoublePlantBlock.HALF, DoubleBlockHalf.UPPER));
     world.player.setGameMode(GameType.SURVIVAL);
-    // With this loot seed both first rolls pass the seed-drop condition if both halves see a partner.
-    world.level.getServer().getRandomSequences().reset(
-        Identifier.withDefaultNamespace("blocks/tall_grass"), 0, 32, false, false);
+    // This seed makes the lower half drop a seed.
+    RegressionVanilla.resetLootRandomSequence(world.level, Identifier.withDefaultNamespace("blocks/tall_grass"), 32);
     check(prepare(world.player, endpoint), "Could not clear paired tall grass");
     var drops = world.level.getEntitiesOfClass(ItemEntity.class, new AABB(lower).inflate(2),
         item -> item.getItem().is(Items.WHEAT_SEEDS));
     try {
       check(drops.stream().mapToInt(item -> item.getItem().getCount()).sum() == 1,
-          "Clearing both halves must produce exactly one vanilla seed drop");
+          "Clearing the lower half must produce exactly one vanilla seed drop");
     } finally {
       drops.forEach(ItemEntity::discard);
       world.reset();

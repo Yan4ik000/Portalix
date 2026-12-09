@@ -1,8 +1,10 @@
 package dev.portalix.server.portal;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalLinkId;
+import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.query.PlayerPortalVisibility;
@@ -19,24 +21,31 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 final class PortalObservationPlanner {
+  private static final int PREFETCH_DEPTH = 2;
+  private static final Comparator<ObservationCandidate> CANDIDATE_ORDER =
+      Comparator.comparing(ObservationCandidate::arrival).reversed()
+          .thenComparingDouble(ObservationCandidate::distanceSquared);
+
   private PortalObservationPlanner() {}
 
   static Geometry plan(Vec3 eye, Vec3 velocity, int radius, ToIntFunction<PortalLink> portalRadius,
       BiFunction<Vec3, Integer, List<PortalLink>> entrances, Viewpoint view,
       List<List<PortalLinkId>> requested, Function<PortalLinkId, PortalLink> resolve) {
     var plan = new Plan(radius, portalRadius);
-    var roots = entrances.apply(eye, radius);
-    plan.prepareCrossings(eye, velocity, roots);
+    var candidates = new ArrayList<ObservationCandidate>();
+    var body = new Observer(eye, velocity, null, 0);
+    plan.addCandidates(candidates, body, entrances.apply(eye, radius));
+    candidates.sort(CANDIDATE_ORDER);
+    plan.prepareCrossings(candidates);
     if (view != null) {
       if (!view.frame.isEmpty()) {
         var link = view.frame.getLast();
         var exit = link.exit().endpoint();
-        long center = PortalViewLimits.frontColumn(exit).pack();
+        long center = ChunkPositions.pack(PortalViewLimits.frontColumn(exit));
         int cameraRadius = portalRadius.applyAsInt(link);
         plan.addCenter(center, cameraRadius);
         plan.safety(exit);
@@ -49,27 +58,19 @@ final class PortalObservationPlanner {
       }
       for (var route : requested) plan.demand(view, route, resolve);
     }
-    List<Observer> frontier = List.of(new Observer(eye, velocity, null, 0));
-    for (int depth = 0; depth < PortalViewLimits.DEPTH && plan.hasRoom(); depth++) {
-      var candidates = new ArrayList<ObservationCandidate>();
-      for (var observer : frontier) {
-        for (var link : depth == 0 ? roots
-            : entrances.apply(PortalViewLimits.origin(observer.last.exit().endpoint()),
-                observer.radius)) {
-          if (!plan.reachable(observer, link)) continue;
-          candidates.add(new ObservationCandidate(observer, link,
-              arriving(link.entrance().endpoint(), observer.eye, observer.velocity),
-              link.entrance().endpoint().center().distanceToSqr(observer.eye)));
-        }
-      }
-      candidates.sort(Comparator.comparing(ObservationCandidate::arrival).reversed()
-          .thenComparingDouble(ObservationCandidate::distanceSquared));
-      var next = new LinkedHashSet<Observer>();
+    for (int depth = 0; depth < PREFETCH_DEPTH && plan.hasRoom() && !candidates.isEmpty(); depth++) {
+      var next = depth + 1 < PREFETCH_DEPTH ? new LinkedHashSet<Observer>() : null;
       for (var candidate : candidates) {
         if (!plan.hasRoom()) break;
-        next.add(plan.observe(candidate.observer(), candidate.link()));
+        var observer = plan.observe(candidate.observer(), candidate.link(), candidate.arrival());
+        if (next != null) next.add(observer);
       }
-      frontier = List.copyOf(next);
+      if (next == null || !plan.hasRoom()) break;
+      candidates.clear();
+      for (var observer : next)
+        plan.addCandidates(candidates, observer, entrances.apply(
+            PortalViewLimits.origin(observer.last.exit().endpoint()), observer.radius));
+      candidates.sort(CANDIDATE_ORDER);
     }
     return plan.geometry();
   }
@@ -80,7 +81,7 @@ final class PortalObservationPlanner {
     if (!previous.containsAll(next) || !next.containsAll(previous)) return false;
     var regions = new LongOpenHashSet();
     if (!cameraFrame.isEmpty())
-      regions.add(PortalViewLimits.frontColumn(cameraFrame.getLast().exit().endpoint()).pack());
+      regions.add(ChunkPositions.pack(PortalViewLimits.frontColumn(cameraFrame.getLast().exit().endpoint())));
     var paths = new HashSet<List<PortalLinkId>>();
     for (var path : next) {
       for (int length = 1; length <= path.size(); length++) {
@@ -88,7 +89,7 @@ final class PortalObservationPlanner {
         var link = resolve.apply(prefix.getLast());
         if (link == null) break;
         paths.add(prefix);
-        regions.add(PortalViewLimits.frontColumn(link.exit().endpoint()).pack());
+        regions.add(ChunkPositions.pack(PortalViewLimits.frontColumn(link.exit().endpoint())));
         if (paths.size() > PortalViewLimits.ROUTES || regions.size() > PortalViewLimits.REGIONS) return false;
       }
     }
@@ -115,26 +116,29 @@ final class PortalObservationPlanner {
 
     boolean hasRoom() { return observations.size() < PortalViewLimits.ROUTES; }
 
-    boolean reachable(Observer observer, PortalLink link) {
-      if (observer.last == null)
-        return link.entrance().endpoint().center().distanceToSqr(observer.eye) <= reachSquared;
-      return reachableFrom(observer.last, link, observer.radius);
-    }
-
     private static boolean reachableFrom(PortalLink previous, PortalLink next, int radius) {
-      return !previous.inverse().equals(next) && PortalViewLimits.containsEntrance(
+      return !PortalRoutes.areInverse(previous, next) && PortalViewLimits.containsEntrance(
           PortalViewLimits.origin(previous.exit().endpoint()), next.entrance().endpoint(), radius);
     }
 
-    void prepareCrossings(Vec3 eye, Vec3 velocity, List<PortalLink> roots) {
-      roots.stream().filter(link -> link.entrance().endpoint().center().distanceToSqr(eye) <= reachSquared
-          && arriving(link.entrance().endpoint(), eye, velocity))
-          .sorted(Comparator.comparingDouble(link -> link.entrance().endpoint().center().distanceToSqr(eye)))
-          .limit(PortalViewLimits.ROUTES).forEach(link -> {
-            safety(link.entrance().endpoint());
-            safety(link.exit().endpoint());
-            simulationCenters.add(PortalViewLimits.frontColumn(link.exit().endpoint()).pack());
-          });
+    void addCandidates(List<ObservationCandidate> candidates, Observer observer, List<PortalLink> links) {
+      for (var link : links) {
+        var entrance = link.entrance().endpoint();
+        double distance = entrance.center().distanceToSqr(observer.eye);
+        if (observer.last == null ? !(distance <= reachSquared)
+            : !reachableFrom(observer.last, link, observer.radius)) continue;
+        candidates.add(new ObservationCandidate(observer, link, arriving(entrance, observer.eye, observer.velocity), distance));
+      }
+    }
+
+    void prepareCrossings(List<ObservationCandidate> roots) {
+      int count = Math.min(roots.size(), PortalViewLimits.ROUTES);
+      for (int i = 0; i < count && roots.get(i).arrival(); i++) {
+        var link = roots.get(i).link();
+        safety(link.entrance().endpoint());
+        safety(link.exit().endpoint());
+        simulationCenters.add(ChunkPositions.pack(PortalViewLimits.frontColumn(link.exit().endpoint())));
+      }
     }
 
     void demand(Viewpoint camera, List<PortalLinkId> route, Function<PortalLinkId, PortalLink> resolve) {
@@ -175,11 +179,12 @@ final class PortalObservationPlanner {
     Observer observe(Observer observer, PortalLink link, boolean arrival) {
       var entrance = link.entrance().endpoint();
       var exit = link.exit().endpoint();
-      var virtualEye = link.transform().point(observer.eye);
+      var transform = link.transform();
+      var virtualEye = transform.point(observer.eye);
       var view = new ObserverView(virtualEye, exit);
       var previous = observations.get(view);
       int radius = portalRadius.applyAsInt(link);
-      long center = PortalViewLimits.frontColumn(exit).pack();
+      long center = ChunkPositions.pack(PortalViewLimits.frontColumn(exit));
       if (previous == null) {
         if (!hasRoom()) return null;
         observations.put(view, new PlayerPortalVisibility.Observer(virtualEye, exit, arrival, radius));
@@ -191,7 +196,7 @@ final class PortalObservationPlanner {
             virtualEye, exit, previous.arrival() || arrival, Math.max(previous.radius(), radius)));
       }
       addCenter(center, radius);
-      return new Observer(virtualEye, link.transform().vector(observer.velocity), link, radius);
+      return new Observer(virtualEye, transform.vector(observer.velocity), link, radius);
     }
 
     void addCenter(long center, int radius) {
@@ -219,17 +224,11 @@ final class PortalObservationPlanner {
     int minZ = SectionPos.posToSectionCoord(front.z - extent.z);
     int maxZ = SectionPos.posToSectionCoord(front.z + extent.z);
     for (int x = minX; x <= maxX; x++)
-      for (int z = minZ; z <= maxZ; z++) centers.add(ChunkPos.pack(x, z));
+      for (int z = minZ; z <= maxZ; z++) centers.add(ChunkPositions.pack(x, z));
   }
 
   private static boolean arriving(PortalEndpoint entrance, Vec3 eye, Vec3 velocity) {
-    var relative = eye.subtract(entrance.center());
-    double normal = PortalAperture.signedDistance(entrance, eye);
-    double right = Math.max(0, Math.abs(relative.dot(entrance.right())) - entrance.width() / 2);
-    double up = Math.max(0, Math.abs(relative.dot(entrance.up())) - entrance.height() / 2);
-    double approachSpeed = Math.max(0, -velocity.dot(entrance.normal())) * 20;
-    double reach = Math.max(entrance.width(), entrance.height()) * 2 + approachSpeed;
-    return normal * normal + right * right + up * up <= reach * reach;
+    return PortalViewLimits.inArrivalRange(entrance, eye, PortalViewLimits.approachSpeed(entrance, velocity));
   }
 
   record Viewpoint(Vec3 eye, Vec3 velocity, List<PortalLink> frame, double boom,

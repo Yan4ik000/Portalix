@@ -25,7 +25,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.lists.SortedRenderLists;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.CullType;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.SectionTree;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
-import net.caffeinemc.mods.sodium.client.render.chunk.storage.SectionStorage;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.render.viewport.ViewportProvider;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -441,7 +440,7 @@ public final class SodiumViewCullingState {
   }
 
   public boolean completeView(LevelRenderer renderer, CameraRenderState camera, boolean primary,
-      SectionTree primaryTree, float distance, SectionStorage sections, RenderRegionManager regions) {
+      SectionTree primaryTree, float distance, SodiumTerrainSections sections, RenderRegionManager regions) {
     if (camera.cullFrustum == null) return false;
     var viewport = ((ViewportProvider) camera.cullFrustum).sodium$createViewport();
     if (!TerrainIntegration.usesOcclusionCulling(camera)) return unculledComplete(viewport, regions);
@@ -454,11 +453,11 @@ public final class SodiumViewCullingState {
     for (long node : demand) {
       int x = SectionPos.x(node), y = SectionPos.y(node), z = SectionPos.z(node);
       if (viewport.isBoxVisible(x * 16 + 8, y * 16 + 8, z * 16 + 8)
-          && !published(sections.getConsistent(node))) return false;
+          && !published(sections.portalix$section(node))) return false;
     }
     boolean[] complete = {true};
-    tree.tree.traverse((x, y, z) -> {
-      if (complete[0]) complete[0] = published(sections.getConsistent(SectionPos.asLong(x, y, z)));
+    SodiumTreeTraversal.visit(tree, (x, y, z) -> {
+      if (complete[0]) complete[0] = published(sections.portalix$section(SectionPos.asLong(x, y, z)));
     }, viewport, distance);
     return complete[0];
   }

@@ -3,6 +3,7 @@ package dev.portalix.client.compat.minecraft;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.mixin.scene.LevelRendererAccessor;
 import dev.portalix.client.portal.scene.PortalSceneManager;
+import dev.portalix.client.portal.terrain.PortalRenderSections;
 import dev.portalix.client.portal.terrain.PortalTerrainViewArea;
 import dev.portalix.client.portal.terrain.PortalViewIndicesAccess;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -86,11 +87,16 @@ public final class VanillaSceneTerrain {
     targetIndices.portalix$indices(indices);
   }
 
-  public static void unloadColumns(LevelRenderer renderer, LongSet removed) {
+  public static PortalRenderSections sectionStorage(LevelRenderer renderer) {
     var area = ((LevelRendererAccessor) renderer).portalix$viewArea();
-    if (!(area instanceof PortalTerrainViewArea view)) return;
+    return area instanceof PortalTerrainViewArea view ? view.storage() : null;
+  }
+
+  public static void unloadColumns(LevelRenderer renderer, LongSet removed) {
+    var sections = sectionStorage(renderer);
+    if (sections == null) return;
     for (long chunk : removed)
-      view.storage().removeColumn(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), SectionRenderDispatcher.RenderSection::reset);
+      sections.removeColumn(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), SectionRenderDispatcher.RenderSection::reset);
     renderer.getSectionOcclusionGraph().invalidate();
   }
 }

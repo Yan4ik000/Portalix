@@ -8,6 +8,7 @@ public final class ServerRegressionSuite {
 
   public enum Group {
     PLACEMENT("placement materials and orientations, firing, support removal, reset and gun access"),
+    WATER("gun immersion, drying, trigger events and waterline clipping"),
     TRAVERSAL("native item and animal movement, passengers, leashes, save/load and normal ticks"),
     PLAYER_TRAVERSAL("player movement through wall, floor and ceiling portals"),
     PROJECTILES("native snowball, bow and trident use, portal flight and impacts"),
@@ -38,12 +39,17 @@ public final class ServerRegressionSuite {
         world.reset();
         return new GunShootingRegression(world);
       }
+      case WATER -> { return new GunWaterRegression(world); }
       case TRAVERSAL -> {
         NativeEntityRegression.run(world);
         world.reset();
         return new EntityTickRegression(world);
       }
-      case PLAYER_TRAVERSAL -> PlayerTraversalRegression.run(world);
+      case PLAYER_TRAVERSAL -> {
+        MovementPacketRegression.recessedFloorExit(world);
+        world.reset();
+        PlayerTraversalRegression.run(world);
+      }
       case PROJECTILES -> NativeProjectileRegression.run(world);
       case COMBAT -> { return new CombatRegression(world); }
       case CARRY -> {

@@ -56,7 +56,7 @@ public final class PaletteReadView<T> implements PalettedContainerRO<T> {
     return data.palette().maybeHas(predicate);
   }
 
-  @Override
+  // Part of PalettedContainerRO on 26.2 and later.
   public void forEachInPalette(Consumer<T> consumer) {
     for (int index = 0; index < data.palette().getSize(); index++)
       consumer.accept(data.palette().valueFor(index));

@@ -20,7 +20,6 @@ sourceSets {
     }
     client {
         rootProject.addMinecraftSources(it, 'common/src/client')
-        rootProject.addMinecraftSources(it, 'common/src/compat')
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
@@ -36,7 +35,7 @@ configurations {
 neoForge {
     version = rootProject.neoforge_version
     addModdingDependenciesTo(sourceSets.client)
-    accessTransformers.from(new File(rootProject.minecraftSourcesDir, 'neoforge/main/resources/META-INF/accesstransformer.cfg'))
+    accessTransformers.from(rootProject.minecraftSourceFile('neoforge/main/resources/META-INF/accesstransformer.cfg'))
     mods {
         portalix {
             sourceSet sourceSets.main
@@ -56,24 +55,28 @@ dependencies {
     clientCompileOnly "maven.modrinth:asyncparticles:${rootProject.asyncparticles_version}"
 }
 
-def sodiumCompileJar = tasks.register('extractSodiumCompileJar', Sync) {
-    from {
-        def nested = SodiumCompileArchive.single(configurations.sodiumCompileArtifact.files)
-        zipTree(nested.archive).matching { include nested.path }
+ext.extractSodiumCompileJar = { String name, Configuration archives, String library ->
+    def extraction = tasks.register(name, Sync) {
+        from {
+            def nested = SodiumCompileArchive.single(archives.files)
+            zipTree(nested.archive).matching { include nested.path }
+        }
+        eachFile { path = 'sodium.jar' }
+        includeEmptyDirs = false
+        into layout.buildDirectory.dir("compile-libraries/${library}")
     }
-    eachFile { path = 'sodium.jar' }
-    includeEmptyDirs = false
-    into layout.buildDirectory.dir('compile-libraries/sodium')
+    files(extraction.map { it.destinationDir.toPath().resolve('sodium.jar').toFile() }).builtBy(extraction)
 }
 
 dependencies {
-    clientCompileOnly files(sodiumCompileJar.map { it.destinationDir.toPath().resolve('sodium.jar').toFile() })
-        .builtBy(sodiumCompileJar)
+    clientCompileOnly extractSodiumCompileJar('extractSodiumCompileJar', configurations.sodiumCompileArtifact, 'sodium')
 }
 
 tasks.named('jar') {
     from sourceSets.client.output
 }
+
+apply from: rootProject.file('gradle/render-compat.gradle')
 
 apply from: rootProject.file('gradle/testing/client-tests.gradle')
 neoForge.addModdingDependenciesTo(sourceSets.clientTest)

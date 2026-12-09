@@ -26,7 +26,7 @@ public final class GunRenderEvents {
         new Vec3(camera.orientation.transform(new Vector3f(1, 0, 0))),
         new Vec3(camera.orientation.transform(new Vector3f(0, 1, 0))),
         camera.initialized ? camera.cullFrustum::isVisible : bounds -> true);
-    PortalixClient.portals().submit(view, collector.order(-1));
+    PortalixClient.portals().submit(view, collector);
     PortalixClient.shotEffects().submit(view, collector.order(0));
   }
 

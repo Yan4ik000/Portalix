@@ -4,7 +4,6 @@ import dev.portalix.PortalixMod;
 import dev.portalix.network.ModNetworking;
 import io.netty.buffer.ByteBuf;
 import java.util.function.Consumer;
-import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationNetworking;
 import net.minecraft.network.chat.Component;
@@ -21,8 +20,7 @@ public record FabricProtocol(int version) implements CustomPacketPayload {
       ByteBufCodecs.VAR_INT.map(FabricProtocol::new, FabricProtocol::version);
 
   static void register() {
-    PayloadTypeRegistry.clientboundConfiguration().register(TYPE, CODEC);
-    PayloadTypeRegistry.serverboundConfiguration().register(TYPE, CODEC);
+    FabricPayloadAccess.registerConfiguration(TYPE, CODEC);
     ServerConfigurationConnectionEvents.CONFIGURE.register((listener, server) -> {
       if (ServerConfigurationNetworking.canSend(listener, TYPE)) {
         listener.addTask(new VersionCheck(listener));
@@ -57,7 +55,7 @@ public record FabricProtocol(int version) implements CustomPacketPayload {
           listener.disconnect(incompatibleMessage());
         }
       });
-      sender.accept(ServerConfigurationNetworking.createClientboundPacket(
+      sender.accept(FabricPayloadAccess.configurationPacket(
           new FabricProtocol(ModNetworking.PROTOCOL_VERSION)));
     }
 

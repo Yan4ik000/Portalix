@@ -14,8 +14,10 @@ public record PortalStatePayload(
     long serverTick,
     PortalInstance blue,
     PortalInstance orange,
-    boolean effects)
+    Effects effects)
     implements CustomPacketPayload {
+
+  public enum Effects { NONE, NORMAL }
 
   public static final Type<PortalStatePayload> TYPE = new Type<>(PortalixMod.id("portals"));
   public static final StreamCodec<RegistryFriendlyByteBuf, PortalStatePayload> CODEC =
@@ -26,7 +28,7 @@ public record PortalStatePayload(
             buffer.writeLong(payload.serverTick);
             write(buffer, payload.blue);
             write(buffer, payload.orange);
-            buffer.writeBoolean(payload.effects);
+            PayloadCodecs.PORTAL_EFFECTS.encode(buffer, payload.effects);
           },
           buffer ->
               new PortalStatePayload(
@@ -35,7 +37,7 @@ public record PortalStatePayload(
                   buffer.readLong(),
                   read(buffer),
                   read(buffer),
-                  buffer.readBoolean()));
+                  PayloadCodecs.PORTAL_EFFECTS.decode(buffer)));
 
   private static void write(RegistryFriendlyByteBuf buffer, PortalInstance member) {
     buffer.writeBoolean(member != null);

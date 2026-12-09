@@ -1,9 +1,11 @@
 package dev.portalix.portal.traversal;
 
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.server.portal.PlayerPortalMoveState;
+import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.Entity;
@@ -14,6 +16,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class PortalPassagePose {
+  private static final ScopedValue<AABB> INTERACTION_QUERY = ScopedValue.newInstance();
+
   private PortalPassagePose() {}
 
   public interface Access {
@@ -115,6 +119,14 @@ public final class PortalPassagePose {
     return compact(entity)
         ? bounds.minmax(interactionDimensions(entity).makeBoundingBox(entity.position()))
         : bounds;
+  }
+
+  public static <T> T queryInteractionBounds(AABB bounds, Supplier<T> query) {
+    return ScopedValue.where(INTERACTION_QUERY, bounds).call(query);
+  }
+
+  public static boolean isInteractionQuery(AABB bounds) {
+    return INTERACTION_QUERY.orElse(null) == bounds;
   }
 
   public static boolean required(Entity entity, PortalLink link) {

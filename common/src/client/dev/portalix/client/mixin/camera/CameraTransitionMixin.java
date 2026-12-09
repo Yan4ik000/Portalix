@@ -24,12 +24,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Quaterniond;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -44,8 +46,9 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
   @Shadow private float eyeHeightOld;
   @Shadow private float depthFar;
 
-  @Shadow
-  protected abstract void setPosition(Vec3 position);
+  @Override
+  @Invoker("setPosition")
+  public abstract void portalix$setPosition(Vec3 position);
 
   @Shadow
   protected abstract void setRotation(float yaw, float pitch);
@@ -256,11 +259,14 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
 
   @Override
   public void portalix$setPose(Vec3 position, Quaternionf orientation) {
+    portalix$setPosition(position);
     var pose = new Quaternionf(orientation);
-    float yaw = ((Camera) (Object) this).yRot();
-    var angles = PortalLookAngles.from(pose);
-    setPosition(position);
-    setRotation(yaw + Mth.wrapDegrees(angles.yaw() - yaw), angles.pitch());
+    float previousYaw = ((Camera) (Object) this).yRot();
+    var angles = PortalLookAngles.from(new Quaterniond(pose), previousYaw);
+    float yaw = previousYaw + Mth.wrapDegrees(angles.yaw() - previousYaw);
+    if ((Object) this instanceof CameraOrientationAccess.Roll camera)
+      camera.portalix$setRotation(yaw, angles.pitch(), angles.roll(pose));
+    else setRotation(yaw, angles.pitch());
     rotation.set(pose);
     rotation.transform(forwards.set(0, 0, -1));
     rotation.transform(up.set(0, 1, 0));

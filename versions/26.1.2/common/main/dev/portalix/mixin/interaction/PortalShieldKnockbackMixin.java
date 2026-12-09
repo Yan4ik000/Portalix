@@ -3,6 +3,7 @@ package dev.portalix.mixin.interaction;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.portal.query.PortalAttackDamageSource;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;

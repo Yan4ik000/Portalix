@@ -23,7 +23,8 @@ abstract class PortalScreenEffectsMixin {
   private static void portalix$blockingBlock(
       Player player, CallbackInfoReturnable<Pair<BlockState, BlockPos>> cir) {
     if (PortalCameraEnvironment.applies(player)) {
-      var block = PortalCameraEnvironment.blockingBlock(player);
+      var block = PortalCameraEnvironment.blockingBlock(
+          player, (state, position, eye) -> state.isViewBlocking(player.level(), position));
       cir.setReturnValue(block == null ? null : Pair.of(block.state(), block.position()));
     }
   }

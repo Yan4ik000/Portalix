@@ -108,12 +108,15 @@ public final class VanillaSceneTerrain {
     targetIndices.portalix$indices(indices);
   }
 
-  public static void unloadColumns(LevelRenderer renderer, LongSet removed) {
+  public static PortalRenderSections<SectionRenderDispatcher.RenderSection> sectionStorage(LevelRenderer renderer) {
     var area = renderer.viewArea();
-    if (area == null) return;
-    var sections =
-        (PortalRenderSections<SectionRenderDispatcher.RenderSection>)
-            ((ViewAreaAccessor) area).portalix$sections();
+    return area == null ? null
+        : (PortalRenderSections<SectionRenderDispatcher.RenderSection>) ((ViewAreaAccessor) area).portalix$sections();
+  }
+
+  public static void unloadColumns(LevelRenderer renderer, LongSet removed) {
+    var sections = sectionStorage(renderer);
+    if (sections == null) return;
     ((SceneExtractorAccess) Minecraft.getInstance().levelExtractor)
         .portalix$unloadColumns(removed);
     for (long chunk : removed)

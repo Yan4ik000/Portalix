@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(value = PalettedContainer.class, priority = 900, remap = false)
 abstract class SodiumPaletteSnapshotMixin<T> implements PaletteSnapshotAccess<T> {
-  @Inject(method = "sodium$copy", at = @At("HEAD"), cancellable = true)
+  @Inject(method = "sodium$copy", at = @At("HEAD"), cancellable = true, remap = false)
   private void portalix$immutableCopy(CallbackInfoReturnable<PalettedContainerRO<T>> cir) {
     cir.setReturnValue(portalix$readOnly());
   }

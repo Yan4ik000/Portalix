@@ -2,8 +2,8 @@ package dev.portalix.client.portal.camera;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.portalix.client.compat.iris.IrisShaders;
+import dev.portalix.client.compat.minecraft.CameraBobbing;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
-import dev.portalix.client.mixin.scene.GameRendererAccessor;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.PortalTopology;
@@ -28,7 +28,6 @@ import java.util.function.Supplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
@@ -42,7 +41,6 @@ public final class PortalCameraController {
   private static final double MIN_CAMERA_CLEARANCE = 1e-4;
   private static final PortalCameraReorientation ORIENTATION = new PortalCameraReorientation();
   private static final PortalCameraOrbit ORBIT = new PortalCameraOrbit();
-  private static final CameraRenderState BOB_STATE = new CameraRenderState();
   private static final PoseStack BOB_POSE = new PoseStack();
   private static Supplier<List<PortalLink>> links = List::of;
   private static boolean tracking;
@@ -67,6 +65,10 @@ public final class PortalCameraController {
 
   public static void reset() {
     PortalViewHorizon.reset();
+    resetCameraFrame();
+  }
+
+  public static void resetCameraFrame() {
     resetPose();
     pendingBodyCrossings.clear();
     previousEyePath = List.of();
@@ -343,19 +345,16 @@ public final class PortalCameraController {
 
   private static void apply(Camera camera, View resolved) {
     view = resolved;
-    ((CameraOrientationAccess) camera).portalix$setPose(resolved.position(), resolved.rotation());
+    var access = (CameraOrientationAccess) camera;
+    if (camera.rotation().equals(resolved.rotation())) access.portalix$setPosition(resolved.position());
+    else access.portalix$setPose(resolved.position(), resolved.rotation());
   }
 
   private static Vec3 bobOffset(float partialTick, Quaternionf rotation) {
     var minecraft = Minecraft.getInstance();
     if (!minecraft.options.bobView().get()) return Vec3.ZERO;
-    var bob = BOB_STATE;
-    bob.entityRenderState.isPlayer = true;
-    bob.entityRenderState.backwardsInterpolatedWalkDistance =
-        minecraft.player.avatarState().getBackwardsInterpolatedWalkDistance(partialTick);
-    bob.entityRenderState.bob = minecraft.player.avatarState().getInterpolatedBob(partialTick);
     BOB_POSE.setIdentity();
-    ((GameRendererAccessor) minecraft.gameRenderer).portalix$bobView(bob, BOB_POSE);
+    CameraBobbing.apply(minecraft, BOB_POSE, partialTick);
     var offset = BOB_POSE.last().pose().invert().getTranslation(new Vector3f());
     return vector(rotation.transform(offset));
   }

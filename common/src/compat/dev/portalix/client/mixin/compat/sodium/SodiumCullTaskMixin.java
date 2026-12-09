@@ -3,6 +3,7 @@ package dev.portalix.client.mixin.compat.sodium;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.portalix.client.compat.sodium.SodiumCullRequest;
+import dev.portalix.compat.java.ScopedValue;
 import net.caffeinemc.mods.sodium.client.render.chunk.async.CullResult;
 import net.caffeinemc.mods.sodium.client.render.chunk.async.CullTask;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.OcclusionCuller;

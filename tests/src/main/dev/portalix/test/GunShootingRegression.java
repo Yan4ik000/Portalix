@@ -6,12 +6,17 @@ import dev.portalix.gun.GunFireTiming;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalixVariant;
 import dev.portalix.item.PortalixIdentity;
+import dev.portalix.network.ModNetworking;
 import dev.portalix.network.gun.GunCommand;
+import dev.portalix.network.portal.PortalOwnedStatePayload;
+import dev.portalix.network.portal.PortalStatePayload.Effects;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.placement.PortalSurface;
 import dev.portalix.server.PortalServerSession;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
@@ -62,6 +67,7 @@ final class GunShootingRegression implements ServerRegressionSuite.Scenario {
     if (phase == 1) {
       if (links.isEmpty()) return false;
       check(links.size() == 2, "Two shots did not create a traversable portal pair");
+      verifyLinkedSnapshots();
       session.handle(world.player, GunCommand.RESET);
       phase = 2;
       return false;
@@ -92,6 +98,33 @@ final class GunShootingRegression implements ServerRegressionSuite.Scenario {
     session.clear();
     access = new GunAccessRegression(world);
     return false;
+  }
+
+  private void verifyLinkedSnapshots() {
+    check(ModNetworking.canPlayerReceive(world.player, PortalOwnedStatePayload.TYPE),
+        "The placement fixture must negotiate the portal ownership channel");
+    var linked = linkedSnapshots();
+    check(linked.size() == 1 && linked.getFirst().state().effects() == Effects.NORMAL && linked.getFirst().ownedMask() == 3,
+        "An unchanged holder should receive one placement snapshot with both owned portals");
+
+    session.handle(world.player, GunCommand.SYNC_STATE);
+    linked = linkedSnapshots();
+    check(linked.size() == 2 && linked.getLast().state().effects() == Effects.NONE && linked.getLast().ownedMask() == 3,
+        "An explicit resync should resend the same portal ownership without placement effects");
+  }
+
+  private List<PortalOwnedStatePayload> linkedSnapshots() {
+    world.channel.flushOutbound();
+    world.channel.runPendingTasks();
+    return world.channel.outboundMessages().stream()
+        .filter(ClientboundCustomPayloadPacket.class::isInstance)
+        .map(ClientboundCustomPayloadPacket.class::cast)
+        .map(ClientboundCustomPayloadPacket::payload)
+        .filter(PortalOwnedStatePayload.class::isInstance)
+        .map(PortalOwnedStatePayload.class::cast)
+        .filter(snapshot -> snapshot.state().gun().equals(gun)
+            && snapshot.state().blue() != null && snapshot.state().orange() != null)
+        .toList();
   }
 
   static void prepareWall(RegressionWorld world) {

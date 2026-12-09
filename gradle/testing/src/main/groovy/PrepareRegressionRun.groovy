@@ -20,7 +20,9 @@ abstract class PrepareRegressionRun extends DefaultTask {
     @Input abstract Property<String> getClientTestSelection()
     @Input abstract Property<String> getLoaderName()
     @Input abstract Property<String> getModuleName()
+    @Input abstract Property<String> getMinecraftVersion()
     @Input abstract Property<String> getBackend()
+    @Input abstract Property<Boolean> getSodium()
     @Input abstract Property<Boolean> getShaders()
     @Input abstract Property<String> getShaderPackName()
     @Input abstract Property<String> getShaderPackUrl()
@@ -62,15 +64,17 @@ abstract class PrepareRegressionRun extends DefaultTask {
         File run = runDirectory.get().asFile
         run.mkdirs()
         if (profileName.get().startsWith('neoforge-')) {
-            File loaderConfig = new File(run, 'config/fml.toml')
-            loaderConfig.parentFile.mkdirs()
-            String configuration = loaderConfig.isFile() ? loaderConfig.getText('UTF-8') : ''
-            if (configuration =~ /(?m)^\s*earlyWindowControl\s*=/) {
-                configuration = configuration.replaceAll(/(?m)^\s*earlyWindowControl\s*=.*$/, 'earlyWindowControl=false')
-            } else {
-                configuration += '\nearlyWindowControl=false\n'
+            setBooleanOption(new File(run, 'config/fml.toml'), 'earlyWindowControl', false)
+            if (minecraftVersion.get() == '1.21.11' && sodium.get()) {
+                // Sodium and Iris use the unwrapped OpenGL device provided by production NeoForge.
+                setBooleanOption(new File(run, 'config/neoforge-client.toml'), 'enableB3DValidationLayer', false)
             }
-            loaderConfig.setText(configuration, 'UTF-8')
+        }
+        if (clientTestSelection.get() in ['async_particles_gpu', 'async_particles_cpu']) {
+            File config = new File(run, 'config/asyncparticles/asyncparticles.json')
+            config.parentFile.mkdirs()
+            config.setText(JsonOutput.toJson([version: 2,
+                rendering: [gpuAcceleration: clientTestSelection.get() == 'async_particles_gpu']]), 'UTF-8')
         }
         File saves = new File(run, 'saves')
         saves.listFiles()?.findAll { it.name.startsWith('portalix-regression-') }?.each { world ->
@@ -83,7 +87,8 @@ abstract class PrepareRegressionRun extends DefaultTask {
                 def entry = zip.getEntry('version.json')
                 if (entry != null) zip.getInputStream(entry).withCloseable {
                     def version = new JsonSlurper().parse(it, 'UTF-8')
-                    if (version.world_version instanceof Number) dataVersion = version.world_version as int
+                    if (version.id == minecraftVersion.get() && version.world_version instanceof Number)
+                        dataVersion = version.world_version as int
                 }
             }
             if (dataVersion != null) break
@@ -141,6 +146,15 @@ guiScale:2
 
     static boolean profileMatchesModule(String profile, String loader, String module) {
         loader in ['fabric', 'neoforge'] && module == loader && profile.startsWith(loader + '-')
+    }
+
+    private static void setBooleanOption(File file, String name, boolean value) {
+        file.parentFile.mkdirs()
+        String contents = file.isFile() ? file.getText('UTF-8') : ''
+        String entry = "${name}=${value}"
+        def option = ~/(?m)^[ \t]*${java.util.regex.Pattern.quote(name)}[ \t]*=.*$/
+        contents = option.matcher(contents).find() ? contents.replaceAll(option, entry) : contents + "\n${entry}\n"
+        file.setText(contents, 'UTF-8')
     }
 
     private static void deleteTree(java.nio.file.Path path) {

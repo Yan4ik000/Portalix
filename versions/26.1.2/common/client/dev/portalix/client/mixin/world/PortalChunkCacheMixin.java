@@ -7,6 +7,7 @@ import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
 import dev.portalix.client.world.PortalChunkStorageAccess;
 import dev.portalix.client.portal.terrain.PortalTerrainColumns;
 import dev.portalix.client.world.RetainedChunkAccess;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.client.multiplayer.ClientChunkCache;
@@ -94,7 +95,7 @@ abstract class PortalChunkCacheMixin implements RetainedChunkAccess, MinecraftPo
       require = 1, allow = 1)
   private LevelChunk portalix$forgetLookup(ClientChunkCache.Storage storage, int index,
       Operation<LevelChunk> original, ChunkPos pos) {
-    return portalix$chunks.find(original.call(storage, index), pos.x(), pos.z());
+    return portalix$chunks.find(original.call(storage, index), ChunkPositions.x(pos), ChunkPositions.z(pos));
   }
 
   @Inject(method = "replaceWithPacketData",
@@ -120,7 +121,7 @@ abstract class PortalChunkCacheMixin implements RetainedChunkAccess, MinecraftPo
     var chunk = (LevelChunk) original.call(slots, index);
     if (chunk != null) {
       var pos = chunk.getPos();
-      if (!((PortalChunkStorageAccess) (Object) resized).portalix$inRange(pos.x(), pos.z())) {
+      if (!((PortalChunkStorageAccess) (Object) resized).portalix$inRange(ChunkPositions.x(pos), ChunkPositions.z(pos))) {
         portalix$chunks.retain(chunk);
         return null;
       }

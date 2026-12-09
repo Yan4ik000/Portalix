@@ -49,6 +49,50 @@
       }
     ]
   },
+  "drying_warning": {
+    "subtitle": "subtitles.portalix.drying_warning",
+    "sounds": [{"name": "portalix:drying_warning", "preload": true}]
+  },
+  "wet_fire_blue": {
+    "subtitle": "subtitles.portalix.fire_blue",
+    "sounds": [
+      {
+        "name": "portalix:wet_fire_blue_0",
+        "weight": 1,
+        "preload": true
+      },
+      {
+        "name": "portalix:wet_fire_blue_1",
+        "weight": 1,
+        "preload": true
+      },
+      {
+        "name": "portalix:wet_fire_blue_2",
+        "weight": 1,
+        "preload": true
+      }
+    ]
+  },
+  "wet_fire_orange": {
+    "subtitle": "subtitles.portalix.fire_orange",
+    "sounds": [
+      {
+        "name": "portalix:wet_fire_orange_0",
+        "weight": 1,
+        "preload": true
+      },
+      {
+        "name": "portalix:wet_fire_orange_1",
+        "weight": 1,
+        "preload": true
+      },
+      {
+        "name": "portalix:wet_fire_orange_2",
+        "weight": 1,
+        "preload": true
+      }
+    ]
+  },
   "draw": {
     "subtitle": "subtitles.portalix.draw",
     "sounds": [
@@ -235,6 +279,38 @@
       },
       {
         "name": "portalix:portal_fizzle_1",
+        "preload": true
+      }
+    ]
+  },
+  "wet_fizzle": {
+    "subtitle": "subtitles.portalix.fizzle",
+    "sounds": [
+      {
+        "name": "portalix:wet_fizzle_0",
+        "weight": 1,
+        "preload": true
+      }
+    ]
+  },
+  "wet_release": {
+    "subtitle": "subtitles.portalix.release",
+    "sounds": [
+      {
+        "name": "portalix:wet_release_0",
+        "weight": 1,
+        "preload": true
+      }
+    ]
+  },
+  "wet_portal_fizzle": {
+    "sounds": [
+      {
+        "name": "portalix:wet_portal_fizzle_0",
+        "preload": true
+      },
+      {
+        "name": "portalix:wet_portal_fizzle_1",
         "preload": true
       }
     ]

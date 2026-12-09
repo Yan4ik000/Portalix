@@ -1,5 +1,6 @@
 package dev.portalix.server;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.mixin.world.tracking.ChunkMapAccessor;
 import dev.portalix.mixin.world.tracking.LevelEntityGetterAccessor;
 import dev.portalix.mixin.world.tracking.ServerLevelEntityGetterAccessor;
@@ -18,8 +19,23 @@ public final class PortalEntityTracking {
 
   public static void refreshObserver(ServerPlayer observer) {
     var map = (ChunkMapAccessor) observer.level().getChunkSource().chunkMap;
-    for (var tracker : map.portalix$entityTrackers().values()) {
-      ((Tracker) tracker).updatePlayer(observer);
+    var visibility = PlayerPortalVisibility.of(observer);
+    var body = observer.position();
+    double range = map.portalix$playerViewDistance(observer) * 16.0;
+    double rangeSquared = range * range;
+    for (var value : map.portalix$entityTrackers().values()) {
+      var tracker = (Tracker) value;
+      var entity = tracker.portalix$trackedEntity();
+      if (entity == observer) continue;
+      if (!tracker.portalix$hasObserver(observer)
+          && !(entity instanceof ServerPlayer owner && owner.fishing != null)) {
+        var position = entity.position();
+        double x = position.x - body.x, z = position.z - body.z;
+        // Vanilla additionally clamps this radius by the entity and its passengers.
+        if (x * x + z * z > rangeSquared
+            && !visibility.eyeWithinHorizontalRange(position, rangeSquared)) continue;
+      }
+      tracker.updatePlayer(observer);
     }
   }
 
@@ -30,7 +46,7 @@ public final class PortalEntityTracking {
     var sections = sections(level);
     var trackers = ((ChunkMapAccessor) level.getChunkSource().chunkMap).portalix$entityTrackers();
     for (var chunk : delivered) {
-      long column = chunk.getPos().pack();
+      long column = ChunkPositions.pack(chunk.getPos());
       if (chunk.getLevel() == level && visible.contains(column))
         refreshColumn(observer, column, sections, trackers);
     }
@@ -91,6 +107,8 @@ public final class PortalEntityTracking {
   }
 
   public interface Tracker {
+    Entity portalix$trackedEntity();
+
     boolean portalix$hasObserver(ServerPlayer observer);
 
     void updatePlayer(ServerPlayer observer);

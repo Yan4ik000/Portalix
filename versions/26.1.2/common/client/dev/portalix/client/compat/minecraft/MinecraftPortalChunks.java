@@ -5,6 +5,7 @@ import dev.portalix.client.portal.PortalViewReadiness;
 import dev.portalix.client.portal.scene.SceneTerrainChanges;
 import dev.portalix.client.portal.terrain.PortalTerrainColumns;
 import dev.portalix.client.world.RetainedChunkStorage;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -34,8 +35,8 @@ public final class MinecraftPortalChunks {
   }
 
   public @Nullable LevelChunk find(@Nullable LevelChunk slot, int x, int z) {
-    if (slot != null && slot.getPos().x() == x && slot.getPos().z() == z) return slot;
-    return overflow.get(ChunkPos.pack(x, z));
+    if (slot != null && ChunkPositions.x(slot.getPos()) == x && ChunkPositions.z(slot.getPos()) == z) return slot;
+    return overflow.get(ChunkPositions.pack(x, z));
   }
 
   public List<LevelChunk> loaded(AtomicReferenceArray<LevelChunk> slots) {
@@ -51,22 +52,22 @@ public final class MinecraftPortalChunks {
   }
 
   public void retain(LevelChunk chunk) {
-    overflow.put(chunk.getPos().pack(), chunk);
+    overflow.put(ChunkPositions.pack(chunk.getPos()), chunk);
   }
 
   public boolean forget(LevelChunk chunk) {
-    long key = chunk.getPos().pack();
+    long key = ChunkPositions.pack(chunk.getPos());
     return overflow.get(key) == chunk && overflow.remove(key) != null;
   }
 
   public void updateColumn(LevelChunk chunk) {
     var pos = chunk.getPos();
-    if (columns != null) columns.replace(pos.x(), pos.z(), chunk.getSections());
+    if (columns != null) columns.replace(ChunkPositions.x(pos), ChunkPositions.z(pos), chunk.getSections());
   }
 
   public void added(ChunkPos pos) {
     loaded = null;
-    long key = pos.pack();
+    long key = ChunkPositions.pack(pos);
     changes.removedLoadedChunks.remove(key);
     changes.addedLoadedChunks.add(key);
     PortalViewReadiness.chunkLoaded();
@@ -74,10 +75,10 @@ public final class MinecraftPortalChunks {
 
   public void removed(ChunkPos pos) {
     loaded = null;
-    long key = pos.pack();
+    long key = ChunkPositions.pack(pos);
     changes.addedLoadedChunks.remove(key);
     changes.removedLoadedChunks.add(key);
-    if (columns != null) columns.remove(pos.x(), pos.z());
+    if (columns != null) columns.remove(ChunkPositions.x(pos), ChunkPositions.z(pos));
     PortalViewReadiness.chunkForgotten(pos);
   }
 

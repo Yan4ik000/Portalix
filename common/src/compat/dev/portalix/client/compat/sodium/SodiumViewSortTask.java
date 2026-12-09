@@ -14,13 +14,13 @@ import net.minecraft.client.renderer.LevelRenderer;
 import org.joml.Vector3dc;
 
 public final class SodiumViewSortTask extends ChunkBuilderTask<SodiumViewSortTask.Output>
-    implements Comparable<SodiumViewSortTask> {
+    implements Comparable<SodiumViewSortTask>, SodiumIndexSort.Task {
   private final DynamicData source;
   private final SodiumTopoSorterAccess.State previousTopology;
   private final boolean crossedPlane;
   private final long queued = System.nanoTime();
   public LevelRenderer view;
-  public final CompletableFuture<SodiumIndexSortResult> result = new CompletableFuture<>();
+  private final CompletableFuture<SodiumIndexSortResult> result = new CompletableFuture<>();
   public ChunkJob job;
   private double priority;
 
@@ -60,20 +60,27 @@ public final class SodiumViewSortTask extends ChunkBuilderTask<SodiumViewSortTas
     return Double.compare(priority - other.priority + (queued - other.queued) / 5_000_000_000.0, 0);
   }
 
+  @Override
   public boolean cancelled() {
     return result.isCancelled() || job != null && job.isCancelled();
   }
 
   @Override
+  public CompletableFuture<SodiumIndexSortResult> result() {
+    return result;
+  }
+
+  @Override
   public Output execute(ChunkBuildContext context, CancellationToken cancellation) {
     if (cancellation.isCancelled() || result.isCancelled()) return null;
-    var sorter = source.getSorter(false);
+    var sorting = (SodiumViewSorting) source;
+    var sorter = sorting.portalix$newViewSorter();
     try {
       if (sorter instanceof SodiumTopoSorterAccess topology)
         topology.portalix$state(
             previousTopology == null ? topology.portalix$state() : previousTopology,
             crossedPlane);
-      sorter.writeIndexBuffer(this);
+      sorting.portalix$writeView(sorter, this);
       var buffer = sorter.getIndexBuffer().getDirectBuffer();
       byte[] indices = new byte[buffer.remaining()];
       buffer.get(indices);

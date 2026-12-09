@@ -16,6 +16,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.resources.model.geometry.QuadCollection;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
@@ -49,6 +50,7 @@ public final class FabricClientPlatform implements ClientPlatform {
 
   @Override
   public void registerRenderEvents() {
+    ClientPlatform.registerPipelines(RenderPipelines::register);
     LevelRenderEvents.COLLECT_SUBMITS.register(
         context -> GunRenderEvents.collect(context.submitNodeCollector(), context.levelState()));
     HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, original ->
@@ -71,7 +73,7 @@ public final class FabricClientPlatform implements ClientPlatform {
       super(
           variant.location(),
           variant.vertexShader(),
-          variant.source().getFragmentShader(),
+          variant.fragmentShader(),
           variant.defines(),
           variant.source().getSamplers(),
           variant.uniforms(),

@@ -1,6 +1,6 @@
 package dev.portalix.neoforge;
 
-import dev.portalix.mixin.traversal.EntityAccessor;
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.camera.PortalCameraDistance;
 import java.util.Collection;
@@ -20,7 +20,6 @@ import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
-import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class NeoForgePortalPlatform implements PortalPlatform {
@@ -50,7 +49,7 @@ public final class NeoForgePortalPlatform implements PortalPlatform {
   @Override
   public boolean beforeBlockBreak(
       ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state) {
-    return !NeoForge.EVENT_BUS.post(new BreakBlockEvent(level, pos, state, player)).isCanceled();
+    return NeoForgePortalAccess.beforeBlockBreak(level, player, pos, state);
   }
 
   @Override
@@ -88,10 +87,6 @@ public final class NeoForgePortalPlatform implements PortalPlatform {
 
   @Override
   public boolean refreshPlayerFluids(ServerPlayer player) {
-    var fluids = player.getFluidInteraction();
-    ((EntityAccessor) player).portalix$wasEyeInWater(
-        fluids.isEyeInFluidMatching(player, (entity, type, height) -> type.getIsWaterLike()));
-    fluids.update(player, type -> false);
-    return fluids.isInFluidMatching(player, (entity, type, height) -> type.getIsWaterLike());
+    return NeoForgePortalAccess.refreshPlayerFluids(player);
   }
 }

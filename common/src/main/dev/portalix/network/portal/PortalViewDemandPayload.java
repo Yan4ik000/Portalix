@@ -12,16 +12,21 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public record PortalViewDemandPayload(List<PortalLinkId> cameraFrame, List<List<PortalLinkId>> routes)
     implements CustomPacketPayload {
+  public static final int LEGACY_MAX_VIEW_PATH = 2;
   public static final Type<PortalViewDemandPayload> TYPE =
       new Type<>(PortalixMod.id("portal_view_demand"));
   public static final StreamCodec<RegistryFriendlyByteBuf, PortalViewDemandPayload> CODEC =
-      StreamCodec.composite(
-          PayloadCodecs.LINK_ID.apply(ByteBufCodecs.list(PortalViewLimits.CAMERA_DEPTH)),
-          PortalViewDemandPayload::cameraFrame,
-          PayloadCodecs.LINK_ID.apply(ByteBufCodecs.list(PortalViewLimits.DEPTH))
-              .apply(ByteBufCodecs.list(PortalViewLimits.ROUTES)),
-          PortalViewDemandPayload::routes,
-          PortalViewDemandPayload::new);
+      codec(LEGACY_MAX_VIEW_PATH);
+
+  static StreamCodec<RegistryFriendlyByteBuf, PortalViewDemandPayload> codec(int maxViewPath) {
+    return StreamCodec.composite(
+        PayloadCodecs.LINK_ID.apply(ByteBufCodecs.list(PortalViewLimits.CAMERA_DEPTH)),
+        PortalViewDemandPayload::cameraFrame,
+        PayloadCodecs.LINK_ID.apply(ByteBufCodecs.list(maxViewPath))
+            .apply(ByteBufCodecs.list(PortalViewLimits.ROUTES)),
+        PortalViewDemandPayload::routes,
+        PortalViewDemandPayload::new);
+  }
 
   public PortalViewDemandPayload {
     if (cameraFrame.size() > PortalViewLimits.CAMERA_DEPTH)
@@ -30,7 +35,7 @@ public record PortalViewDemandPayload(List<PortalLinkId> cameraFrame, List<List<
     if (routes.size() > PortalViewLimits.ROUTES)
       throw new IllegalArgumentException("Too many portal views");
     routes = routes.stream().map(route -> {
-      if (route.isEmpty() || route.size() > PortalViewLimits.DEPTH)
+      if (route.isEmpty() || route.size() > PortalViewLimits.MAX_VIEW_PATH)
         throw new IllegalArgumentException("Invalid portal view depth");
       return List.copyOf(route);
     }).toList();

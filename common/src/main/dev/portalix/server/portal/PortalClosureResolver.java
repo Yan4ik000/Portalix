@@ -1,10 +1,13 @@
 package dev.portalix.server.portal;
 
+import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
+import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.geometry.PortalPenetrationResolver;
 import dev.portalix.portal.traversal.EntityPortalState;
-import dev.portalix.portal.traversal.PortalEntityCollisions;
+import dev.portalix.portal.traversal.PortalCrossingSync;
 import dev.portalix.portal.traversal.PortalPassengerGroup;
 import dev.portalix.portal.traversal.WorldCollisionShapes;
 import dev.portalix.resource.SourceUnits;
@@ -20,8 +23,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionMoveRotation;
-import net.minecraft.world.entity.Relative;
-import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -52,24 +53,34 @@ public final class PortalClosureResolver {
         candidates.add(entity.getRootVehicle());
     }
     for (Entity entity : candidates) {
-      if (entity.isPassenger() || !entity.isAlive()) continue;
-      PortalLink link = PortalEntityCollisions.intersectingPortal(entity);
-      if (link != null && retired.contains(link))
-        releases.add(new Release(level, entity, link.entrance().endpoint().normal()));
+      if (entity.noPhysics || entity.isPassenger() || !entity.isAlive()) continue;
+      var body = PortalPassengerGroup.bounds(entity);
+      var last = EntityPortalState.of(entity).lastCrossing();
+      PortalLink selected = null;
+      double nearest = Double.POSITIVE_INFINITY;
+      for (var link : retired) {
+        var portal = link.entrance().endpoint();
+        if (!PortalAperture.touches(portal, body)) continue;
+        double depth = Math.abs(PortalAperture.signedDistance(portal, entity.getBoundingBox().getCenter()));
+        if (depth < nearest || depth == nearest && last != null && last.link().exit().equals(link.entrance())) {
+          nearest = depth;
+          selected = link;
+        }
+      }
+      if (selected != null) releases.add(new Release(level, entity, selected.entrance().endpoint()));
     }
     PortalServerEvents.portalsClosing(level, retired);
     return releases;
   }
 
-  private record Release(ServerLevel level, Entity entity, Vec3 direction) {
+  private record Release(ServerLevel level, Entity entity, PortalEndpoint portal) {
     void resolve() {
-      var displacement =
-          PortalPenetrationResolver.displacement(
+      var resolution =
+          PortalPenetrationResolver.resolve(
               PortalPassengerGroup.hulls(entity),
-              direction,
-              query -> WorldCollisionShapes.solidBoxes(entity, query),
-              WorldCollisionShapes.borderBoxes(entity));
-      if (displacement.isEmpty()) {
+              portal,
+              query -> WorldCollisionShapes.boxes(entity, query));
+      if (resolution == PortalPenetrationResolver.Failure.BLOCKED) {
         entity
             .getSelfAndPassengers()
             .filter(ServerPlayer.class::isInstance)
@@ -78,28 +89,21 @@ public final class PortalClosureResolver {
                   member.hurtServer(level, member.damageSources().inWall(), 1000);
                   member.setDeltaMovement(0, -SourceUnits.SOURCE_SPEED_BLOCKS_PER_TICK, 0);
                 });
-        return;
       }
-      Vec3 shift = displacement.orElseThrow();
+      if (!(resolution instanceof PortalPenetrationResolver.Displacement displacement)) return;
+      Vec3 shift = displacement.offset();
       if (shift.lengthSqr() == 0) return;
-      entity.teleport(
-          new TeleportTransition(
-              level,
-              entity.position().add(shift),
-              Vec3.ZERO,
-              entity.getYRot(),
-              entity.getXRot(),
-              Set.of(Relative.DELTA_X, Relative.DELTA_Y, Relative.DELTA_Z),
-              member -> {
-                EntityPortalState.of(member).resetCamera();
-                var packet =
-                    ClientboundTeleportEntityPacket.teleport(
-                        member.getId(),
-                        PositionMoveRotation.of(member),
-                        Set.of(),
-                        member.onGround());
-                for (var observer : EntityObservers.tracking(member)) observer.connection.send(packet);
-              }));
+      entity.setPos(entity.position().add(shift));
+      PortalPassengerGroup.positionPassengers(entity);
+      ServerPlayerMotion.rebase(entity);
+      entity.getSelfAndPassengers().forEach(member -> {
+        EntityPortalState.of(member).resetCamera();
+        var packet = ClientboundTeleportEntityPacket.teleport(
+            member.getId(), PositionMoveRotation.of(member), Set.of(), member.onGround());
+        for (var observer : EntityObservers.tracking(member))
+          PortalCrossingSync.sendAfterCrossing(member, observer, packet);
+        if (member instanceof ServerPlayer player) ServerPlayerMotion.synchronizePosition(player, List.of());
+      });
     }
   }
 }

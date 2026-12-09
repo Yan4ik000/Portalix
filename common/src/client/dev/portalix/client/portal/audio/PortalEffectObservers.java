@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -83,9 +84,12 @@ public final class PortalEffectObservers {
     private boolean owns(Observer observer, BlockPos sample, int horizontalRadius, int verticalRadius) {
       var region = regions.get(observer);
       if (!region.contains(sample, horizontalRadius, verticalRadius)) return false;
-      var point = Vec3.atCenterOf(sample);
-      return region.inFront(point)
-          && !index.hasBetter(sample, point, horizontalRadius, verticalRadius, region, region.distance(point));
+      double x = sample.getX() + .5;
+      double y = sample.getY() + .5;
+      double z = sample.getZ() + .5;
+      return region.inFront(x, y, z)
+          && !index.hasBetter(sample, x, y, z, horizontalRadius, verticalRadius, region,
+              region.observer.position().distanceToSqr(x, y, z));
     }
   }
 
@@ -96,8 +100,8 @@ public final class PortalEffectObservers {
           && Math.abs((long) sample.getZ() - origin.getZ()) <= horizontalRadius;
     }
 
-    boolean inFront(Vec3 point) {
-      return observer.exit() == null || PortalAperture.signedDistance(observer.exit(), point)
+    boolean inFront(double x, double y, double z) {
+      return observer.exit() == null || PortalAperture.signedDistance(observer.exit(), x, y, z)
           >= -PortalAperture.PLANE_EPSILON;
     }
 
@@ -105,10 +109,6 @@ public final class PortalEffectObservers {
       return new AABB(origin.getX() - (double) horizontalRadius, origin.getY() - (double) verticalRadius,
           origin.getZ() - (double) horizontalRadius, origin.getX() + (double) horizontalRadius + 1,
           origin.getY() + (double) verticalRadius + 1, origin.getZ() + (double) horizontalRadius + 1);
-    }
-
-    double distance(Vec3 point) {
-      return observer.position().distanceToSqr(point);
     }
   }
 
@@ -153,23 +153,30 @@ public final class PortalEffectObservers {
           build(regions, middle, to, horizontalRadius, verticalRadius));
     }
 
-    boolean hasBetter(BlockPos sample, Vec3 point, int horizontalRadius, int verticalRadius,
+    boolean hasBetter(BlockPos sample, double x, double y, double z, int horizontalRadius, int verticalRadius,
         Region target, double targetDistance) {
-      if (!samples.contains(point)) return false;
-      double nearestDistance = positions.distanceToSqr(point);
+      if (!samples.contains(x, y, z)) return false;
+      double nearestDistance = distanceToSqr(x, y, z);
       if (nearestDistance > targetDistance
           || nearestDistance == targetDistance && firstOrder >= target.order) return false;
       if (region != null)
         return region != target && region.contains(sample, horizontalRadius, verticalRadius)
-            && region.inFront(point);
-      double leftDistance = left.positions.distanceToSqr(point);
-      double rightDistance = right.positions.distanceToSqr(point);
+            && region.inFront(x, y, z);
+      double leftDistance = left.distanceToSqr(x, y, z);
+      double rightDistance = right.distanceToSqr(x, y, z);
       boolean leftFirst = leftDistance < rightDistance
           || leftDistance == rightDistance && left.firstOrder < right.firstOrder;
       var first = leftFirst ? left : right;
       var second = leftFirst ? right : left;
-      return first.hasBetter(sample, point, horizontalRadius, verticalRadius, target, targetDistance)
-          || second.hasBetter(sample, point, horizontalRadius, verticalRadius, target, targetDistance);
+      return first.hasBetter(sample, x, y, z, horizontalRadius, verticalRadius, target, targetDistance)
+          || second.hasBetter(sample, x, y, z, horizontalRadius, verticalRadius, target, targetDistance);
+    }
+
+    private double distanceToSqr(double x, double y, double z) {
+      return Mth.lengthSquared(
+          Math.max(Math.max(positions.minX - x, x - positions.maxX), 0),
+          Math.max(Math.max(positions.minY - y, y - positions.maxY), 0),
+          Math.max(Math.max(positions.minZ - z, z - positions.maxZ), 0));
     }
 
     private static double coordinate(Vec3 point, int axis) {

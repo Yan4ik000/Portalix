@@ -3,6 +3,7 @@ package dev.portalix.test;
 import static dev.portalix.test.ServerRegressionSuite.check;
 import static dev.portalix.test.ServerRegressionSuite.near;
 
+import dev.portalix.api.PortalEndpoint;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalixVariant;
 import dev.portalix.portal.PortalLink;
@@ -12,6 +13,7 @@ import java.util.HashSet;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -21,6 +23,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
 final class NativeProjectileRegression {
@@ -34,6 +37,8 @@ final class NativeProjectileRegression {
   private NativeProjectileRegression() {}
 
   static void run(RegressionWorld world) {
+    returningArrow(world);
+    world.reset();
     for (Direction direction : new Direction[] {Direction.SOUTH, Direction.EAST}) {
       for (Kind kind : Kind.values()) {
         for (boolean livingTarget : new boolean[] {false, true}) {
@@ -42,6 +47,28 @@ final class NativeProjectileRegression {
         }
       }
     }
+  }
+
+  private static void returningArrow(RegressionWorld world) {
+    var exit = new PortalEndpoint(world.level.dimension(), new Vec3(144.5, 104, 144),
+        Vec3.Z_AXIS, Vec3.Y_AXIS, 1, 2);
+    var entrance = new PortalEndpoint(world.level.dimension(), exit.center().add(0, 0, 2),
+        Vec3.Z_AXIS.scale(-1), Vec3.Y_AXIS, 1, 2);
+    world.clear(exit.center(), 4);
+    world.publish(world.link(entrance, exit));
+    var player = world.player;
+    player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+    player.setGameMode(GameType.SURVIVAL);
+    player.snapTo(exit.center().add(0, -player.getEyeHeight(), .12), 0, 0);
+    float health = player.getHealth();
+    var arrow = world.add(create(Kind.ARROW, world));
+    arrow.setOwner(player);
+    arrow.setPos(player.getEyePosition());
+    arrow.shoot(0, 0, 1, 3, 0);
+    world.level.tickNonPassenger(arrow);
+    check(EntityPortalState.of(arrow).lastCrossing() != null, "Arrow hit its owner before entering");
+    check(player.getHealth() < health, "Arrow emerged inside its owner without dealing damage");
+    player.setHealth(health);
   }
 
   private static void scenario(RegressionWorld world, Kind kind, Direction direction, boolean livingTarget) {

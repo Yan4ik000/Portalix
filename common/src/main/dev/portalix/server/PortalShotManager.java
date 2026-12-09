@@ -24,9 +24,7 @@ import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult.Type;
 import net.minecraft.world.phys.Vec3;
 
 final class PortalShotManager {
@@ -87,11 +85,9 @@ final class PortalShotManager {
     Vec3 eye = pose.position();
     Vec3 look = pose.forward();
     Vec3 end = eye.add(look.scale(maxRange));
-    BlockHitResult hit = BlockPortalPlacement.trace(player, eye, end);
-    Vec3 muzzle =
-        GunMuzzle.position(eye, look, player.getYRot(), player.getMainArm() == HumanoidArm.LEFT);
-
-    boolean miss = hit.getType() == Type.MISS;
+    Vec3 muzzle = GunMuzzle.position(player, pose);
+    var trace = BlockPortalPlacement.trace(player, eye, muzzle, end);
+    BlockHitResult hit = trace.hit();
     PortalColor color = orange ? PortalColor.ORANGE : PortalColor.BLUE;
 
     Vec3 impactPos = hit.getLocation();
@@ -99,18 +95,16 @@ final class PortalShotManager {
 
     long sequence = ++this.shotSequence;
 
-    broadcaster.sendEvent(player, orange ? GunEventKind.FIRE_ORANGE : GunEventKind.FIRE_BLUE);
-
-    Vec3 normal = miss ? Vec3.ZERO : Vec3.atLowerCornerOf(hit.getDirection().getUnitVec3i());
+    broadcaster.sendEvent(player, GunEventKind.fire(orange));
 
     GunShotPayload shot =
         new GunShotPayload(
             player.getId(),
             muzzle,
             impactPos,
-            normal,
+            trace.kind(),
             orange,
-            look,
+            trace.kind() == GunShotPayload.End.WATER ? impactPos.subtract(muzzle).normalize() : look,
             level.getGameTime(),
             travelTicks,
             sequence,
@@ -156,7 +150,7 @@ final class PortalShotManager {
       }
       if (now < pending.targetTick) continue;
       iterator.remove();
-      if (pending.hit.getType() == Type.MISS) continue;
+      if (pending.shot.endKind() != GunShotPayload.End.BLOCK) continue;
       impact(player, pending);
     }
   }
@@ -179,7 +173,8 @@ final class PortalShotManager {
             pending.shot.sequence(),
             pending.shot.start(),
             placement.map(PortalEndpoint::center).orElse(pending.hit.getLocation()),
-            placement.map(PortalEndpoint::normal).orElse(pending.shot.normal()),
+            placement.map(PortalEndpoint::normal)
+                .orElseGet(() -> Vec3.atLowerCornerOf(pending.hit.getDirection().getUnitVec3i())),
             pending.color == PortalColor.ORANGE,
             placed,
             pending.level.getGameTime(),

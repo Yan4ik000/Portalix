@@ -6,6 +6,7 @@ import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.portal.camera.PortalLookAngles;
 import dev.portalix.portal.geometry.PortalTransform;
 import dev.portalix.portal.traversal.EntityPortalState;
+import dev.portalix.portal.traversal.PortalEntityAngles;
 import dev.portalix.portal.traversal.PortalEntityMovement;
 import dev.portalix.portal.traversal.PortalEntityMovement.Crossing;
 import dev.portalix.portal.traversal.PortalPassagePose;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.PositionAndRotation;
+import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.InterpolationHandler;
@@ -46,11 +48,13 @@ public final class RemotePortalInterpolation {
     ScopedValue.where(PACKET_BUNDLE, new Object()).run(handler);
   }
 
-  public interface Access {
+  public interface Storage {
     RemotePortalInterpolation portalix$interpolation();
 
     @Nullable RemotePortalInterpolation portalix$existingInterpolation();
+  }
 
+  public interface Access extends Storage {
     default @Nullable RemotePortalInterpolation portalix$activeInterpolation() {
       var interpolation = portalix$existingInterpolation();
       return interpolation != null && interpolation.intercepting() ? interpolation : null;
@@ -63,9 +67,7 @@ public final class RemotePortalInterpolation {
     void portalix$transformHead(PortalTransform transform);
   }
 
-  public interface MinecartAccess {
-    RemotePortalInterpolation portalix$interpolation();
-
+  public interface MinecartAccess extends Storage {
     void portalix$resetInterpolation();
   }
 
@@ -73,12 +75,22 @@ public final class RemotePortalInterpolation {
     void portalix$transformMotion(PortalTransform transform);
   }
 
-  public static RemotePortalInterpolation of(Entity entity) {
+  public static @Nullable RemotePortalInterpolation of(Entity entity) {
+    var storage = storage(entity);
+    return storage == null ? null : storage.portalix$existingInterpolation();
+  }
+
+  static @Nullable RemotePortalInterpolation forCrossing(Entity entity) {
+    var storage = storage(entity);
+    return storage == null ? null : storage.portalix$interpolation();
+  }
+
+  private static @Nullable Storage storage(Entity entity) {
     if (entity instanceof AbstractMinecart minecart
         && minecart.getBehavior() instanceof MinecartAccess access)
-      return access.portalix$interpolation();
+      return access;
     InterpolationHandler interpolation = entity.getInterpolation();
-    return interpolation instanceof Access access ? access.portalix$interpolation() : null;
+    return interpolation instanceof Access access ? access : null;
   }
 
   public boolean active() {
@@ -155,7 +167,7 @@ public final class RemotePortalInterpolation {
   }
 
   public float headYaw(float finalYaw) {
-    return active() ? PortalInterpolationPath.sourceAngles(pendingCrossings(), finalYaw, 0).yaw() : finalYaw;
+    return active() ? PortalInterpolationPath.sourceAngles(entity, pendingCrossings(), finalYaw, 0).yaw() : finalYaw;
   }
 
   public Vec3 sourceMotion(Vec3 motion) {
@@ -168,11 +180,23 @@ public final class RemotePortalInterpolation {
     else arrivals.getLast().scale = value;
   }
 
-  public void finishAccepted() {
-    for (var passenger : entity.getPassengers()) {
-      var remote = of(passenger);
-      if (remote != null) remote.finishAccepted();
-    }
+  public static void finishAccepted(Entity entity) {
+    var storage = storage(entity);
+    if (storage == null) return;
+    for (var passenger : entity.getPassengers()) finishAccepted(passenger);
+    var remote = storage.portalix$existingInterpolation();
+    if (remote != null) remote.finishLocalPlayback();
+  }
+
+  void finishAtTarget() {
+    var end = target();
+    finishLocalPlayback();
+    boolean local = entity instanceof LocalPlayer;
+    EntityMotion.snap(entity, end.position(), local ? entity.getYRot() : end.yRot(),
+        local ? entity.getXRot() : end.xRot(), entity.getDeltaMovement());
+  }
+
+  private void finishLocalPlayback() {
     for (var crossing : pendingCrossings()) {
       var position = crossing.afterFeet().add(
           crossing.link().transform().vector(entity.position().subtract(crossing.beforeFeet())));
@@ -237,7 +261,7 @@ public final class RemotePortalInterpolation {
     }
     // The local passenger follows the vehicle position but owns their look direction.
     if (!(entity instanceof LocalPlayer)) {
-      var angles = path.sourceAngles(yaw, pitch);
+      var angles = path.sourceAngles(entity, yaw, pitch);
       entity.setYRot((float) Mth.rotLerp(alpha, entity.getYRot(), angles.yaw()));
       entity.setXRot((float) Mth.lerp(alpha, entity.getXRot(), angles.pitch()));
     }
@@ -307,7 +331,6 @@ public final class RemotePortalInterpolation {
     entity.setPos(position);
     var earlierRenderFeet = EntityMotion.rebaseHistory(
         entity, crossing.link(), crossing.beforeFeet(), crossing.afterFeet(), previous, 0, fraction);
-    entity.resetFallDistance();
     var actual = new Crossing(
         crossing.eventId(),
         crossing.link(),
@@ -330,8 +353,8 @@ public final class RemotePortalInterpolation {
   private void transformFrame(Crossing crossing) {
     float beforeYaw = entity.getYRot(), beforePitch = entity.getXRot();
     var transform = crossing.link().transform();
-    var angles = PortalLookAngles.transform(transform, beforeYaw, beforePitch);
-    var oldAngles = PortalLookAngles.transform(transform, entity.yRotO, entity.xRotO);
+    var angles = PortalEntityAngles.transform(entity, transform, beforeYaw, beforePitch);
+    var oldAngles = PortalEntityAngles.transform(entity, transform, entity.yRotO, entity.xRotO);
     entity.setYRot(angles.yaw());
     entity.setXRot(angles.pitch());
     entity.yRotO = oldAngles.yaw();
@@ -345,6 +368,28 @@ public final class RemotePortalInterpolation {
     if (entity instanceof AbstractMinecart) entity.lerpMotion(entity.getDeltaMovement());
     if (entity instanceof MotionAccess motion) motion.portalix$transformMotion(transform);
     PortalPassagePose.set(entity, crossing.poseScale());
+  }
+
+  static boolean repeatsLanding(PositionAndRotation landing, @Nullable PositionPath position,
+      float yaw, float pitch, boolean hasRotation) {
+    if (hasRotation && (!sameTrackedAngle(landing.yRot(), yaw) || !sameTrackedAngle(landing.xRot(), pitch)))
+      return false;
+    if (position == null) return hasRotation;
+    if (!(position instanceof PositionPath.Stepped stepped) || stepped.steps().size() != 1
+        || stepped.steps().getFirst().tickOffset() != 1) return false;
+    Vec3 expected = landing.position();
+    Vec3 tracked = stepped.endPosition();
+    return quantizedCoordinate(expected.x) == quantizedCoordinate(tracked.x)
+        && quantizedCoordinate(expected.y) == quantizedCoordinate(tracked.y)
+        && quantizedCoordinate(expected.z) == quantizedCoordinate(tracked.z);
+  }
+
+  private static boolean sameTrackedAngle(float expected, float tracked) {
+    return expected == tracked || Mth.unpackDegrees(Mth.packDegrees(expected)) == tracked;
+  }
+
+  private static double quantizedCoordinate(double coordinate) {
+    return coordinate + VecDeltaCodec.encodingPrecisionLoss(coordinate);
   }
 
   private static final class Arrival {
@@ -369,9 +414,7 @@ public final class RemotePortalInterpolation {
         boolean bundledLanding = PACKET_BUNDLE.isBound() && landingBundle == PACKET_BUNDLE.get();
         landingBundle = null;
         // The tracker samples the crossing bundle's landing again after its history was cleared.
-        if (bundledLanding && position instanceof PositionPath.Stepped stepped && stepped.steps().size() == 1
-            && stepped.steps().getFirst().tickOffset() == 1 && stepped.endPosition().equals(landing.position())
-            && (!hasRotation || yaw == landing.yRot() && pitch == landing.xRot())) return;
+        if (bundledLanding && repeatsLanding(landing, position, yaw, pitch, hasRotation)) return;
       }
       updates.add(new PositionUpdate(position, yaw, pitch, hasRotation));
       target = PositionAndRotation.of(position == null ? target.position() : position.endPosition(),

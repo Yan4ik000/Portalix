@@ -13,7 +13,6 @@ import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.BlockDestructionProgress;
@@ -48,9 +47,6 @@ public interface LevelRendererAccessor {
 
   @Accessor("submitNodeStorage")
   SubmitNodeStorage portalix$submitNodeStorage();
-
-  @Accessor("featureRenderDispatcher")
-  FeatureRenderDispatcher portalix$featureDispatcher();
 
   @Accessor("destructionProgress")
   Long2ObjectMap<SortedSet<BlockDestructionProgress>> portalix$destructionProgress();

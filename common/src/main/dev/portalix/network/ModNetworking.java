@@ -14,6 +14,9 @@ import dev.portalix.network.portal.PlayerPortalMoveAckPayload;
 import dev.portalix.network.portal.PlayerPortalMovePayload;
 import dev.portalix.network.portal.PortalCameraViewDemandPayload;
 import dev.portalix.network.portal.PortalOwnedStatePayload;
+import dev.portalix.network.portal.PortalPickupPayload;
+import dev.portalix.network.portal.PortalPositionCorrectionPayload;
+import dev.portalix.network.portal.PortalRecursiveViewDemandPayload;
 import dev.portalix.network.portal.PortalStatePayload;
 import dev.portalix.network.portal.PortalViewDemandPayload;
 import dev.portalix.network.portal.PortalViewReadyPayload;
@@ -32,7 +35,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class ModNetworking {
-  public static final int PROTOCOL_VERSION = 1;
+  public static final int PROTOCOL_VERSION = 2;
 
   private ModNetworking() {}
 
@@ -70,7 +73,9 @@ public final class ModNetworking {
     registration.clientbound(ProjectileStatePayload.TYPE, ProjectileStatePayload.CODEC);
     registration.clientbound(EntityPortalInitPayload.TYPE, EntityPortalInitPayload.CODEC);
     registration.clientbound(PortalStatePayload.TYPE, PortalStatePayload.CODEC);
+    registration.optionalClientbound(PortalPositionCorrectionPayload.TYPE, PortalPositionCorrectionPayload.CODEC);
     registration.optionalClientbound(PortalOwnedStatePayload.TYPE, PortalOwnedStatePayload.CODEC);
+    registration.optionalClientbound(PortalPickupPayload.TYPE, PortalPickupPayload.CODEC);
     registration.serverbound(
         ProjectilePortalMovePayload.TYPE, ProjectilePortalMovePayload.CODEC,
         ProjectileStateSync::requestSnapshot);
@@ -92,6 +97,9 @@ public final class ModNetworking {
     registration.optionalServerbound(
         PortalCameraViewDemandPayload.TYPE, PortalCameraViewDemandPayload.CODEC,
         PortalServerEvents::requestCameraViews);
+    registration.optionalServerbound(
+        PortalRecursiveViewDemandPayload.TYPE, PortalRecursiveViewDemandPayload.CODEC,
+        (player, payload) -> PortalServerEvents.requestCameraViews(player, payload.demand()));
     registration.optionalServerbound(
         PortalViewSettingsPayload.TYPE, PortalViewSettingsPayload.CODEC,
         PortalServerEvents::requestViewSettings);

@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Grab / release object",
   "key.portalix.reset": "Reset portals",
+  "subtitles.portalix.drying_warning": "Portal gun warning beeps",
   "subtitles.portalix.fire_blue": "Portalix fires primary portal",
   "subtitles.portalix.fire_orange": "Portalix fires secondary portal",
   "subtitles.portalix.invalid": "Portal placement failed",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "Cannot pick up object",
   "subtitles.portalix.portal_traverse": "Portal traversal",
   "item.portalix.portalix": "Portalix",
-  "item.portalix.orange_portalix": "Portalix",
-  "item.portalix.blue_portalix": "Portalix",
+  "item.portalix.orange_portalix": "Orange Portalix",
+  "item.portalix.blue_portalix": "Blue Portalix",
   "item.portalix.green_portalix": "Green Portalix",
   "item.portalix.amethyst_portalix": "Amethyst Portalix",
   "item.portalix.neon_portalix": "Neon Portalix",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Portalix Crosshair",
   "options.portalix.own_portal_distance": "Own Portal View Distance (chunks)",
   "options.portalix.other_portal_distance": "Other Players' Portal View Distance (chunks)",
-  "options.portalix.distance_warning": "Values above 16 chunks may cause severe stuttering when portals open.",
+  "options.portalix.preview_limit": "Current portal view distance limit (chunks): %s",
+  "options.portalix.recursion_depth": "Nested portal layers",
   "options.portalix.portal_ambient_sound": "Continuous Portal Sound",
   "options.portalix.save_error": "Could not save the Portalix settings file."
 }

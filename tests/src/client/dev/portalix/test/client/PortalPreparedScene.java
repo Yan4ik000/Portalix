@@ -29,6 +29,10 @@ abstract class PortalPreparedScene implements ClientSystemScene {
   }
 
   protected boolean prepare(int x, int z) {
+    return prepare(x, z, 16);
+  }
+
+  protected boolean prepare(int x, int z, int exitOffset) {
     if (preparation == null) {
       client.options.setCameraType(CameraType.FIRST_PERSON);
       preparation = originalServer.submit(() ->
@@ -38,7 +42,7 @@ abstract class PortalPreparedScene implements ClientSystemScene {
     if (!preparation.isDone()) return false;
     fixture = preparation.join();
     if (setup == null) {
-      setup = originalServer.submit(() -> fixture.prepare(Direction.SOUTH, Direction.SOUTH, 0, 3));
+      setup = originalServer.submit(() -> fixture.prepare(Direction.SOUTH, Direction.SOUTH, 0, 3, exitOffset));
       return false;
     }
     if (!setup.isDone()) return false;

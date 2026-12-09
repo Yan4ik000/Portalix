@@ -50,12 +50,13 @@ public final class VisualShotProbe {
     }
   }
 
-  private static final int MAX_FLIGHT_CAPTURES = 5;
+  private static final double FLIGHT_SAMPLE_INTERVAL_TICKS = .05;
   private static VisualShotProbe active;
   private final FrameCapture.Frame baseline;
   private final Spec spec;
   private final List<Sample> samples = new ArrayList<>();
   private final List<String> violations = new ArrayList<>();
+  private final Map<String, Integer> blockedFlightFrames = new LinkedHashMap<>();
   private final java.util.function.IntPredicate hue;
   private GunShotPayload shot;
   private PortalImpactPayload impact;
@@ -66,7 +67,7 @@ public final class VisualShotProbe {
   private int lastRequestedPlayerTick = -1;
   private String lastRequestedPhase = "";
   private long presented;
-  private int flightCaptures;
+  private double lastFlightSample = Double.NEGATIVE_INFINITY;
   private int impactCaptures;
   private boolean settledRequested;
   private int maximumFlight;
@@ -157,9 +158,13 @@ public final class VisualShotProbe {
       if (!phase.equals("flight") && submittedPlayerTick == lastRequestedPlayerTick
           && phase.equals(lastRequestedPhase)) phase = "";
     }
-    if (phase.isEmpty() || !blocker.isEmpty()) return null;
+    if (phase.isEmpty()) return null;
+    if (!blocker.isEmpty()) {
+      if (phase.equals("flight")) blockedFlightFrames.merge(blocker, 1, Integer::sum);
+      return null;
+    }
     switch (phase) {
-      case "flight" -> flightCaptures++;
+      case "flight" -> lastFlightSample = flightAge;
       case "impact" -> impactCaptures++;
       case "settled" -> settledRequested = true;
       default -> throw new IllegalArgumentException("Unknown shot capture phase " + phase);
@@ -171,8 +176,10 @@ public final class VisualShotProbe {
 
   private String phase(double flightAge, double impactAge) {
     // The integrated server can deliver impact while the client projectile is still in flight.
-    if (flightAge < shot.impactAfterTicks()) return bestFlight == null && flightCaptures < MAX_FLIGHT_CAPTURES
-        && flightAge >= (double) shot.impactAfterTicks() * flightCaptures / MAX_FLIGHT_CAPTURES ? "flight" : "";
+    if (flightAge < shot.impactAfterTicks()) {
+      return flightAge >= 0 && bestFlight == null && flightAge - lastFlightSample >= FLIGHT_SAMPLE_INTERVAL_TICKS
+          ? "flight" : "";
+    }
     if (impactAge >= 26) {
       int playerTick = Minecraft.getInstance().player.tickCount;
       return !settledRequested && playerTick - impactReceipt.eventPlayerTick(impact.serverTick()) >= 26 ? "settled" : "";
@@ -196,7 +203,6 @@ public final class VisualShotProbe {
     if (frame.playerTick() != ticket.playerTick)
       throw new IllegalArgumentException("The effect ticket and captured frame describe different game ticks");
     if (frame.id() <= baseline.id()) throw new IllegalArgumentException("The sample predates its baseline");
-    if (samples.size() >= 11) throw new IllegalStateException("Visual shot sample budget exceeded");
     if (!GuiAccess.hidden(Minecraft.getInstance())) violations.add("HUD/hand became visible during the particle-only observation");
     boolean stable = frame.cameraPosition().distanceTo(baseline.cameraPosition()) <= .02
         && Math.abs(Mth.wrapDegrees(frame.cameraYaw() - baseline.cameraYaw())) <= .1
@@ -351,7 +357,11 @@ public final class VisualShotProbe {
     check(impact.orange() == shot.orange() && impact.variant() == shot.variant(), "Shot and impact palettes disagree");
     check(!impact.placed(), "Negative target accepted a portal; persistent aperture pixels contaminate the oracle");
     check(impact.position().distanceTo(spec.expectedHit) < 1, "Impact did not reach the authored negative target");
-    check(bestFlight != null, "No extended shot-colored projectile was visible between launch and impact");
+    var flightAges = samples.stream().filter(sample -> sample.phase.equals("flight"))
+        .map(Sample::flightAge).toList();
+    check(bestFlight != null, "Could not verify an extended shot-colored projectile during the "
+        + shot.impactAfterTicks() + "-tick flight. Captured ages: " + flightAges
+        + ", maximum matching pixels: " + maximumObservedFlight + ", blocked frames: " + blockedFlightFrames);
     check(bestImpact != null, "No extended shot-colored impact sparks were visible in the main window");
     check(settled != null, "The lifetime was not observed through a settled frame");
     check(settledFlight.changed <= Math.max(2, maximumFlight / 10), "Projectile pixels remained after the lifetime: " + settledFlight);
@@ -370,6 +380,7 @@ public final class VisualShotProbe {
       proof.put("controlVolume", spec.controlVolume); proof.put("expectedHit", spec.expectedHit);
       proof.put("expectedOrange", spec.orange); proof.put("shot", shot); proof.put("impact", impact);
       proof.put("shotReceipt", shotReceipt); proof.put("impactReceipt", impactReceipt);
+      proof.put("blockedFlightFrames", blockedFlightFrames);
       proof.put("samples", samples); proof.put("violations", violations);
       Files.writeString(spec.evidenceDirectory.resolve("shot-proof.json"), new GsonBuilder().setPrettyPrinting().create().toJson(proof));
     } catch (IOException failure) {

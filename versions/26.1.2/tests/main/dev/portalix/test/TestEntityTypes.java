@@ -2,6 +2,7 @@ package dev.portalix.test;
 
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.chicken.Chicken;
+import net.minecraft.world.entity.animal.fish.Pufferfish;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.monster.Blaze;
@@ -20,6 +21,7 @@ public final class TestEntityTypes {
   public static final EntityType<Minecart> MINECART = EntityType.MINECART;
   public static final EntityType<Boat> OAK_BOAT = EntityType.OAK_BOAT;
   public static final EntityType<Pig> PIG = EntityType.PIG;
+  public static final EntityType<Pufferfish> PUFFERFISH = EntityType.PUFFERFISH;
   public static final EntityType<Sheep> SHEEP = EntityType.SHEEP;
   public static final EntityType<Snowball> SNOWBALL = EntityType.SNOWBALL;
   public static final EntityType<ThrownTrident> TRIDENT = EntityType.TRIDENT;

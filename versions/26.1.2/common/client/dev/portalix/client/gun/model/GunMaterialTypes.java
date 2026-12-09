@@ -13,6 +13,7 @@ import dev.portalix.client.render.ParticleRenderTypes;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -20,38 +21,36 @@ import net.minecraft.resources.Identifier;
 
 public final class GunMaterialTypes {
   private static final RenderPipeline ICON =
-      RenderPipelines.register(
-          RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_EMISSIVE_SNIPPET})
-              .withLocation(PortalixMod.id("pipeline/icon"))
-              .withFragmentShader(PortalixMod.id("core/gun_icon"))
-              .withShaderDefine("NO_OVERLAY")
-              .withShaderDefine("NO_CARDINAL_LIGHTING")
-              .withCull(false)
-              .build());
+      RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_EMISSIVE_SNIPPET})
+          .withLocation(PortalixMod.id("pipeline/icon"))
+          .withFragmentShader(PortalixMod.id("core/gun_icon"))
+          .withShaderDefine("NO_OVERLAY")
+          .withShaderDefine("NO_CARDINAL_LIGHTING")
+          .withCull(false)
+          .build();
   private static final Map<Identifier, RenderType> icons = new HashMap<>();
   private static final RenderPipeline WORLD =
-      RenderPipelines.register(
-          RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_SNIPPET})
-              .withLocation(PortalixMod.id("pipeline/world"))
-              .withSampler("Sampler1")
-              .withCull(false)
-              .build());
+      RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_SNIPPET})
+          .withLocation(PortalixMod.id("pipeline/world"))
+          .withSampler("Sampler1")
+          .withCull(false)
+          .build();
   private static final Map<Identifier, RenderType> worlds = new HashMap<>();
   private static final Map<Identifier, RenderType> emissiveTypes = new HashMap<>();
   private static final Map<Identifier, RenderType> additiveTypes = new HashMap<>();
   private static final RenderPipeline INDICATOR =
-      RenderPipelines.register(
-          RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
-              .withLocation(PortalixMod.id("pipeline/gun_indicator"))
-              .withVertexShader(PortalixMod.id("core/gun_indicator"))
-              .withFragmentShader(PortalixMod.id("core/gun_indicator"))
-              .withSampler("Sampler0")
-              .withVertexFormat(GunVertexAbi.FORMAT, VertexFormat.Mode.QUADS)
-              .withColorTargetState(new ColorTargetState(
-                  Optional.of(BlendFunction.LIGHTNING), ColorTargetState.WRITE_COLOR))
-              .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
-              .withCull(false)
-              .build());
+      RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+          .withLocation(PortalixMod.id("pipeline/gun_indicator"))
+          .withVertexShader(PortalixMod.id("core/gun_indicator"))
+          .withFragmentShader(PortalixMod.id("core/gun_indicator"))
+          .withShaderDefine("PORTALIX_TOWARD_CAMERA", -1)
+          .withSampler("Sampler0")
+          .withVertexFormat(GunVertexAbi.FORMAT, VertexFormat.Mode.QUADS)
+          .withColorTargetState(new ColorTargetState(
+              Optional.of(BlendFunction.LIGHTNING), ColorTargetState.WRITE_COLOR))
+          .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
+          .withCull(false)
+          .build();
   private static final Map<Identifier, RenderType> indicators = new HashMap<>();
 
   private GunMaterialTypes() {}
@@ -109,6 +108,12 @@ public final class GunMaterialTypes {
         .withTexture("Sampler0", texture)
         .useOverlay()
         .useLightmap();
+  }
+
+  public static void registerPipelines(Consumer<RenderPipeline> register) {
+    register.accept(ICON);
+    register.accept(WORLD);
+    register.accept(INDICATOR);
   }
 
   public static void clear() {

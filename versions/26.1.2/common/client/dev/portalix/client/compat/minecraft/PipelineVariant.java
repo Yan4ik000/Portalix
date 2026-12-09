@@ -12,6 +12,7 @@ public final class PipelineVariant {
   private final RenderPipeline source;
   private final Identifier location;
   private Identifier vertexShader;
+  private Identifier fragmentShader;
   private ShaderDefines defines;
   private List<RenderPipeline.UniformDescription> uniforms;
   private VertexFormat format;
@@ -21,6 +22,7 @@ public final class PipelineVariant {
     this.source = source;
     this.location = location;
     vertexShader = source.getVertexShader();
+    fragmentShader = source.getFragmentShader();
     defines = source.getShaderDefines();
     uniforms = source.getUniforms();
     format = source.getVertexFormat();
@@ -29,6 +31,11 @@ public final class PipelineVariant {
 
   public PipelineVariant vertexShader(Identifier shader) {
     vertexShader = shader;
+    return this;
+  }
+
+  public PipelineVariant fragmentShader(Identifier shader) {
+    fragmentShader = shader;
     return this;
   }
 
@@ -66,6 +73,10 @@ public final class PipelineVariant {
 
   public Identifier vertexShader() {
     return vertexShader;
+  }
+
+  public Identifier fragmentShader() {
+    return fragmentShader;
   }
 
   public ShaderDefines defines() {

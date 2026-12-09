@@ -16,7 +16,8 @@ abstract class RegressionWorldProjectionMixin {
       "Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/blaze3d/buffers/GpuBufferSlice;"), allow = 1)
   private GpuBufferSlice captureWorldProjection(ProjectionMatrixBuffer buffer, Matrix4f projection, Operation<GpuBufferSlice> original) {
     GameRenderer renderer = (GameRenderer) (Object) this;
-    FrameCapture.worldProjection(projection, renderer.getGameRenderState().levelRenderState.cameraRenderState);
+    var camera = renderer.getGameRenderState().levelRenderState.cameraRenderState;
+    FrameCapture.worldProjection(projection, camera.viewRotationMatrix, camera.pos, camera.xRot, camera.yRot);
     return original.call(buffer, projection);
   }
 }

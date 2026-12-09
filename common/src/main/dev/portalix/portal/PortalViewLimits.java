@@ -1,6 +1,7 @@
 package dev.portalix.portal;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.geometry.PortalAperture;
 import java.util.List;
 import java.util.function.LongPredicate;
@@ -18,15 +19,34 @@ public final class PortalViewLimits {
   public static final int CORE_RADIUS = 1;
   public static final int ROUTES = 8;
   public static final int REGIONS = 4;
-  public static final int DEPTH = 2;
+  public static final int DEFAULT_RECURSION_DEPTH = 1;
+  public static final int MAX_RECURSION_DEPTH = 3;
+  public static final int MAX_VIEW_PATH = 1 + MAX_RECURSION_DEPTH;
   public static final int CAMERA_DEPTH = 64;
 
   public static boolean canCross(List<PortalLink> frame, PortalLink link) {
-    return frame.size() < CAMERA_DEPTH || frame.getLast().inverse().equals(link);
+    return frame.size() < CAMERA_DEPTH || PortalRoutes.areInverse(frame.getLast(), link);
   }
 
   public static int preview(int primary) {
-    return Math.min(DEFAULT_PREVIEW_RADIUS, primary);
+    return preview(primary, DEFAULT_PREVIEW_RADIUS);
+  }
+
+  public static int preview(int primary, int requested) {
+    return Math.min(primary, requested);
+  }
+
+  public static double approachSpeed(PortalEndpoint entrance, Vec3 velocity) {
+    return Math.max(0, -velocity.dot(entrance.normal())) * 20;
+  }
+
+  public static boolean inArrivalRange(PortalEndpoint entrance, Vec3 eye, double approachSpeed) {
+    var relative = eye.subtract(entrance.center());
+    double normal = PortalAperture.signedDistance(entrance, eye);
+    double right = Math.max(0, Math.abs(relative.dot(entrance.right())) - entrance.width() / 2);
+    double up = Math.max(0, Math.abs(relative.dot(entrance.up())) - entrance.height() / 2);
+    double reach = Math.max(entrance.width(), entrance.height()) * 2 + approachSpeed;
+    return normal * normal + right * right + up * up <= reach * reach;
   }
 
   public static Vec3 origin(PortalEndpoint exit) {
@@ -43,9 +63,9 @@ public final class PortalViewLimits {
   }
 
   public static boolean hasExitCore(ChunkPos center, LongPredicate present) {
-    for (int x = center.x() - CORE_RADIUS; x <= center.x() + CORE_RADIUS; x++)
-      for (int z = center.z() - CORE_RADIUS; z <= center.z() + CORE_RADIUS; z++)
-        if (!present.test(ChunkPos.pack(x, z))) return false;
+    for (int x = ChunkPositions.x(center) - CORE_RADIUS; x <= ChunkPositions.x(center) + CORE_RADIUS; x++)
+      for (int z = ChunkPositions.z(center) - CORE_RADIUS; z <= ChunkPositions.z(center) + CORE_RADIUS; z++)
+        if (!present.test(ChunkPositions.pack(x, z))) return false;
     return true;
   }
 

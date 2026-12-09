@@ -16,6 +16,10 @@ final class IrisPipelineCreation {
   final List<Runnable> resources = new ArrayList<>();
   private final Set<?> existingBuffers = Set.copyOf(IrisStorageBuffersAccessor.portalix$activeBuffers());
 
+  void trackTexture(int texture) {
+    resources.add(() -> GlStateManager._deleteTexture(texture));
+  }
+
   void rollback() {
     Program.unbind();
     resources.reversed().forEach(Runnable::run);

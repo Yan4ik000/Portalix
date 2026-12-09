@@ -1,6 +1,7 @@
 package dev.portalix.world.chunk;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.query.PlayerPortalVisibility;
@@ -36,7 +37,7 @@ public final class PortalChunkObservers {
     this.core = new LongOpenHashSet();
     for (var center : critical)
       for (int dx = -1; dx <= 1; dx++)
-        for (int dz = -1; dz <= 1; dz++) core.add(ChunkPos.pack(center.x() + dx, center.z() + dz));
+        for (int dz = -1; dz <= 1; dz++) core.add(ChunkPositions.pack(ChunkPositions.x(center) + dx, ChunkPositions.z(center) + dz));
     this.demands = demands;
     this.primaryView = primaryView;
     this.minY = minY;
@@ -92,7 +93,7 @@ public final class PortalChunkObservers {
       var occupied = new LongOpenHashSet();
       if (observer.primaryView instanceof ChunkTrackingView.Positioned primary)
         addRegions(occupied, primary.center(), primary.viewDistance() + 1);
-      else observer.primaryView.forEach(position -> occupied.add(region(position.x(), position.z())));
+      else observer.primaryView.forEach(position -> occupied.add(region(ChunkPositions.x(position), ChunkPositions.z(position))));
       for (var critical : observer.critical) addRegions(occupied, critical, 1);
       for (var demand : observer.demands) {
         addRegions(occupied, demand.exit, demand.radius + 1);
@@ -104,13 +105,13 @@ public final class PortalChunkObservers {
   }
 
   private static void addRegions(LongOpenHashSet regions, ChunkPos center, int radius) {
-    for (int x = (center.x() - radius) >> 5; x <= (center.x() + radius) >> 5; x++)
-      for (int z = (center.z() - radius) >> 5; z <= (center.z() + radius) >> 5; z++)
-        regions.add(ChunkPos.pack(x, z));
+    for (int x = (ChunkPositions.x(center) - radius) >> 5; x <= (ChunkPositions.x(center) + radius) >> 5; x++)
+      for (int z = (ChunkPositions.z(center) - radius) >> 5; z <= (ChunkPositions.z(center) + radius) >> 5; z++)
+        regions.add(ChunkPositions.pack(x, z));
   }
 
   private static long region(int x, int z) {
-    return ChunkPos.pack(x >> 5, z >> 5);
+    return ChunkPositions.pack(x >> 5, z >> 5);
   }
 
   public long distanceSquared(long chunk) {
@@ -129,7 +130,7 @@ public final class PortalChunkObservers {
     int priority = 3;
     for (var demand : demands) {
       if ((demand.cone == null && !demand.arrival) || !ChunkTrackingView.isWithinDistance(
-          demand.exit.x(), demand.exit.z(), demand.radius, x, z, true)) continue;
+          ChunkPositions.x(demand.exit), ChunkPositions.z(demand.exit), demand.radius, x, z, true)) continue;
       if (demand.cone != null && intersects(demand.cone, x, z)) return 1 + portalOffset;
       if (demand.arrival) priority = 2;
     }
@@ -189,7 +190,7 @@ public final class PortalChunkObservers {
     long distance = Long.MAX_VALUE;
     int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
     for (var observer : positions) {
-      long dx = (long) x - observer.x(), dz = (long) z - observer.z();
+      long dx = (long) x - ChunkPositions.x(observer), dz = (long) z - ChunkPositions.z(observer);
       distance = Math.min(distance, dx * dx + dz * dz);
     }
     return distance;

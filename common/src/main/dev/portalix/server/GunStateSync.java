@@ -89,9 +89,12 @@ final class GunStateSync {
           gun == null
               ? equippedGuns.remove(player.getUUID())
               : equippedGuns.put(player.getUUID(), gun);
-      if (!Objects.equals(previous, gun) || gun != null && changedPortals.contains(gun)) {
+      if (!Objects.equals(previous, gun)) {
         broadcaster.sendState(player);
         portalRegistry.synchronize(player);
+      } else if (gun != null && changedPortals.contains(gun)) {
+        broadcaster.sendState(player);
+        portalRegistry.observePortal(player, gun);
       }
     }
   }

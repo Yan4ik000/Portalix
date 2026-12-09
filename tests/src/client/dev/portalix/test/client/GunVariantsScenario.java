@@ -92,7 +92,7 @@ final class GunVariantsScenario {
     check(client.options.getCameraType() == CameraType.FIRST_PERSON && !GuiAccess.hidden(client),
         "Gun variant evidence lost the real first-person hand view");
     // Identical text prevents a changed stage caption from contributing to paired hand differences.
-    GuiAccess.setOverlayMessage(client, CAPTION, false);
+    RegressionGraphics.showCaption(client, CAPTION);
     switch (step) {
       case PREPARE_VIEW -> {
         if (!frames.pause()) return false;

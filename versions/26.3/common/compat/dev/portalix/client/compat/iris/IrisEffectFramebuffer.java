@@ -106,13 +106,9 @@ public final class IrisEffectFramebuffer {
     throw new IllegalStateException("Iris default framebuffer texture has no render target owner: " + texture);
   }
 
-  public static Scope begin() {
+  public static RenderScope begin() {
     if (!IrisShaders.active() || ImmediateState.bypass) return null;
-    return new Scope(IrisEffectTarget.current() == null ? current() : null);
-  }
-
-  static Scope beginDepth(RenderTarget target) {
-    return new Scope(target);
+    return new IrisEffectScope(IrisEffectTarget.current() == null ? current() : null);
   }
 
   public static void clear() {
@@ -145,25 +141,6 @@ public final class IrisEffectFramebuffer {
                       });
               return images.isEmpty();
             });
-  }
-
-  public static final class Scope implements RenderScope {
-    private final RenderScope targetScope;
-    private final boolean bypass = ImmediateState.bypass;
-    private final boolean multiply = ImmediateState.safeToMultiply;
-
-    Scope(RenderTarget target) {
-      targetScope = target == null ? null : IrisEffectTarget.override(target);
-      ImmediateState.bypass = true;
-      ImmediateState.safeToMultiply = false;
-    }
-
-    @Override
-    public void close() {
-      if (targetScope != null) targetScope.close();
-      ImmediateState.bypass = bypass;
-      ImmediateState.safeToMultiply = multiply;
-    }
   }
 
   private static final class Target extends RenderTarget {

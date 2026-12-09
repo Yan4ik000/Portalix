@@ -12,8 +12,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -35,10 +37,28 @@ public final class PortalInteractionPath {
   public static Optional<Route> attack(
       Player player, ItemStack weapon, AABB target, double buffer) {
     if (PortalTopology.links(player.level()).isEmpty()) return Optional.empty();
-    var range = player.getAttackRangeWith(weapon);
+    AttackRange range = weapon.get(DataComponents.ATTACK_RANGE);
+    if (range == null) range = AttackRange.defaultFor(player);
+    return attack(player, target, range.hitboxMargin(),
+        range.effectiveMinRange(player) - range.hitboxMargin() - buffer,
+        range.effectiveMaxRange(player) + range.hitboxMargin() + buffer);
+  }
+
+  public static double attackDistanceSquared(Player player, AttackRange range, AABB target,
+      double buffer, double direct) {
     float margin = range.hitboxMargin();
     double minimum = range.effectiveMinRange(player) - margin - buffer;
     double maximum = range.effectiveMaxRange(player) + margin + buffer;
+    double distance = Math.sqrt(direct);
+    if (distance >= minimum && distance <= maximum) return direct;
+    var route = attack(player, target, margin, minimum, maximum);
+    if (route.isEmpty()) return direct;
+    double routed = route.get().distance();
+    return routed * routed;
+  }
+
+  private static Optional<Route> attack(
+      Player player, AABB target, float margin, double minimum, double maximum) {
     var pose = PortalEyePose.sample(player);
     var ray = PortalRaycast.castInteraction(player, pose.position(), pose.forward().scale(maximum));
     Vec3 virtualEye = pose.position();
@@ -97,7 +117,8 @@ public final class PortalInteractionPath {
       double distanceToBounds = Math.sqrt(target.distanceToSqr(virtualEye));
       if (distanceToBounds >= minimum && distanceToBounds <= limit) {
         var point = PortalInteractionGeometry.closestFrom(virtualEye, target, path, limit,
-            attack ? candidate -> occlusion(virtualEye, candidate, path) : null);
+            attack ? candidate -> occlusion(player, pose.position(), virtualEye, candidate, path,
+                ClipContext.Block.OUTLINE) : null);
         if (point.isPresent()) {
           double sightlineDistance = point.orElseThrow().distanceTo(virtualEye);
           double distance = attack ? distanceToBounds : sightlineDistance;
@@ -118,47 +139,47 @@ public final class PortalInteractionPath {
         visit(link.transform().point(virtualEye), List.copyOf(next));
       }
     }
-
-    private @Nullable Occlusion occlusion(Vec3 virtualEye, Vec3 point, List<PortalLink> path) {
-      Vec3 direction = point.subtract(virtualEye);
-      double distance = direction.length();
-      for (var link : path.reversed()) direction = link.transform().inverse().vector(direction);
-      var ray = PortalRaycast.castInteraction(player, pose.position(), direction);
-      if (ray.links().equals(path) && ray.distance() + PortalAperture.PLANE_EPSILON >= distance) return null;
-      int leg = ray.links().size();
-      if (leg > path.size() || !path.subList(0, leg).equals(ray.links())
-          || !(ray.hit() instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
-          || hit.isWorldBorderHit()) return Occlusion.UNRESOLVED;
-
-      var level = player.level();
-      var pos = hit.getBlockPos();
-      var shape = level.getBlockState(pos).getShape(level, pos, CollisionContext.of(player));
-      // A component of the voxel outline is sufficient to explain this hit. Its
-      // shadow is clipped to the physical leg where Minecraft reported the obstruction.
-      for (var part : shape.toAabbs()) {
-        var box = part.move(pos);
-        if (!box.inflate(PortalAperture.PLANE_EPSILON).contains(hit.getLocation())) continue;
-        var blocker = ConvexPolyhedron.box(box);
-        if (leg > 0) {
-          var exit = path.get(leg - 1).exit().endpoint();
-          blocker = blocker.clip(ConvexPolyhedron.Plane.through(exit.normal().scale(-1), exit.center()));
-        }
-        if (leg < path.size()) {
-          var entrance = path.get(leg).entrance().endpoint();
-          var front = entrance.center().add(entrance.normal().scale(PortalAperture.PLANE_EPSILON));
-          blocker = blocker.clip(ConvexPolyhedron.Plane.through(entrance.normal().scale(-1), front));
-        }
-        if (blocker.vertices().isEmpty()) continue;
-        for (int hop = leg; hop < path.size(); hop++) blocker = blocker.transform(path.get(hop).transform());
-        var shadow = blocker.shadowFrom(virtualEye);
-        if (shadow.stream().allMatch(plane -> plane.normal().dot(point) - plane.offset()
-            <= PortalAperture.PLANE_EPSILON)) return new Occlusion(shadow);
-      }
-      return Occlusion.UNRESOLVED;
-    }
   }
 
-  private static Route route(PortalEyePose.Pose pose, List<PortalLink> selected, double distance) {
+  static @Nullable Occlusion occlusion(Player player, Vec3 origin, Vec3 virtualOrigin, Vec3 point,
+      List<PortalLink> path, ClipContext.Block blocks) {
+    Vec3 direction = point.subtract(virtualOrigin);
+    double distance = direction.length();
+    for (var link : path.reversed()) direction = link.transform().inverse().vector(direction);
+    var ray = PortalRaycast.castInteraction(player, origin, direction, blocks, false);
+    if (ray.links().equals(path) && ray.distance() + PortalAperture.PLANE_EPSILON >= distance) return null;
+    int leg = ray.links().size();
+    if (leg > path.size() || !path.subList(0, leg).equals(ray.links())
+        || !(ray.hit() instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
+        || hit.isWorldBorderHit()) return Occlusion.UNRESOLVED;
+
+    var level = player.level();
+    var pos = hit.getBlockPos();
+    var shape = blocks.get(level.getBlockState(pos), level, pos, CollisionContext.of(player));
+    // Clip the block's shadow to the physical leg where Minecraft reported the obstruction.
+    for (var part : shape.toAabbs()) {
+      var box = part.move(pos);
+      if (!box.inflate(PortalAperture.PLANE_EPSILON).contains(hit.getLocation())) continue;
+      var blocker = ConvexPolyhedron.box(box);
+      if (leg > 0) {
+        var exit = path.get(leg - 1).exit().endpoint();
+        blocker = blocker.clip(ConvexPolyhedron.Plane.through(exit.normal().scale(-1), exit.center()));
+      }
+      if (leg < path.size()) {
+        var entrance = path.get(leg).entrance().endpoint();
+        var front = entrance.center().add(entrance.normal().scale(PortalAperture.PLANE_EPSILON));
+        blocker = blocker.clip(ConvexPolyhedron.Plane.through(entrance.normal().scale(-1), front));
+      }
+      if (blocker.vertices().isEmpty()) continue;
+      for (int hop = leg; hop < path.size(); hop++) blocker = blocker.transform(path.get(hop).transform());
+      var shadow = blocker.shadowFrom(virtualOrigin);
+      if (shadow.stream().allMatch(plane -> plane.normal().dot(point) - plane.offset()
+          <= PortalAperture.PLANE_EPSILON)) return new Occlusion(shadow);
+    }
+    return Occlusion.UNRESOLVED;
+  }
+
+  static Route route(PortalEyePose.Pose pose, List<PortalLink> selected, double distance) {
     var route = new ArrayList<>(pose.eyePath());
     for (var link : selected) PortalRoutes.append(route, link);
     return new Route(List.copyOf(route), distance, pose.position(), List.copyOf(selected));

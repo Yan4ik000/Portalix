@@ -1,11 +1,21 @@
 package dev.portalix.gun;
 
+import dev.portalix.portal.camera.PortalEyePose;
+import dev.portalix.portal.placement.BlockPortalPlacement;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.phys.Vec3;
 
 public final class GunMuzzle {
   public static final float MODEL_SCALE = 5.0F / 6.0F;
 
   private GunMuzzle() {}
+
+  public static Vec3 position(ServerPlayer player, PortalEyePose.Pose pose) {
+    Vec3 eye = pose.position();
+    Vec3 tip = position(eye, pose.forward(), player.getYRot(), player.getMainArm() == HumanoidArm.LEFT);
+    return BlockPortalPlacement.clipMuzzle(player, eye, tip);
+  }
 
   public static Vec3 position(Vec3 eye, Vec3 look, float yawDegrees, boolean left) {
     Vec3 right = look.cross(new Vec3(0.0, 1.0, 0.0));

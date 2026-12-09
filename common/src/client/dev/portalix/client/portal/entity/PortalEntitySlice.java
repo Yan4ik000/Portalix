@@ -61,6 +61,11 @@ public record PortalEntitySlice(
     return body.move(anchor.subtract(body.getCenter()));
   }
 
+  public boolean projectsShadow(AABB body) {
+    // Carried geometry can reach the aperture before the body that casts the shadow.
+    return replica ? PortalAperture.touches(portal, bodyBounds(body)) : !frame.isEmpty() || portal != null;
+  }
+
   public boolean visibleTo(
       boolean firstPerson,
       List<PortalLink> rootFrame,

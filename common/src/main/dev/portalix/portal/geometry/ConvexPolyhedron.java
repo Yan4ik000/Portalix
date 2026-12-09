@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 public final class ConvexPolyhedron {
   private static final double EPSILON = 1.0E-9;
@@ -25,20 +26,9 @@ public final class ConvexPolyhedron {
       for (int j = i + 1; j < planes.size(); j++) {
         Plane b = planes.get(j);
         for (int k = j + 1; k < planes.size(); k++) {
-          Plane c = planes.get(k);
-          Vec3 cross = b.normal.cross(c.normal);
-          double determinant = a.normal.dot(cross);
-          if (Math.abs(determinant) < EPSILON) continue;
-          Vec3 point =
-              cross
-                  .scale(a.offset - a.normal.dot(origin))
-                  .add(c.normal.cross(a.normal).scale(b.offset - b.normal.dot(origin)))
-                  .add(a.normal.cross(b.normal).scale(c.offset - c.normal.dot(origin)))
-                  .scale(1 / determinant)
-                  .add(origin);
-          if (inside(planes, point) && !containsVertex(points, point)) {
+          Vec3 point = intersection(a, b, planes.get(k), origin);
+          if (point != null && inside(planes, point) && !containsVertex(points, point))
             points.add(point);
-          }
         }
       }
     }
@@ -74,6 +64,10 @@ public final class ConvexPolyhedron {
 
   public List<Vec3> vertices() {
     return vertices;
+  }
+
+  List<Plane> planes() {
+    return planes;
   }
 
   public boolean isEmpty() {
@@ -157,6 +151,15 @@ public final class ConvexPolyhedron {
     return shadow;
   }
 
+  public ConvexPolyhedron intersection(ConvexPolyhedron other) {
+    var result = this;
+    for (Plane plane : other.planes) {
+      result = result.clip(plane);
+      if (result.vertices.isEmpty()) break;
+    }
+    return result;
+  }
+
   public ConvexPolyhedron clip(Plane plane) {
     if (vertices.isEmpty()) return this;
     double minimum = Double.POSITIVE_INFINITY, maximum = Double.NEGATIVE_INFINITY;
@@ -168,8 +171,33 @@ public final class ConvexPolyhedron {
     if (maximum <= 0) return this;
     var clipped = new ArrayList<>(planes);
     clipped.add(plane);
-    if (minimum > tolerance(plane)) return new ConvexPolyhedron(clipped, origin, List.of());
-    return new ConvexPolyhedron(clipped, origin);
+    double tolerance = tolerance(plane);
+    if (minimum > tolerance) return new ConvexPolyhedron(clipped, origin, List.of());
+    var points = new ArrayList<Vec3>();
+    for (var vertex : vertices)
+      if (plane.normal.dot(vertex) <= plane.offset + tolerance) points.add(vertex);
+    // Every new vertex lies on the cut and on two existing planes.
+    for (int i = 0; i < planes.size(); i++) {
+      Plane a = planes.get(i);
+      for (int j = i + 1; j < planes.size(); j++) {
+        Vec3 point = intersection(a, planes.get(j), plane, origin);
+        if (point != null && inside(clipped, point) && !containsVertex(points, point))
+          points.add(point);
+      }
+    }
+    return new ConvexPolyhedron(clipped, origin, points);
+  }
+
+  private static @Nullable Vec3 intersection(Plane a, Plane b, Plane c, Vec3 origin) {
+    Vec3 cross = b.normal.cross(c.normal);
+    double determinant = a.normal.dot(cross);
+    if (Math.abs(determinant) < EPSILON) return null;
+    return cross
+        .scale(a.offset - a.normal.dot(origin))
+        .add(c.normal.cross(a.normal).scale(b.offset - b.normal.dot(origin)))
+        .add(a.normal.cross(b.normal).scale(c.offset - c.normal.dot(origin)))
+        .scale(1 / determinant)
+        .add(origin);
   }
 
   public ConvexPolyhedron transform(PortalTransform transform) {

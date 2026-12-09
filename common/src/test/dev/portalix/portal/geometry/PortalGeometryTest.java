@@ -4,6 +4,8 @@ import static dev.portalix.test.PortalFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import dev.portalix.api.PortalEndpoint;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import java.util.stream.Stream;
 import net.minecraft.world.phys.AABB;
@@ -16,6 +18,39 @@ import org.junit.jupiter.params.provider.MethodSource;
 class PortalGeometryTest {
   static Stream<PortalEndpoint> portals() {
     return orientations().stream();
+  }
+
+  @Test
+  void closingFloorPortalReleasesPlayerAroundOverhangingSlab() {
+    var portal = endpoint(new Vec3(.29, 0, .5), Vec3.Y_AXIS, Vec3.Z_AXIS);
+    var body = new AABB(-.01, -.35, .2, .59, 1.45, .8);
+    var slab = new AABB(-1, 1.5, 0, 0, 2, 1);
+    var solids = new ArrayList<AABB>();
+    for (int x = -3; x <= 3; x++)
+      for (int z = -3; z <= 3; z++) solids.add(new AABB(x, -1, z, x + 1, 0, z + 1));
+    solids.add(slab);
+    var shift = assertInstanceOf(PortalPenetrationResolver.Displacement.class,
+        PortalPenetrationResolver.resolve(List.of(body), portal,
+            area -> solids.stream().filter(area::intersects).toList())).offset();
+    assertTrue(shift.y >= .35 && shift.x > 0);
+    assertTrue(solids.stream().noneMatch(body.move(shift)::intersects));
+    var blocker = slab.inflate(body.getXsize() / 2, body.getYsize() / 2, body.getZsize() / 2);
+    assertTrue(blocker.clip(body.getCenter(), body.getCenter().add(shift)).isEmpty());
+
+    for (int x = -3; x <= 3; x++)
+      for (int z = -3; z <= 3; z++) solids.add(new AABB(x, 1.5, z, x + 1, 2, z + 1));
+    assertEquals(PortalPenetrationResolver.Failure.BLOCKED,
+        PortalPenetrationResolver.resolve(List.of(body), portal,
+            area -> solids.stream().filter(area::intersects).toList()));
+  }
+
+  @Test
+  void oversizedClosureQueryDoesNotReportTheEntityAsTrapped() {
+    var portal = endpoint(Vec3.ZERO, Vec3.Y_AXIS, Vec3.Z_AXIS);
+    var hull = new AABB(-16, -16, -16, 16, 16, 16);
+    assertEquals(PortalPenetrationResolver.Failure.BUDGET_EXHAUSTED,
+        PortalPenetrationResolver.resolve(List.of(hull), portal,
+            query -> fail("An oversized collision query must not reach the world")));
   }
 
   @ParameterizedTest

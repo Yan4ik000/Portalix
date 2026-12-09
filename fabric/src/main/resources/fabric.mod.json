@@ -45,7 +45,7 @@
     "fabric-api": ">=${fabric_api_version}"
   },
   "breaks": {
-    "sodium": ["<${sodium_compat_version}", ">${sodium_compat_version}"],
-    "iris": ["<${iris_compat_version}", ">${iris_compat_version}"]
+    "sodium": ["<${sodium_min_version}"],
+    "iris": ["<${iris_min_version}"]
   }
 }

@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "オブジェクトを掴む / 放す",
   "key.portalix.reset": "ポータルをリセット",
+  "subtitles.portalix.drying_warning": "ポータルガンが警告音を鳴らす",
   "subtitles.portalix.fire_blue": "Portalixがプライマリポータルを発射する",
   "subtitles.portalix.fire_orange": "Portalixがセカンダリポータルを発射する",
   "subtitles.portalix.invalid": "ポータルを設置できない",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "オブジェクトを掴めない",
   "subtitles.portalix.portal_traverse": "ポータルを通過",
   "item.portalix.portalix": "ポータルガン",
-  "item.portalix.orange_portalix": "ポータルガン",
-  "item.portalix.blue_portalix": "ポータルガン",
+  "item.portalix.orange_portalix": "オレンジのポータルガン",
+  "item.portalix.blue_portalix": "青のポータルガン",
   "item.portalix.green_portalix": "緑のポータルガン",
   "item.portalix.amethyst_portalix": "アメジストのポータルガン",
   "item.portalix.neon_portalix": "ネオンのポータルガン",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Portalixの照準",
   "options.portalix.own_portal_distance": "自分のポータルの描画距離（チャンク）",
   "options.portalix.other_portal_distance": "他のプレイヤーのポータルの描画距離（チャンク）",
-  "options.portalix.distance_warning": "16チャンクを超えると、ポータルを開いたときに大きなカクつきが発生することがあります。",
+  "options.portalix.preview_limit": "現在のポータルの描画距離上限（チャンク）：%s",
+  "options.portalix.recursion_depth": "ポータルの入れ子の深さ",
   "options.portalix.portal_ambient_sound": "ポータルの持続音",
   "options.portalix.save_error": "Portalixの設定ファイルを保存できませんでした。"
 }

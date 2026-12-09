@@ -7,13 +7,17 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumCullRequest;
+import dev.portalix.client.compat.sodium.SodiumCullScheduling;
 import dev.portalix.client.compat.sodium.SodiumPortalFrustum;
+import dev.portalix.client.compat.sodium.SodiumTerrainSections;
+import dev.portalix.client.compat.sodium.SodiumTreeTraversal;
 import dev.portalix.client.compat.sodium.SodiumViewCollector;
 import dev.portalix.client.compat.sodium.SodiumViewCulling;
 import dev.portalix.client.compat.sodium.SodiumViewCullingState;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.SectionInfoChange;
@@ -27,7 +31,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.AsyncCameraTimin
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.CullType;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.SectionTree;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
-import net.caffeinemc.mods.sodium.client.render.chunk.storage.SectionStorage;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.render.viewport.ViewportProvider;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
@@ -57,7 +60,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
   @Shadow @Final private ClientLevel level;
   @Shadow @Final private Map<CullType, SectionTree> cullResults;
   @Unique private boolean portalix$useOcclusion;
-  @Shadow @Final private SectionStorage renderSections;
+
   @Shadow private CullTask pendingTask;
   @Shadow private DeferredTaskList taskLists;
   @Shadow private SortedRenderLists renderLists;
@@ -68,7 +71,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
   @Shadow private int frame;
   @Shadow private Vector3dc cameraPosition;
   @Unique private final ScopedValue<Boolean> portalix$localDirty = ScopedValue.newInstance();
-  @Unique private final ScopedValue<Float> portalix$cullDistance = ScopedValue.newInstance();
+  @Unique private final ScopedValue<SodiumCullRequest> portalix$cullRequest = ScopedValue.newInstance();
   @Unique private boolean portalix$publishedPrimaryGraph;
   @Unique private boolean portalix$publishedPrimaryLists;
   @Unique private float portalix$primaryDistance;
@@ -78,11 +81,6 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
 
   @Override
   public SodiumViewCullingState portalix$cullingState() { return portalix$views; }
-
-  @Shadow
-  private void scheduleAsyncWork(Viewport viewport, FogParameters fog, boolean culling) {
-    throw new AssertionError();
-  }
 
   @Shadow
   private void consumeCullTaskResults(boolean wait) {
@@ -102,7 +100,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
     var visibility = culling ? portalix$views.view(view, viewport, distance) : null;
     var tree = visibility == null ? null : visibility.tree();
     if (culling && (visibility == null || !visibility.fresh()))
-      scheduleAsyncWork(viewport, fog, true);
+      portalix$requestCull(new SodiumCullRequest(viewport, fog, true, frame, getRenderDistance()));
     var raster = PortalSceneManager.arrivalView()
         ? ((ViewportProvider) PortalSceneManager.renderFrustum()).sodium$createViewport() : viewport;
     var eyeSection = SodiumPortalFrustum.drawViewport(raster).getChunkCoord();
@@ -118,12 +116,12 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
       renderOutOfGraph(viewport, fog);
       if (raster != viewport) {
         var collector = new SodiumViewCollector(regions, frame);
-        renderTree.traverse(collector, raster, distance);
+        SodiumTreeTraversal.visit(renderTree, collector, raster, distance);
         renderLists = collector.createRenderLists(raster);
       }
     } else {
       var collector = new SodiumViewCollector(regions, frame);
-      tree.traverse(collector, raster, distance);
+      SodiumTreeTraversal.visit(tree, collector, raster, distance);
       renderLists = collector.createRenderLists(raster);
       taskLists = visibility.tasks();
       renderTree = tree;
@@ -132,23 +130,35 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
         taskLists, SodiumCullRequest.Footprint.of(viewport, getRenderDistance()));
   }
 
-  @WrapMethod(method = "scheduleAsyncWork")
-  private void portalix$sharedCullQueue(
-      Viewport viewport, FogParameters fog, boolean culling, Operation<Void> original) {
+  @Unique
+  private void portalix$requestCull(SodiumCullRequest request) {
+    ((SodiumCullScheduling) this).portalix$submitCull(request);
+  }
+
+  @Override
+  public SodiumCullRequest portalix$currentCullRequest() {
+    return portalix$cullRequest.isBound() ? portalix$cullRequest.get() : null;
+  }
+
+  @Override
+  public void portalix$withCullRequest(SodiumCullRequest request, Runnable action) {
+    ScopedValue.where(portalix$cullRequest, request).run(action);
+  }
+
+  @Override
+  public void portalix$scheduleCull(SodiumCullRequest incoming, Consumer<SodiumCullRequest> schedule) {
     var view = PortalSceneManager.isPortalView() ? Minecraft.getInstance().levelRenderer : null;
-    var next = portalix$views.schedule(view, new SodiumCullRequest(viewport, fog, culling, frame, getRenderDistance()), pendingTask);
+    var next = portalix$views.schedule(view, incoming, pendingTask);
     if (next == null) return;
-    var request = next.request();
     boolean primaryDirty = needsGraphUpdate;
-    ScopedValue.where(portalix$cullDistance, request.distance())
-        .run(() -> original.call(request.viewport(), request.fog(), request.culling()));
+    var request = next.request();
+    portalix$withCullRequest(request, () -> schedule.accept(request));
     if (next.view() != null) needsGraphUpdate = primaryDirty;
   }
 
   @Inject(method = "scheduleAsyncWork", at = @At(value = "INVOKE",
-      target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/storage/SectionStorage;startSafeReadPhase()V"), allow = 1)
-  private void portalix$captureSnapshot(
-      Viewport viewport, FogParameters fog, boolean culling, CallbackInfo ci) {
+      target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/async/CullTask;submitTo(Ljava/util/concurrent/ExecutorService;)V"), allow = 1)
+  private void portalix$captureSnapshot(CallbackInfo ci) {
     portalix$views.started(pendingTask, renderTree, cullResults.values());
   }
 
@@ -188,14 +198,14 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
       needsRenderListUpdate = true;
     }, this::portalix$finishCull, level);
     if (primaryDirty) needsGraphUpdate = true;
-    portalix$views.dispatchNext(pendingTask,
-        request -> scheduleAsyncWork(request.viewport(), request.fog(), request.culling()));
+    portalix$views.dispatchNext(pendingTask, this::portalix$requestCull);
   }
 
   @Unique
   private void portalix$finishCull() {
     pendingTask = null;
-    renderSections.endSafeReadPhase();
+    var storage = ((SodiumTerrainSections) this).portalix$queuedStorage();
+    if (storage != null) storage.portalix$finishRead();
   }
 
   @Override
@@ -223,7 +233,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
   public boolean portalix$viewMeshesReady(
       LevelRenderer renderer, CameraRenderState camera, boolean primary) {
     return portalix$views.completeView(renderer, camera, primary, cullResults.get(CullType.REGULAR),
-        getRenderDistance(), renderSections, regions);
+        getRenderDistance(), (SodiumTerrainSections) this, regions);
   }
 
   @Shadow
@@ -352,7 +362,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
 
   @ModifyReturnValue(method = "getRenderDistance", at = @At("RETURN"))
   private float portalix$terrainDistance(float original) {
-    if (portalix$cullDistance.isBound()) return portalix$cullDistance.get();
+    if (portalix$cullRequest.isBound()) return portalix$cullRequest.get().distance();
     if (IrisShaders.shadowPass() || !PortalSceneManager.limitedTerrain()) return original;
     return Math.min(original, PortalSceneManager.terrainRadius() * 16f);
   }
@@ -362,10 +372,9 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
     throw new AssertionError();
   }
 
-  @Inject(method = "prepareRenderTrees", at = @At("HEAD"))
-  private void portalix$retainDestinations(
-      Viewport viewport, FogParameters fog, boolean cull, CallbackInfo ci) {
-    portalix$useOcclusion = cull;
+  @Override
+  public void portalix$retainDestinations(Viewport viewport, boolean culling) {
+    portalix$useOcclusion = culling;
     if (!IrisShaders.shadowPass()) {
       float distance = getRenderDistance();
       boolean limited = PortalSceneManager.limitedTerrain();
@@ -436,6 +445,6 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
   @Inject(method = "updateSectionInfo", at = @At("RETURN"))
   private void portalix$patchRetained(
       RenderSection section, BuiltSectionInfo info, CallbackInfoReturnable<Integer> cir) {
-    if (info != null && !section.isInvisible()) portalix$views.patchRetained(section);
+    if (info != null && SodiumTerrainSections.visible(section)) portalix$views.patchRetained(section);
   }
 }

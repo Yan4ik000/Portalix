@@ -1,8 +1,8 @@
 accessWidener v2 official
-accessible class net/minecraft/server/level/LoadingChunkTracker
 accessible class net/minecraft/world/entity/Entity$Movement
 accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
 accessible class net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap
+accessible field net/minecraft/client/renderer/CloudRenderer texture Lnet/minecraft/client/renderer/CloudRenderer$TextureData;
 accessible class net/minecraft/client/multiplayer/ClientChunkCache$Storage
 accessible class net/minecraft/client/renderer/SectionOcclusionGraph$GraphStorage
 accessible field net/minecraft/client/renderer/SectionOcclusionGraph$Node section Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;

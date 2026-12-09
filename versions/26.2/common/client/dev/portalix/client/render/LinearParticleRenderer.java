@@ -6,7 +6,7 @@ import com.mojang.blaze3d.pipeline.BindGroupLayout;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.resource.ResourceDescriptor;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.ScissorState;
@@ -26,15 +26,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.function.Consumer;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.FeatureRendererType;
 import net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.resources.Identifier;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 
@@ -43,32 +42,32 @@ public final class LinearParticleRenderer
   public static final FeatureRendererType<Submit> TYPE =
       FeatureRendererType.create("portalix_shot_light");
   private static final RenderPipeline COMPOSITE =
-      RenderPipelines.register(
-          RenderPipeline.builder()
-              .withLocation(PortalixMod.id("pipeline/shot_light_composite"))
-              .withVertexShader("core/screenquad")
-              .withFragmentShader(PortalixMod.id("core/shot_light_composite"))
-              .withBindGroupLayout(
-                  BindGroupLayout.builder().withSampler("Background").withSampler("Light").build())
-              .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
-              .withColorTargetState(ColorTargetState.DEFAULT)
-              .withCull(false)
-              .build());
+      RenderPipeline.builder()
+          .withLocation(PortalixMod.id("pipeline/shot_light_composite"))
+          .withVertexShader("core/screenquad")
+          .withFragmentShader(PortalixMod.id("core/shot_light_composite"))
+          .withBindGroupLayout(
+              BindGroupLayout.builder().withSampler("Background").withSampler("Light").build())
+          .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+          .withColorTargetState(ColorTargetState.DEFAULT)
+          .withCull(false)
+          .build();
 
-  private TextureTarget light;
-  private GpuTexture background;
-  private GpuTextureView backgroundView;
+  private final ShotLightPool<Targets> targets = new ShotLightPool<>();
   private final List<ScreenBounds> groupBounds = new ArrayList<>();
+
+  public static void registerPipelines(Consumer<RenderPipeline> register) {
+    register.accept(COMPOSITE);
+  }
 
   public static void submit(
       OrderedSubmitNodeCollector collector,
       PoseStack pose,
       RenderType renderType,
-      Identifier texture,
       SubmitNodeCollector.CustomGeometryRenderer geometry) {
     ClientPlatform.INSTANCE.submit(collector,
         Phase.AFTER_TERRAIN,
-        new Submit(pose.last().copy(), ParticleRenderTypes.particle(renderType, texture), geometry));
+        new Submit(pose.last().copy(), renderType, geometry));
   }
 
   public record Submit(
@@ -130,17 +129,26 @@ public final class LinearParticleRenderer
     var color = previousColor != null ? previousColor : target.getColorTextureView();
     var region = bounds.area(color.getWidth(0), color.getHeight(0), scissor);
     if (region == null) return;
-    prepareTargets(color.texture());
+    try (var use = targets.acquire(TargetDescription.of(color.texture()))) {
+      composite(color, previousDepth != null ? previousDepth : target.getDepthTextureView(),
+          region, particles, use.targets());
+    }
+  }
+
+  @SuppressWarnings("try")
+  private void composite(GpuTextureView color, GpuTextureView depth, RenderPass.RenderArea region,
+      Runnable particles, Targets scratch) {
     var encoder = RenderSystem.getDevice().createCommandEncoder();
     encoder.copyTextureToTexture(
-        color.texture(), background, 0, region.x(), region.y(), region.x(), region.y(),
+        color.texture(), scratch.background().texture(), 0, region.x(), region.y(), region.x(), region.y(),
         region.width(), region.height());
-    try (var clear = encoder.createRenderPass(() -> "Clear portal shot light", light.getColorTextureView(),
+    try (var clear = encoder.createRenderPass(() -> "Clear portal shot light", scratch.light(),
         Optional.of(new Vector4f(0.0F)), null, OptionalDouble.empty(), region)) {}
+    var previousColor = RenderSystem.outputColorTextureOverride;
+    var previousDepth = RenderSystem.outputDepthTextureOverride;
     try {
-      RenderSystem.outputColorTextureOverride = light.getColorTextureView();
-      RenderSystem.outputDepthTextureOverride =
-          previousDepth != null ? previousDepth : target.getDepthTextureView();
+      RenderSystem.outputColorTextureOverride = scratch.light();
+      RenderSystem.outputDepthTextureOverride = depth;
       particles.run();
     } finally {
       RenderSystem.outputColorTextureOverride = previousColor;
@@ -151,8 +159,8 @@ public final class LinearParticleRenderer
       pass.setPipeline(IrisEffectTarget.pipeline(COMPOSITE, color.texture().getFormat()));
       pass.enableScissor(region.x(), region.y(), region.width(), region.height());
       var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-      pass.bindTexture("Background", backgroundView, sampler);
-      pass.bindTexture("Light", light.getColorTextureView(), sampler);
+      pass.bindTexture("Background", scratch.background(), sampler);
+      pass.bindTexture("Light", scratch.light(), sampler);
       pass.draw(3, 1, 0, 0);
     }
   }
@@ -261,48 +269,68 @@ public final class LinearParticleRenderer
     }
   }
 
-  private void prepareTargets(GpuTexture source) {
-    int width = source.getWidth(0);
-    int height = source.getHeight(0);
-    var format = switch (source.getFormat()) {
-      case RGB8_UNORM -> GpuFormat.RGBA8_UNORM;
-      case RGB8_SNORM -> GpuFormat.RGBA8_SNORM;
-      case RGB16_UNORM -> GpuFormat.RGBA16_UNORM;
-      case RGB16_SNORM -> GpuFormat.RGBA16_SNORM;
-      case RGB16_FLOAT -> GpuFormat.RGBA16_FLOAT;
-      case RGB32_FLOAT -> GpuFormat.RGBA32_FLOAT;
-      default -> source.getFormat();
-    };
-    if (light != null
-        && light.width == width
-        && light.height == height
-        && background.getFormat() == format) return;
-    releaseTargets();
-    light = new TextureTarget("Portal shot light", width, height, false, GpuFormat.RGBA16_FLOAT);
-    background =
-        RenderSystem.getDevice()
-            .createTexture(
-                "Portal shot background",
-                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                format,
-                width,
-                height,
-                1,
-                1);
-    backgroundView = RenderSystem.getDevice().createTextureView(background);
-  }
+  private record Targets(GpuTextureView light, GpuTextureView background) {}
 
-  private void releaseTargets() {
-    if (backgroundView != null) backgroundView.close();
-    if (background != null) background.close();
-    if (light != null) light.destroyBuffers();
-    backgroundView = null;
-    background = null;
-    light = null;
+  private record TargetDescription(int width, int height, GpuFormat format)
+      implements ResourceDescriptor<Targets> {
+    static TargetDescription of(GpuTexture source) {
+      var format = switch (source.getFormat()) {
+        case RGB8_UNORM -> GpuFormat.RGBA8_UNORM;
+        case RGB8_SNORM -> GpuFormat.RGBA8_SNORM;
+        case RGB16_UNORM -> GpuFormat.RGBA16_UNORM;
+        case RGB16_SNORM -> GpuFormat.RGBA16_SNORM;
+        case RGB16_FLOAT -> GpuFormat.RGBA16_FLOAT;
+        case RGB32_FLOAT -> GpuFormat.RGBA32_FLOAT;
+        default -> source.getFormat();
+      };
+      return new TargetDescription(source.getWidth(0), source.getHeight(0), format);
+    }
+
+    @Override
+    public Targets allocate() {
+      var light = create("Portal shot light",
+          GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA16_FLOAT);
+      try {
+        return new Targets(light, create("Portal shot background",
+            GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, format));
+      } catch (RuntimeException | Error failure) {
+        close(light);
+        throw failure;
+      }
+    }
+
+    @Override
+    public void free(Targets targets) {
+      try {
+        close(targets.background());
+      } finally {
+        close(targets.light());
+      }
+    }
+
+    private GpuTextureView create(String name, int usage, GpuFormat format) {
+      var device = RenderSystem.getDevice();
+      var texture = device.createTexture(name, usage, format, width, height, 1, 1);
+      try {
+        return device.createTextureView(texture);
+      } catch (RuntimeException | Error failure) {
+        texture.close();
+        throw failure;
+      }
+    }
+
+    private static void close(GpuTextureView view) {
+      var texture = view.texture();
+      try {
+        view.close();
+      } finally {
+        texture.close();
+      }
+    }
   }
 
   @Override
   public void close() {
-    releaseTargets();
+    targets.close();
   }
 }

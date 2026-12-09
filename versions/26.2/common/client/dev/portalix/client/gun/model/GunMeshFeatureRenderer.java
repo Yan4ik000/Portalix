@@ -2,8 +2,10 @@ package dev.portalix.client.gun.model;
 
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
@@ -14,6 +16,7 @@ import dev.portalix.client.compat.iris.IrisEffectTarget;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
 import dev.portalix.client.compat.minecraft.GunVertexAbi;
+import dev.portalix.client.mixin.feature.RenderTypeStateAccessor;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -22,6 +25,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.FeatureRenderer;
@@ -86,15 +90,14 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     boolean shaders = IrisShaders.active();
     List<Prepared> prepared = new ArrayList<>(submits.size());
     for (Submit submit : submits) {
-      PreparedRenderType base = submit.pass.prepare();
       var modelView = RenderSystem.getModelViewMatrixCopy();
       if (shaders) modelView.mul(submit.pose);
       var textureMatrix = shaders ? new Matrix4f() : submit.pose;
+      var pipeline = submit.pass.pipeline();
       prepared.add(
           new Prepared(
-              new PreparedRenderType(
-                  shaders ? base.pipeline() : pipeline(base.pipeline()),
-                  base.outputTarget(),
+              prepareMaterial(
+                  submit.pass, shaders ? pipeline : pipeline(pipeline),
                   RenderSystem.getDynamicUniforms()
                       .writeTransform(
                           modelView,
@@ -102,9 +105,7 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
                           shaders
                               ? new Vector3f()
                               : new Vector3f(submit.light & 65535, submit.light >>> 16, 0),
-                          textureMatrix),
-                  base.scissorState(),
-                  base.textures()),
+                          textureMatrix)),
               shaders ? submit.pass.format() : GunVertexAbi.FORMAT,
               shaders ? submit.light : 0,
               prepareSurfaceLight(submit.surfaceLight, modelView, textureMatrix)));
@@ -112,15 +113,24 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     groups.add(prepared);
   }
 
+  private static PreparedRenderType prepareMaterial(
+      RenderType type, RenderPipeline pipeline, GpuBufferSlice transforms) {
+    var client = Minecraft.getInstance();
+    var game = client.gameRenderer;
+    var textures = ((RenderTypeStateAccessor) type).portalix$state().prepareTextures(
+        client.getTextureManager(), RenderSystem.getSamplerCache(),
+        game.overlayTexture().getTextureView(), game.lightmap());
+    return new PreparedRenderType(pipeline, type.outputTarget(), transforms,
+        new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()), textures);
+  }
+
   private static PreparedRenderType prepareSurfaceLight(
       SurfaceLight light, Matrix4f modelView, Matrix4f textureMatrix) {
     if (light == null || IrisShaders.shadowPass()) return null;
-    PreparedRenderType pass = light.pass.prepare();
     int rgb = light.color;
     var tint = new Vector4f((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
-    return new PreparedRenderType(pass.pipeline(), pass.outputTarget(),
-        RenderSystem.getDynamicUniforms().writeTransform(modelView, tint, light.origin, textureMatrix),
-        pass.scissorState(), pass.textures());
+    return prepareMaterial(light.pass, light.pass.pipeline(),
+        RenderSystem.getDynamicUniforms().writeTransform(modelView, tint, light.origin, textureMatrix));
   }
 
   @Override

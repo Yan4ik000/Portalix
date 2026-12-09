@@ -1,6 +1,7 @@
 package dev.portalix.client.mixin.compat.iris;
 
 import dev.portalix.client.compat.iris.IrisScene;
+import dev.portalix.client.compat.iris.IrisSceneTargets;
 import dev.portalix.client.compat.iris.IrisStorageHistory;
 import java.nio.ByteBuffer;
 import net.irisshaders.iris.Iris;
@@ -15,14 +16,12 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 @Mixin(ShaderStorageBuffer.class)
 abstract class IrisStorageBufferMixin implements IrisStorageHistory {
-  @Shadow @Final protected int index;
   @Shadow @Final protected BuiltShaderStorageInfo info;
   @Shadow @Final protected ByteBuffer content;
-  @Shadow protected int id;
 
   @Override
   public void portalix$restoreInitialContents() {
-    GL43C.glBindBuffer(GL43C.GL_COPY_WRITE_BUFFER, id);
+    GL43C.glBindBuffer(GL43C.GL_COPY_WRITE_BUFFER, ((ShaderStorageBuffer) (Object) this).getId());
     GL43C.glClearBufferData(
         GL43C.GL_COPY_WRITE_BUFFER, GL43C.GL_R8, GL43C.GL_RED, GL43C.GL_BYTE, (ByteBuffer) null);
     if (!info.relative() && content != null && content.hasRemaining()) {
@@ -38,10 +37,11 @@ abstract class IrisStorageBufferMixin implements IrisStorageHistory {
     if (IrisScene.prewarming()) return size;
 
     var pack = (IrisShaderPackAccessor) Iris.getCurrentPack().orElseThrow();
-    var primary = IrisScene.primaryTarget();
+    var primary = IrisSceneTargets.primaryTarget();
     long fullWidth = (long) (primary.width * info.scaleX());
     long fullHeight = (long) (primary.height * info.scaleY());
     long fullSize = fullWidth * fullHeight * info.size();
+    int index = ((ShaderStorageBuffer) (Object) this).getIndex();
     for (var pointer : pack.portalix$properties().getIndirectPointers().values()) {
       // An indirect dispatch reads three uints. Preserve offsets valid at native resolution.
       if (pointer.buffer() == index && pointer.offset() >= 0 && pointer.offset() <= fullSize - 3L * Integer.BYTES)

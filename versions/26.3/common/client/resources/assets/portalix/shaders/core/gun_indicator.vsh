@@ -11,8 +11,8 @@ layout(location = 1) out vec2 texCoord;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * (TextureMat * vec4(Position, 1.0));
-    // Keep the light pass on the same depth as the shell across shader pipelines.
-    gl_Position.z += 0.000002 * gl_Position.w;
+    // Bias the light toward the camera in the pipeline's depth convention.
+    gl_Position.z += PORTALIX_TOWARD_CAMERA * 0.000002 * gl_Position.w;
     fromIndicator = Position - ModelOffset;
     texCoord = UV0;
 }

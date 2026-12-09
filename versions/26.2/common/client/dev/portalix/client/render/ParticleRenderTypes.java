@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.OutputTarget;
@@ -23,20 +24,18 @@ import net.minecraft.resources.Identifier;
 
 public final class ParticleRenderTypes {
   private static final RenderPipeline ADDITIVE =
-      RenderPipelines.register(
-          RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_EMISSIVE_SNIPPET})
-              .withLocation(PortalixMod.id("pipeline/additive"))
-              .withShaderDefine("NO_OVERLAY")
-              .withShaderDefine("NO_CARDINAL_LIGHTING")
-              .withColorTargetState(
-                  new ColorTargetState(new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE)))
-              .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
-              .withCull(false)
-              .build());
+      RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_EMISSIVE_SNIPPET})
+          .withLocation(PortalixMod.id("pipeline/additive"))
+          .withShaderDefine("NO_OVERLAY")
+          .withShaderDefine("NO_CARDINAL_LIGHTING")
+          .withColorTargetState(
+              new ColorTargetState(new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE)))
+          .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+          .withCull(false)
+          .build();
   private static final Map<Identifier, RenderType> additiveTypes = new HashMap<>();
   private static final Map<SourceRenderKey, RenderType> sourceTypes = new HashMap<>();
   private static final Map<SourcePipelineKey, RenderPipeline> sourcePipelines = new HashMap<>();
-  private static final Map<RenderType, RenderType> offscreenTypes = new HashMap<>();
   private static final OutputTarget PARTICLES_TARGET =
       new OutputTarget(
           "portalix_particles",
@@ -46,16 +45,12 @@ public final class ParticleRenderTypes {
             return target != null ? target : client.gameRenderer.mainRenderTarget();
           });
 
-  public static RenderType particle(RenderType renderType, Identifier texture) {
-    return offscreenTypes.computeIfAbsent(
-        renderType,
-        type ->
-            RenderType.create(
-                "portalix_shot_particle",
-                RenderSetup.builder(type.pipeline())
-                    .withTexture("Sampler0", texture)
-                    .setOutputTarget(PARTICLES_TARGET)
-                    .createRenderSetup()));
+  public static void registerPipelines(Consumer<RenderPipeline> register) {
+    register.accept(ADDITIVE);
+    for (var material : ShotParticleMaterial.values()) {
+      var key = new SourcePipelineKey(material.overbright, false, shotMode(material), true);
+      register.accept(sourcePipelines.computeIfAbsent(key, ParticleRenderTypes::createSourcePipeline));
+    }
   }
 
   public static RenderType source(Identifier texture, int overbright, boolean ignoreDepth) {
@@ -66,13 +61,12 @@ public final class ParticleRenderTypes {
     return source(texture, overbright, ignoreDepth, SourceMode.SPRITECARD, false);
   }
 
-  public static RenderType linearSpritecard(Identifier texture, int overbright, boolean ignoreDepth) {
-    return source(texture, overbright, ignoreDepth, SourceMode.SPRITECARD, true);
+  public static RenderType shot(Identifier texture, ShotParticleMaterial material) {
+    return source(texture, material.overbright, false, shotMode(material), true);
   }
 
-  public static RenderType linearTintedParticle(
-      Identifier texture, int overbright, boolean ignoreDepth) {
-    return source(texture, overbright, ignoreDepth, SourceMode.TINTED, true);
+  private static SourceMode shotMode(ShotParticleMaterial material) {
+    return material.tinted ? SourceMode.TINTED : SourceMode.SPRITECARD;
   }
 
   private static RenderType source(
@@ -85,13 +79,14 @@ public final class ParticleRenderTypes {
     var pipelineKey = new SourcePipelineKey(key.overbright, key.ignoreDepth, key.mode, key.linear);
     var pipeline =
         sourcePipelines.computeIfAbsent(pipelineKey, ParticleRenderTypes::createSourcePipeline);
+    var setup = RenderSetup.builder(pipeline).withTexture("Sampler0", key.texture);
+    if (key.linear) setup.setOutputTarget(PARTICLES_TARGET);
     return RenderType.create(
-        "portalix_native_particle",
-        RenderSetup.builder(pipeline).withTexture("Sampler0", key.texture).createRenderSetup());
+        key.linear ? "portalix_shot_particle" : "portalix_native_particle", setup.createRenderSetup());
   }
 
   private static RenderPipeline createSourcePipeline(SourcePipelineKey key) {
-    return RenderPipelines.register(
+    var pipeline =
         RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_EMISSIVE_SNIPPET})
             .withLocation(
                 PortalixMod.id(
@@ -120,7 +115,8 @@ public final class ParticleRenderTypes {
                     key.ignoreDepth ? CompareOp.ALWAYS_PASS : CompareOp.GREATER_THAN_OR_EQUAL,
                     false))
             .withCull(false)
-            .build());
+            .build();
+    return key.linear ? pipeline : RenderPipelines.register(pipeline);
   }
 
   public static RenderType additive(Identifier texture) {
@@ -133,7 +129,6 @@ public final class ParticleRenderTypes {
   }
 
   public static void clear() {
-    offscreenTypes.clear();
     additiveTypes.clear();
     sourceTypes.clear();
   }

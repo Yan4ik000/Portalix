@@ -8,7 +8,6 @@ import dev.portalix.client.particle.SourceParticleProgram.Renderer;
 import dev.portalix.client.render.BillboardOrientation;
 import dev.portalix.client.render.ParticleGeometry;
 import dev.portalix.client.render.ParticleRenderTypes;
-import dev.portalix.item.PortalixVariant;
 import dev.portalix.resource.ModAssetLoader;
 import java.util.HashMap;
 import java.util.List;
@@ -23,7 +22,8 @@ public final class GunIndicatorRenderer {
       List.of("portalix_top_light_firstperson", "portalix_top_light_thirdperson");
   private static SourceParticleSystem.Library systems;
   private static Map<String, Binding> bindings;
-  private static final Playback[] playback = new Playback[PortalixVariant.values().length * 4];
+  private record Palette(int rgb, boolean world) {}
+  private static final Map<Palette, Playback> playback = new HashMap<>();
   private static final int PARTICLE_SIZE = 12;
 
   private GunIndicatorRenderer() {}
@@ -53,13 +53,7 @@ public final class GunIndicatorRenderer {
                       : 0));
         });
     bindings = Map.copyOf(compiled);
-    for (int index = 0; index < playback.length; index++) {
-      var color = SourceParticleColor.gunPalette(PortalixVariant.values()[index / 4], index % 2 == 1);
-      playback[index] =
-          new Playback(
-              new SourceParticleSystem(systems, List.of(ROOTS.get(index % 4 / 2)), color, index, 0),
-              0);
-    }
+    playback.clear();
   }
 
   public static void submit(
@@ -68,19 +62,18 @@ public final class GunIndicatorRenderer {
       PoseStack pose,
       SubmitNodeCollector collector,
       BillboardOrientation facing,
-      PortalixVariant variant,
-      boolean orange,
+      int rgb,
       float age) {
-    int index = variant.ordinal() * 4 + (mesh.isWorld() ? 2 : 0) + (orange ? 1 : 0);
-    Playback current = playback[index];
+    var palette = new Palette(rgb, mesh.isWorld());
+    Playback current = playback.get(palette);
     if (current == null || age < current.age) {
-      var color = SourceParticleColor.gunPalette(variant, orange);
+      var color = SourceParticleColor.channels(rgb);
       current =
           new Playback(
               new SourceParticleSystem(
-                  systems, List.of(ROOTS.get(mesh.isWorld() ? 1 : 0)), color, index, age),
+                  systems, List.of(ROOTS.get(mesh.isWorld() ? 1 : 0)), color, rgb, age),
               age);
-      playback[index] = current;
+      playback.put(palette, current);
     } else {
       current.simulation.advance(age - current.age);
       current.age = age;

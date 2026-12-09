@@ -1,5 +1,7 @@
 apply from: rootProject.file('gradle/testing/regression-sources.gradle')
 
+def production = rootProject.remappedMinecraft && rootProject.regressionPackaged
+
 loom {
     mods {
         portalix_regression {
@@ -7,17 +9,12 @@ loom {
             sourceSet sourceSets.regressionClient
         }
     }
-    runs {
+    if (!production) runs {
         regressionClient {
             client()
             source sourceSets.regressionClient
             runDir regressionRunDirectory.get().asFile.absolutePath
-            property 'portalix.test.profile', rootProject.regressionProfileId
-            property 'portalix.test.clientTest', rootProject.regressionClientTestSelection
-            property 'portalix.test.diagnostics', rootProject.regressionDiagnostics
-            property 'portalix.test.shaderPack', rootProject.regressionShaderPack.name
-            property 'portalix.test.reportDir', regressionReportDirectory.get().asFile.absolutePath
-            rootProject.regressionEnvironmentProperties.each { name, value -> property name, value }
+            regressionClientProperties(false).each { name, value -> property name, value }
             vmArgs '-Xmx6G'
             programArgs '--offlineDeveloperMode'
             ideConfigGenerated false
@@ -26,16 +23,7 @@ loom {
             client()
             source sourceSets.regressionClient
             runDir benchmarkRunDirectory.get().asFile.absolutePath
-            property 'portalix.test.profile', rootProject.regressionProfileId
-            property 'portalix.test.clientTest', rootProject.regressionBenchmarkSelection
-            property 'portalix.test.diagnostics', rootProject.regressionDiagnostics
-            property 'portalix.test.shaderPack', rootProject.regressionShaderPack.name
-            property 'portalix.test.reportDir', benchmarkReportDirectory.get().asFile.absolutePath
-            ['benchmarkRenderDistance', 'pregeneratedRegions'].each { name ->
-                def value = rootProject.providers.gradleProperty(name).orNull
-                if (value != null) property "portalix.test.${name}", value
-            }
-            rootProject.regressionEnvironmentProperties.each { name, value -> property name, value }
+            regressionClientProperties(true).each { name, value -> property name, value }
             vmArgs '-Xmx6G'
             programArgs '--offlineDeveloperMode'
             ideConfigGenerated false
@@ -43,24 +31,26 @@ loom {
     }
 }
 
-if (rootProject.regressionProfile.loader == 'fabric') {
+if (!production && rootProject.regressionProfile.loader == 'fabric') {
+    if (rootProject.remappedMinecraft) loom.createRemapConfigurations(sourceSets.regressionClient)
+    def optionalMod = rootProject.remappedMinecraft ? 'modRegressionClientRuntimeOnly' : 'regressionClientRuntimeOnly'
     dependencies {
+        if (rootProject.regressionAsyncParticles)
+            add(optionalMod, "maven.modrinth:asyncparticles:${rootProject.asyncparticles_version}")
         if (rootProject.regressionProfile.renderer != 'native')
-            regressionClientRuntimeOnly "maven.modrinth:sodium:${rootProject.sodium_version}"
+            add(optionalMod, "maven.modrinth:sodium:${rootProject.regressionSodiumVersion}")
         if (rootProject.regressionProfile.renderer == 'sodium-iris')
-            regressionClientRuntimeOnly "maven.modrinth:iris:${rootProject.iris_version}"
+            add(optionalMod, "maven.modrinth:iris:${rootProject.regressionIrisVersion}")
     }
 }
 
-tasks.named('runRegressionClient') {
+tasks.matching { it.name == 'runRegressionClient' }.configureEach {
     timeout = java.time.Duration.ofMinutes(45)
     dependsOn 'prepareRegressionClient'
     mustRunAfter 'test', 'clientTest', 'testServer'
 }
-tasks.named('runBenchmarkClient') {
+tasks.matching { it.name == 'runBenchmarkClient' }.configureEach {
     timeout = java.time.Duration.ofMinutes(45)
     dependsOn 'prepareBenchmarkClient'
     mustRunAfter 'runRegressionClient'
 }
-
-apply from: rootProject.file('gradle/testing/fabric-gametest.gradle')

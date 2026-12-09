@@ -1,9 +1,10 @@
 package dev.portalix.client.mixin.scene;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.render.ParticleViewDistance;
 import net.minecraft.client.Camera;
@@ -22,23 +23,17 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class PortalParticleExtractionMixin {
   @Shadow @Final @Mutable private QuadParticleRenderState particleTypeRenderState;
 
-  @WrapOperation(
+  @ModifyExpressionValue(
       method = "extractRenderState",
       at =
           @At(
               value = "INVOKE",
               target = "Lnet/minecraft/client/renderer/culling/Frustum;pointInFrustum(DDD)Z"))
   private boolean portalix$viewDistance(
-      Frustum frustum,
-      double x,
-      double y,
-      double z,
-      Operation<Boolean> original,
+      boolean insideFrustum,
       @Local(argsOnly = true) Camera camera,
       @Local SingleQuadParticle particle) {
-    return camera.position().distanceToSqr(x, y, z)
-            <= ((ParticleViewDistance) particle).portalix$viewDistanceSquared()
-        && original.call(frustum, x, y, z);
+    return insideFrustum && ((ParticleViewDistance) particle).portalix$withinViewDistance(camera.position());
   }
 
   @WrapMethod(method = "extractRenderState")
@@ -46,7 +41,7 @@ abstract class PortalParticleExtractionMixin {
       Frustum frustum, Camera camera, float partial, Operation<ParticleGroupRenderState> original) {
     if (!PortalSceneManager.isPortalView()) return original.call(frustum, camera, partial);
     var primary = particleTypeRenderState;
-    particleTypeRenderState = PortalSceneManager.particleState((QuadParticleGroup) (Object) this);
+    particleTypeRenderState = PortalSceneFrame.particleState((QuadParticleGroup) (Object) this);
     particleTypeRenderState.clear();
     try {
       return original.call(frustum, camera, partial);

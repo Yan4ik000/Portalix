@@ -17,12 +17,17 @@ public record PortalCameraViewDemandPayload(
   public static final Type<PortalCameraViewDemandPayload> TYPE =
       new Type<>(PortalixMod.id("portal_camera_view_demand"));
   public static final StreamCodec<RegistryFriendlyByteBuf, PortalCameraViewDemandPayload> CODEC =
-      StreamCodec.composite(
-          PortalViewDemandPayload.CODEC, PortalCameraViewDemandPayload::views,
-          ByteBufCodecs.VAR_INT, PortalCameraViewDemandPayload::detachedDistance,
-          PayloadCodecs.LINK_ID.apply(ByteBufCodecs.list(PortalViewLimits.CAMERA_DEPTH + 1)),
-          PortalCameraViewDemandPayload::waitingPath,
-          PortalCameraViewDemandPayload::new);
+      codec(PortalViewDemandPayload.CODEC);
+
+  static StreamCodec<RegistryFriendlyByteBuf, PortalCameraViewDemandPayload> codec(
+      StreamCodec<RegistryFriendlyByteBuf, PortalViewDemandPayload> viewCodec) {
+    return StreamCodec.composite(
+        viewCodec, PortalCameraViewDemandPayload::views,
+        ByteBufCodecs.VAR_INT, PortalCameraViewDemandPayload::detachedDistance,
+        PayloadCodecs.LINK_ID.apply(ByteBufCodecs.list(PortalViewLimits.CAMERA_DEPTH + 1)),
+        PortalCameraViewDemandPayload::waitingPath,
+        PortalCameraViewDemandPayload::new);
+  }
 
   public PortalCameraViewDemandPayload {
     detachedDistance = Math.clamp(detachedDistance, 0, PortalCameraDistance.MAX_MODDED_LOADING_DISTANCE);

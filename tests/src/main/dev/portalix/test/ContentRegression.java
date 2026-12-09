@@ -102,7 +102,7 @@ final class ContentRegression {
     var input = CraftingInput.of(3, 3, stacks);
     var recipe = world.level.getServer().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, world.level);
     check(recipe.isPresent(), "No crafting recipe accepts the ingredients for " + result);
-    var output = recipe.orElseThrow().value().assemble(input);
+    var output = RegressionVanilla.craft(recipe.orElseThrow().value(), input, world.level);
     check(output.is(result) && output.getCount() == 1, "Crafting produced the wrong item for " + result);
     return output;
   }

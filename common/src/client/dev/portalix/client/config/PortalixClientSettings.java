@@ -1,7 +1,9 @@
 package dev.portalix.client.config;
 
 import static dev.portalix.portal.PortalViewLimits.DEFAULT_PREVIEW_RADIUS;
+import static dev.portalix.portal.PortalViewLimits.DEFAULT_RECURSION_DEPTH;
 import static dev.portalix.portal.PortalViewLimits.MAX_PREVIEW_RADIUS;
+import static dev.portalix.portal.PortalViewLimits.MAX_RECURSION_DEPTH;
 import static dev.portalix.portal.PortalViewLimits.MIN_PREVIEW_RADIUS;
 
 import com.google.gson.Gson;
@@ -24,11 +26,12 @@ public record PortalixClientSettings(
     boolean showPortalCrosshair,
     int ownPortalRenderDistance,
     int otherPortalRenderDistance,
+    int portalRecursionDepth,
     boolean portalAmbientSound) {
   private static final Logger LOGGER = LogUtils.getLogger();
   private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
   private static final PortalixClientSettings DEFAULTS =
-      new PortalixClientSettings(true, DEFAULT_PREVIEW_RADIUS, DEFAULT_PREVIEW_RADIUS, true);
+      new PortalixClientSettings(true, DEFAULT_PREVIEW_RADIUS, DEFAULT_PREVIEW_RADIUS, DEFAULT_RECURSION_DEPTH, true);
   private static final Codec<PortalixClientSettings> CODEC = RecordCodecBuilder.create(instance ->
       instance.group(
           Codec.BOOL.optionalFieldOf("showPortalCrosshair", DEFAULTS.showPortalCrosshair)
@@ -37,6 +40,8 @@ public record PortalixClientSettings(
               .forGetter(PortalixClientSettings::ownPortalRenderDistance),
           Codec.INT.optionalFieldOf("otherPortalRenderDistance", DEFAULT_PREVIEW_RADIUS)
               .forGetter(PortalixClientSettings::otherPortalRenderDistance),
+          Codec.INT.optionalFieldOf("portalRecursionDepth", DEFAULT_RECURSION_DEPTH)
+              .forGetter(PortalixClientSettings::portalRecursionDepth),
           Codec.BOOL.optionalFieldOf("portalAmbientSound", DEFAULTS.portalAmbientSound)
               .forGetter(PortalixClientSettings::portalAmbientSound))
           .apply(instance, PortalixClientSettings::new));
@@ -44,6 +49,7 @@ public record PortalixClientSettings(
   private static Path file;
 
   public PortalixClientSettings {
+    portalRecursionDepth = Math.clamp(portalRecursionDepth, 0, MAX_RECURSION_DEPTH);
     ownPortalRenderDistance = Math.clamp(ownPortalRenderDistance, MIN_PREVIEW_RADIUS, MAX_PREVIEW_RADIUS);
     otherPortalRenderDistance = Math.clamp(otherPortalRenderDistance, MIN_PREVIEW_RADIUS, MAX_PREVIEW_RADIUS);
   }

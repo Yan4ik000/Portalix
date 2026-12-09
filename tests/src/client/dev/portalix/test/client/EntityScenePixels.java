@@ -184,7 +184,11 @@ final class EntityScenePixels {
       }
     }
     int minimum = kind == EntitySystemFixture.Kind.CHICKEN ? 20 : 6;
-    check(body != null && body.pixels() >= minimum && body.bounds().width() >= 3 && body.bounds().height() >= 3
+    // A horizontal or foreshortened arrow shaft can cover only one or two rows of pixels.
+    boolean extent = body != null && (kind == EntitySystemFixture.Kind.ARROW
+        ? Math.max(body.bounds().width(), body.bounds().height()) >= 3
+        : Math.min(body.bounds().width(), body.bounds().height()) >= 3);
+    check(extent && body.pixels() >= minimum
         && body.luminanceDeviation() > 3
         && body.pixels() > backgroundNoise * region.area() * 3,
         "Native " + kind + " has no coherent textured central foreground distinct from its local background: " + body);

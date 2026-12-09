@@ -1,5 +1,6 @@
 package dev.portalix.test;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import static dev.portalix.test.ServerRegressionSuite.check;
 
 import dev.portalix.PortalixMod;
@@ -14,12 +15,12 @@ import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalLinkId;
 import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.network.portal.PortalViewDemandPayload;
+import dev.portalix.network.portal.PortalViewSettingsPayload;
 import dev.portalix.server.portal.PortalClosureResolver;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.server.portal.GunPortalRegistry;
 import dev.portalix.server.portal.PortalChunkTracker;
-import dev.portalix.world.chunk.PortalLoadingObservers;
-import dev.portalix.world.chunk.WarmColumnAccess;
+import dev.portalix.server.portal.PortalWarmTickets;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.FullChunkStatus;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -33,7 +34,6 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.chicken.Chicken;
@@ -55,7 +55,7 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
   private final BlockPos marker = new BlockPos(1032, 105, 1032);
   private int started = -1;
   private boolean released;
-  private final WarmColumnAccess warmLoading;
+  private final PortalWarmTickets warmTickets = new PortalWarmTickets();
   private int warmHolders;
   private int firstReleaseTick;
   private PortalObserverRegression observers;
@@ -63,7 +63,6 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
   ChunkLifecycleRegression(RegressionWorld world) {
     this.world = world;
     noGravity = world.player.isNoGravity();
-    warmLoading = ((PortalLoadingObservers) world.level.getChunkSource().chunkMap.getDistanceManager()).portalix$warmColumns();
     registry = new GunPortalRegistry(world.level.getServer());
     tracker = new PortalChunkTracker(registry);
     verifyCameraFrames();
@@ -113,24 +112,32 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
           world.player.setPos(144, 104, 120);
         }
         var demand = new PortalViewDemandPayload(path.stream().map(PortalLinkId::fromLink).toList(), List.of());
+        int requested = PortalViewLimits.MAX_PREVIEW_RADIUS;
+        probe.requestViewSettings(world.player, new PortalViewSettingsPayload(requested, requested));
         probe.requestViews(world.player, demand);
         probe.tick(world.level.getServer());
-        var distant = ChunkPos.containing(BlockPos.containing(PortalViewLimits.origin(path.getLast().exit().endpoint())));
+        var distant = ChunkPositions.containing(BlockPos.containing(PortalViewLimits.origin(path.getLast().exit().endpoint())));
         var visible = PlayerPortalVisibility.of(world.player);
-        check(visible.simulationChunks().contains(distant.pack()) == reachable,
+        check(visible.simulationChunks().contains(ChunkPositions.pack(distant)) == reachable,
             "Camera demand ignored the first linked eye sample or physical reach: reachable=" + reachable);
-        check(visible.chunks().contains(distant.pack()) == reachable,
+        check(visible.chunks().contains(ChunkPositions.pack(distant)) == reachable,
             "A camera frame's delivered terrain ignored its physical reach");
+        var chunkMap = (ChunkMapAccessor) world.level.getChunkSource().chunkMap;
+        int serverRadius = chunkMap.portalix$playerViewDistance(world.player);
+        long edge = ChunkPositions.pack(ChunkPositions.x(distant) + serverRadius, ChunkPositions.z(distant));
+        check(visible.chunks().contains(edge) == reachable, "The portal preview did not reach the effective view distance");
+        long outside = ChunkPositions.pack(ChunkPositions.x(distant) + serverRadius + 2, ChunkPositions.z(distant));
+        check(!visible.chunks().contains(outside), "The portal preview exceeded the server view distance");
         var tickets = world.level.getChunkSource().getDataStorage().computeIfAbsent(TicketStorage.TYPE);
         var type = BuiltInRegistries.TICKET_TYPE.getValue(PortalixMod.id("portal_simulation"));
-        check(tickets.getTickets(distant.pack()).stream().anyMatch(ticket -> ticket.getType() == type) == reachable,
+        check(tickets.getTickets(ChunkPositions.pack(distant)).stream().anyMatch(ticket -> ticket.getType() == type) == reachable,
             "A camera frame's native simulation ticket ignored its physical reach");
         if (reachable) {
           world.player.setPos(144, 104, 200);
           probe.clientTickEnded(world.player);
           probe.requestViews(world.player, demand);
           probe.tick(world.level.getServer());
-          check(visible.simulationChunks().contains(distant.pack()),
+          check(visible.simulationChunks().contains(ChunkPositions.pack(distant)),
               "Moving the body discarded an already authorized third-person camera frame");
           var state = EntityPortalState.of(world.player);
           state.cameraHistory().shifted(world.player.tickCount, new Vec3(0, 1, 0));
@@ -140,22 +147,22 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
           probe.tick(world.level.getServer());
           check(state.eyeCorrection(world.player.tickCount).equals(Vec3.ZERO),
               "An ordinary teleport retained the old camera's eye correction");
-          check(!visible.simulationChunks().contains(distant.pack()),
+          check(!visible.simulationChunks().contains(ChunkPositions.pack(distant)),
               "An ordinary teleport retained the previous camera frame");
           world.player.setPos(144, 104, 100);
           probe.resetCamera(world.player);
           probe.requestViews(world.player, demand);
           probe.tick(world.level.getServer());
-          check(!visible.simulationChunks().contains(distant.pack()),
+          check(!visible.simulationChunks().contains(ChunkPositions.pack(distant)),
               "An out-of-reach camera demand was accepted at a new position");
           world.player.setPos(144, 104, 144);
           probe.clientTickEnded(world.player);
           probe.tick(world.level.getServer());
-          check(visible.simulationChunks().contains(distant.pack()),
+          check(visible.simulationChunks().contains(ChunkPositions.pack(distant)),
               "A pending camera frame was not reconsidered as the body came within reach");
           PortalClosureResolver.updateLinks(world.level, List.of());
           probe.tick(world.level.getServer());
-          check(!visible.simulationChunks().contains(distant.pack()),
+          check(!visible.simulationChunks().contains(ChunkPositions.pack(distant)),
               "Removing the portals retained a camera simulation region");
         }
       }
@@ -192,21 +199,12 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
     check(now - started < 1000, "Portal terrain did not finish its load and release lifecycle");
     tracker.tick(world.level.getServer());
     if (!released) {
-      if (!world.level.areEntitiesActuallyLoadedAndTicking(destination)) {
-        var chunks = (ChunkMapAccessor) world.level.getChunkSource().chunkMap;
-        var holder = chunks.portalix$getVisibleChunk(destination.pack());
-        if (holder == null) return false;
-        // GameTest ticks are unpaced. Wait for the work scheduled by the portal's ticket.
-        var ticking = holder.getEntityTickingChunkFuture();
-        world.level.getServer().managedBlock(ticking::isDone);
-        if (!ticking.join().isSuccess() || !world.level.isPositionEntityTicking(marker)) return false;
-        world.level.waitForEntities(destination, 0);
-      }
+      if (!world.awaitEntityTicking(destination)) return false;
       check(world.level.getBlockState(marker).is(Blocks.GOLD_BLOCK), "Remote terrain lost its block edit");
       check(!PlayerPortalVisibility.of(world.player).eyes().isEmpty(), "Linked portal did not observe its exit terrain");
       verifySpectatorTickets();
-      warmLoading.portalix$retainColumn(destination.pack());
-      warmLoading.portalix$retainColumn(destination.pack());
+      warmTickets.retain(world.level, ChunkPositions.pack(destination));
+      warmTickets.retain(world.level, ChunkPositions.pack(destination));
       warmHolders = 2;
       verifySoundDelivery();
       released = true;
@@ -215,20 +213,26 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
     check(PortalTopology.links(world.level).isEmpty(), "Reset left a portal pair active");
     if (warmHolders > 0) {
       var manager = world.level.getChunkSource().chunkMap.getDistanceManager();
-      if (manager.getChunkLevel(destination.pack(), false) < ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING)) return false;
-      check(manager.getChunkLevel(destination.pack(), false) == ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING)
-              && world.level.getChunkSource().getChunkNow(destination.x(), destination.z()) != null,
+      if (manager.getChunkLevel(ChunkPositions.pack(destination), false) < ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING)) return false;
+      check(manager.getChunkLevel(ChunkPositions.pack(destination), false) == ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING)
+              && world.level.getChunkSource().getChunkNow(ChunkPositions.x(destination), ChunkPositions.z(destination)) != null,
           "An already delivered column unloaded before its last observer released it");
+      var storage = world.level.getChunkSource().getDataStorage().computeIfAbsent(TicketStorage.TYPE);
+      var warmType = BuiltInRegistries.TICKET_TYPE.getValue(PortalixMod.id("portal_warm"));
+      check(warmType != null && !warmType.doesSimulate()
+              && storage.getTickets(ChunkPositions.pack(destination)).stream()
+                  .filter(ticket -> ticket.getType() == warmType).count() == 1,
+          "Warm observers did not share one loading-only ticket");
       if (warmHolders == 2 || now > firstReleaseTick + 3) {
-        warmLoading.portalix$releaseColumn(destination.pack());
+        warmTickets.release(world.level, ChunkPositions.pack(destination));
         warmHolders--;
         firstReleaseTick = now;
       }
       return false;
     }
     if (!PlayerPortalVisibility.of(world.player).chunks().isEmpty()
-        || world.level.getChunkSource().getChunkNow(destination.x(), destination.z()) != null) return false;
-    world.level.getChunk(destination.x(), destination.z());
+        || world.level.getChunkSource().getChunkNow(ChunkPositions.x(destination), ChunkPositions.z(destination)) != null) return false;
+    world.level.getChunk(ChunkPositions.x(destination), ChunkPositions.z(destination));
     check(world.level.getBlockState(marker).is(Blocks.GOLD_BLOCK), "Chunk unload and reload lost the world edit");
     observers = new PortalObserverRegression(world);
     return false;
@@ -244,12 +248,12 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
     var type = BuiltInRegistries.TICKET_TYPE.getValue(PortalixMod.id("portal_simulation"));
     check(type != null, "Portal simulation ticket is unregistered");
     try {
-      check(tickets.getTickets(destination.pack()).stream().anyMatch(ticket -> ticket.getType() == type),
+      check(tickets.getTickets(ChunkPositions.pack(destination)).stream().anyMatch(ticket -> ticket.getType() == type),
           "Active player did not hold a portal simulation ticket");
       level.getGameRules().set(rule, false, server);
       world.player.setGameMode(GameType.SPECTATOR);
       tracker.tick(server);
-      check(tickets.getTickets(destination.pack()).stream().noneMatch(ticket -> ticket.getType() == type),
+      check(tickets.getTickets(ChunkPositions.pack(destination)).stream().noneMatch(ticket -> ticket.getType() == type),
           "Spectator retained a portal simulation ticket with chunk generation disabled");
       check(!PlayerPortalVisibility.of(world.player).eyes().isEmpty(),
           "Disabling spectator generation also removed the existing portal view");
@@ -280,7 +284,7 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
         "The remote sound fixture must be untracked by its recipient");
 
     long seed = 0x706f7274616cL;
-    var sound = SoundEvents.CHICKEN_STEP;
+    var sound = RegressionVanilla.chickenStepSound();
     world.level.playSeededSound(null, chicken, sound, SoundSource.NEUTRAL, .8F, 1.25F, seed);
     var remote = sounds(seed);
     check(remote.size() == 1 && remote.getFirst() instanceof ClientboundSoundPacket,
@@ -330,7 +334,7 @@ final class ChunkLifecycleRegression implements ServerRegressionSuite.Scenario {
     try {
       if (observers != null) observers.close();
       while (warmHolders > 0) {
-        warmLoading.portalix$releaseColumn(destination.pack());
+        warmTickets.release(world.level, ChunkPositions.pack(destination));
         warmHolders--;
       }
       tracker.close();

@@ -3,6 +3,7 @@ package dev.portalix.test;
 import static dev.portalix.test.ServerRegressionSuite.check;
 import static dev.portalix.test.ServerRegressionSuite.near;
 
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.camera.PortalLookAngles;
 import dev.portalix.portal.placement.PortalSurface;
@@ -12,16 +13,21 @@ import dev.portalix.portal.query.PortalRaycast;
 import dev.portalix.server.portal.PortalClosureResolver;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.AttackRange;
+import net.minecraft.world.item.component.KineticWeapon;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -30,8 +36,17 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-final class CombatRegression implements ServerRegressionSuite.Scenario {
-  private enum Mode { NORMAL, SPRINT, SWEEP, STAB, SHIELD_FRONT, SHIELD_BACK, OCCLUDED_SHORTCUT }
+public final class CombatRegression implements ServerRegressionSuite.Scenario {
+  private static final ScopedValue<Boolean> RESTRICT_INTERACTION = ScopedValue.newInstance();
+
+  public static boolean restrictInteraction() {
+    return RESTRICT_INTERACTION.isBound();
+  }
+
+  private enum Mode {
+    NORMAL, SPRINT, SWEEP, STAB, STAB_BEFORE_MINIMUM, STAB_AFTER_MAXIMUM, STAB_COVER,
+    KINETIC, SHIELD_FRONT, SHIELD_BACK, OCCLUDED_SHORTCUT
+  }
 
   private record Hit(float damage, Vec3 velocity, float sweepDamage, Vec3 sweepVelocity) {}
 
@@ -45,9 +60,36 @@ final class CombatRegression implements ServerRegressionSuite.Scenario {
 
   CombatRegression(RegressionWorld world) {
     this.world = world;
+    world.player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+    respectsIndependentInteractionRestrictions();
     interactionStopsAtThirdEntrance();
     weaponMarginRespectsCover();
     staleLookCanStillReachTheExposedPartOfATarget();
+  }
+
+  private void respectsIndependentInteractionRestrictions() {
+    var entrance = world.endpoint(Direction.NORTH, new Vec3(144, 106, 144));
+    var exit = world.endpoint(Direction.SOUTH, new Vec3(192, 106, 192));
+    var link = world.link(entrance, exit);
+    world.surface(entrance, Blocks.STONE.defaultBlockState(), Blocks.AIR.defaultBlockState());
+    world.surface(exit, Blocks.STONE.defaultBlockState(), Blocks.AIR.defaultBlockState());
+    world.publish(link);
+    var player = world.player;
+    PlayerPortalVisibility.of(player).ready(link);
+    player.snapTo(entrance.center().add(0, -player.getEyeHeight(), -1), 0, 0);
+    var block = BlockPos.containing(exit.center().add(0, 0, 1));
+    var body = AABB.ofSize(exit.center().add(0, 0, 1), .5, .5, .5);
+    var weapon = new ItemStack(Items.IRON_SWORD);
+    check(player.isWithinBlockInteractionRange(block, 0)
+            && player.isWithinEntityInteractionRange(body, 0)
+            && RegressionVanilla.isWithinAttackRange(player, weapon, body),
+        "The restriction fixture must be reachable through the portal");
+    ScopedValue.where(RESTRICT_INTERACTION, true).run(() -> {
+      check(!player.isWithinBlockInteractionRange(block, 0), "Portal reach ignored a block range limit");
+      check(!player.isWithinEntityInteractionRange(body, 0), "Portal reach ignored an entity range limit");
+      check(!RegressionVanilla.isWithinAttackRange(player, weapon, body), "Portal reach overrode an independent attack veto");
+    });
+    world.reset();
   }
 
   private void staleLookCanStillReachTheExposedPartOfATarget() {
@@ -66,19 +108,19 @@ final class CombatRegression implements ServerRegressionSuite.Scenario {
     world.block(cover, Blocks.SMOOTH_STONE_SLAB.defaultBlockState());
     ItemStack weapon = new ItemStack(Items.IRON_SWORD);
     weapon.set(DataComponents.ATTACK_RANGE, new AttackRange(0, 4, 0, 4, 0, 1));
-    check(player.isWithinAttackRange(weapon, target, 0),
+    check(RegressionVanilla.isWithinAttackRange(player, weapon, target),
         "The aimed attack did not see the target above the slab");
     player.setYRot(90);
-    check(player.isWithinAttackRange(weapon, target, 0),
+    check(RegressionVanilla.isWithinAttackRange(player, weapon, target),
         "A stale server look lost the narrow exposed part of the hitbox");
     weapon.set(DataComponents.ATTACK_RANGE, new AttackRange(0, 3, 0, 3, 0, 1));
-    check(!player.isWithinAttackRange(weapon, target, 0),
+    check(!RegressionVanilla.isWithinAttackRange(player, weapon, target),
         "An exposed hitbox bypassed the weapon's reach");
 
     weapon.set(DataComponents.ATTACK_RANGE, new AttackRange(0, 4, 0, 4, 0, 1));
     world.block(cover, Blocks.STONE.defaultBlockState());
     world.block(cover.above(), Blocks.STONE.defaultBlockState());
-    check(!player.isWithinAttackRange(weapon, target, 0),
+    check(!RegressionVanilla.isWithinAttackRange(player, weapon, target),
         "A stale server look accepted an attack through full cover");
     world.reset();
   }
@@ -155,12 +197,25 @@ final class CombatRegression implements ServerRegressionSuite.Scenario {
     float health = target.getHealth();
     float nearbyHealth = nearby.getHealth();
     world.player.setSprinting(mode == Mode.SPRINT);
-    if (mode == Mode.STAB)
-      world.player.stabAttack(EquipmentSlot.MAINHAND, target, 4, true, true, false);
-    else world.player.attack(target);
+    if (mode == Mode.STAB) {
+      stabAndDeflectFireball();
+    } else if (blockedStab(mode)) {
+      stab();
+    } else if (mode == Mode.KINETIC) {
+      var position = target.position();
+      target.setPos(position.add(.19, 0, 0));
+      target.baseTick();
+      target.setPos(position);
+      target.baseTick();
+      var weapon = world.player.getMainHandItem();
+      world.player.startUsingItem(InteractionHand.MAIN_HAND);
+      weapon.onUseTick(world.level, world.player, weapon.getUseDuration(world.player));
+      world.player.stopUsingItem();
+    } else world.player.attack(target);
     var hit = new Hit(health - target.getHealth(), target.getDeltaMovement(),
         nearbyHealth - nearby.getHealth(), nearby.getDeltaMovement());
-    if (mode == Mode.SHIELD_FRONT) check(hit.damage() == 0, "A facing shield did not block the attack");
+    if (mode == Mode.SHIELD_FRONT || blockedStab(mode))
+      check(hit.damage() == 0, "The native attack did not respect " + mode + ", throughPortal=" + throughPortal);
     else check(hit.damage() > 0, "The ready attacker did not damage its target: " + mode);
     if (mode == Mode.SWEEP) check(hit.sweepDamage() > 0, "The sword sweep missed the nearby target");
 
@@ -178,6 +233,29 @@ final class CombatRegression implements ServerRegressionSuite.Scenario {
     return modeIndex == Mode.values().length;
   }
 
+  private void stabAndDeflectFireball() {
+    var projectile = new LargeFireball(world.level, target, Vec3.Z_AXIS, 1);
+    var position = target.position().add(1.2, world.player.getEyeHeight() - .45, 0);
+    projectile.snapTo(position, 17, -11);
+    projectile.yRotO = 21;
+    projectile.xRotO = -15;
+    world.add(projectile);
+
+    stab();
+
+    check(projectile.getOwner() == world.player, "Native spear deflection did not transfer projectile ownership");
+    near(projectile.getDeltaMovement(), Vec3.X_AXIS, 1e-6,
+        "Native spear deflection used the wrong aim direction, throughPortal=" + throughPortal);
+    check(projectile.getYRot() == 17 && projectile.getXRot() == -11
+            && projectile.yRotO == 21 && projectile.xRotO == -15,
+        "Native spear deflection reset the projectile's rotation history");
+  }
+
+  private void stab() {
+    world.player.connection.handlePlayerAction(new ServerboundPlayerActionPacket(
+        ServerboundPlayerActionPacket.Action.STAB, BlockPos.ZERO, Direction.DOWN));
+  }
+
   private void prepare() {
     var mode = Mode.values()[modeIndex];
     var entrance = world.endpoint(Direction.NORTH, new Vec3(144, 106, 144));
@@ -185,7 +263,8 @@ final class CombatRegression implements ServerRegressionSuite.Scenario {
     var exit = world.endpoint(Direction.EAST, occludedShortcut ? new Vec3(141, 106, 143) : new Vec3(192, 106, 192));
     var link = world.link(entrance, exit);
     Vec3 source = entrance.center().add(entrance.normal().scale(occludedShortcut ? 1.8 : 1.1)).subtract(0, 1.6, 0);
-    Vec3 exitOffset = exit.normal().scale(occludedShortcut ? .6 : 1.2).subtract(0, 1.6, 0);
+    double targetDepth = occludedShortcut ? .6 : mode == Mode.STAB_COVER ? 1.5 : 1.2;
+    Vec3 exitOffset = exit.normal().scale(targetDepth).subtract(0, 1.6, 0);
     Vec3 virtualSource = link.transform().point(source);
     Vec3 playerFeet;
     Vec3 targetFeet;
@@ -229,10 +308,19 @@ final class CombatRegression implements ServerRegressionSuite.Scenario {
     player.setItemSlot(EquipmentSlot.MAINHAND, switch (mode) {
       case SWEEP -> new ItemStack(Items.IRON_SWORD);
       case STAB -> new ItemStack(Items.IRON_SPEAR);
+      case STAB_BEFORE_MINIMUM -> spearWithRange(3, 5);
+      case STAB_AFTER_MAXIMUM -> spearWithRange(0, 1.75F);
+      case STAB_COVER -> spearWithRange(0, 5);
+      case KINETIC -> kineticSpear();
       default -> ItemStack.EMPTY;
     });
     target = zombie(targetFeet);
     nearby = zombie(targetFeet.add(exit.right().scale(.8)));
+    if (mode == Mode.STAB_COVER) {
+      var cover = BlockPos.containing(targetFeet.subtract(exit.normal()).add(0, player.getEyeHeight(), 0));
+      world.block(cover, Blocks.STONE.defaultBlockState());
+      world.block(cover.below(), Blocks.STONE.defaultBlockState());
+    }
     if (occludedShortcut && throughPortal) {
       player.setYRot(90);
       var selected = PortalInteractionPath.attack(player, player.getMainHandItem(), target.getBoundingBox(), 3);
@@ -257,6 +345,25 @@ final class CombatRegression implements ServerRegressionSuite.Scenario {
 
   private static boolean shield(Mode mode) {
     return mode == Mode.SHIELD_FRONT || mode == Mode.SHIELD_BACK;
+  }
+
+  private static boolean blockedStab(Mode mode) {
+    return mode == Mode.STAB_BEFORE_MINIMUM || mode == Mode.STAB_AFTER_MAXIMUM || mode == Mode.STAB_COVER;
+  }
+
+  private static ItemStack spearWithRange(float minimum, float maximum) {
+    var spear = new ItemStack(Items.IRON_SPEAR);
+    spear.set(DataComponents.ATTACK_RANGE, new AttackRange(minimum, maximum, minimum, maximum, 0, 1));
+    return spear;
+  }
+
+  private static ItemStack kineticSpear() {
+    var spear = new ItemStack(Items.IRON_SPEAR);
+    var relativeSpeed = KineticWeapon.Condition.ofRelativeSpeed(10, 2.5F);
+    spear.set(DataComponents.KINETIC_WEAPON, new KineticWeapon(
+        10, 0, Optional.empty(), relativeSpeed, relativeSpeed, 0, 1,
+        Optional.empty(), Optional.empty()));
+    return spear;
   }
 
   private void floor(Vec3 feet) {

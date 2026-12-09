@@ -1,24 +1,27 @@
-plugins {
-    id 'net.fabricmc.fabric-loom'
-}
+apply plugin: rootProject.fabricLoomPlugin
 
 loom {
-    accessWidenerPath = new File(rootProject.minecraftSourcesDir, 'common/main/resources/portalix.accesswidener')
+    accessWidenerPath = rootProject.minecraftSourceFile('common/main/resources/portalix.accesswidener')
     splitEnvironmentSourceSets()
 }
 
 dependencies {
     minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    if (rootProject.remappedMinecraft) {
+        mappings loom.officialMojangMappings()
+        compileOnly "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+    }
     compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7'
     compileOnly 'io.github.llamalad7:mixinextras-common:0.5.5'
-    clientCompileOnly "maven.modrinth:sodium:${rootProject.sodium_version}"
-    clientCompileOnly "maven.modrinth:iris:${rootProject.iris_version}"
-    clientCompileOnly "maven.modrinth:asyncparticles:${rootProject.asyncparticles_version}"
+    def optionalMod = rootProject.remappedMinecraft ? 'modClientCompileOnly' : 'clientCompileOnly'
+    add(optionalMod, "maven.modrinth:sodium:${rootProject.sodium_version}")
+    add(optionalMod, "maven.modrinth:iris:${rootProject.iris_version}")
+    add(optionalMod, "maven.modrinth:asyncparticles:${rootProject.asyncparticles_version}")
 }
 
-rootProject.addMinecraftSources(sourceSets.client, 'common/src/compat')
+apply from: rootProject.file('gradle/render-compat.gradle')
 
-tasks.named('jar') {
+tasks.matching { it.name in ['jar', 'remapJar'] }.configureEach {
     enabled = false
 }
 

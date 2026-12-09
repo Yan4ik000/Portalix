@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -46,7 +47,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /** An isolated server-owned render laboratory; setup teleports are outside the observed action. */
-final class PortalSystemFixture implements AutoCloseable {
+final class PortalSystemFixture implements PortalFallingViewCase.Fixture {
   record Marker(AABB bounds, FrameCapture.Material material) {}
   record Nested(UUID gun, Arrangement arrangement) {}
   record ClipSentinel(AABB bounds, List<BlockPos> blocks, List<BlockPos> lightProbes, List<BlockPos> lights) {
@@ -115,6 +116,7 @@ final class PortalSystemFixture implements AutoCloseable {
   private final List<ItemStack> inventory = new ArrayList<>();
   private final int previousSlot;
   private final ItemStack previousChest;
+  private final ItemStack previousHead;
   private final Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
   private final Map<BlockPos, BlockState> materialBefore = new LinkedHashMap<>();
   private final List<Entity> entities = new ArrayList<>();
@@ -137,6 +139,7 @@ final class PortalSystemFixture implements AutoCloseable {
     previousPoseScale = PortalPassagePose.scale(player);
     previousSlot = player.getInventory().getSelectedSlot();
     previousChest = player.getItemBySlot(EquipmentSlot.CHEST).copy();
+    previousHead = player.getItemBySlot(EquipmentSlot.HEAD).copy();
     for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++)
       inventory.add(player.getInventory().getItem(slot).copy());
     var session = PortalServerEventsAccessor.portalix$session();
@@ -153,19 +156,7 @@ final class PortalSystemFixture implements AutoCloseable {
   }
 
   Arrangement prepare(Direction entryFace, Direction exitFace, float exitRoll, double eyeDistance, int exitOffset) {
-    requireServerThread();
-    clearArrangement();
-    player.setGameMode(GameType.CREATIVE);
-    player.setDeltaMovement(Vec3.ZERO);
-    player.setShiftKeyDown(false);
-    player.setSprinting(false);
-    PortalPassagePose.set(player, 1);
-    for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++)
-      player.getInventory().setItem(slot, ItemStack.EMPTY);
-    player.getInventory().setItem(0, gun.copy());
-    player.getInventory().setSelectedSlot(1);
-    player.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
-    player.connection.send(new ClientboundSetHeldSlotPacket(1));
+    beginArrangement();
     double ceiling = Math.max(102, Math.ceil(100 + player.getEyeHeight() + eyeDistance - PortalAperture.PLANE_EPSILON));
     var entry = endpoint(new Vec3(originX + .5, entryFace == Direction.UP ? 100 : entryFace == Direction.DOWN ? ceiling : 101,
         originZ), entryFace, 0);
@@ -189,6 +180,8 @@ final class PortalSystemFixture implements AutoCloseable {
     Vec3 eye = entry.center().add(entry.normal().scale(eyeDistance));
     if (entryFace.getAxis() != Direction.Axis.Y) eye = eye.add(0, player.getEyeHeight() - 1, 0);
     Vec3 feet = eye.add(0, -player.getEyeHeight(), 0);
+    if (entryFace.getAxis().isHorizontal())
+      block(BlockPos.containing(feet).below(), Blocks.QUARTZ_BLOCK.defaultBlockState());
     Vec3 aim = eye.add(entry.normal().scale(-5));
     teleport(feet, aim);
     // An abilities packet processed before teleporting can cancel flight at the old grounded position.
@@ -198,6 +191,49 @@ final class PortalSystemFixture implements AutoCloseable {
         .findFirst().orElseThrow().generation();
     current = new Arrangement(entry, exit, feet, aim, markers, generation);
     return current;
+  }
+
+  private void beginArrangement() {
+    requireServerThread();
+    clearArrangement();
+    player.setGameMode(GameType.CREATIVE);
+    player.setDeltaMovement(Vec3.ZERO);
+    player.setShiftKeyDown(false);
+    player.setSprinting(false);
+    PortalPassagePose.set(player, 1);
+    for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++)
+      player.getInventory().setItem(slot, ItemStack.EMPTY);
+    player.getInventory().setItem(0, gun.copy());
+    player.getInventory().setSelectedSlot(1);
+    player.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+    player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+    player.connection.send(new ClientboundSetHeldSlotPacket(1));
+  }
+
+  @Override public Optional<Arrangement> prepareFallingView() {
+    beginArrangement();
+    int x = -4052, z = -2093;
+    var entrance = endpoint(new Vec3(x + .5, 72, z), Direction.UP, 0);
+    var exit = endpoint(new Vec3(x + .5, 128, z), Direction.DOWN, 0);
+    fill(new BlockPos(x - 9, 71, z - 9), new BlockPos(x + 9, 71, z + 9), Blocks.GRASS_BLOCK.defaultBlockState());
+    fill(new BlockPos(x, 72, z - 2), new BlockPos(x, 127, z - 2), Blocks.DIRT.defaultBlockState());
+    fill(new BlockPos(x, 128, z - 2), new BlockPos(x, 128, z), Blocks.GRASS_BLOCK.defaultBlockState());
+    fill(new BlockPos(x, 71, z - 1), new BlockPos(x, 71, z), Blocks.CONCRETE.pick(DyeColor.RED).defaultBlockState());
+    if (!registry.apply(player, gunId, PortalColor.BLUE, entrance, PortalixVariant.MONOCHROME, () -> true)
+        || !registry.apply(player, gunId, PortalColor.ORANGE, exit, PortalixVariant.MONOCHROME, () -> true))
+      throw new AssertionError("The facing floor and ceiling portals failed placement");
+
+    var helmet = new ItemStack(Items.LEATHER_HELMET);
+    helmet.set(DataComponents.DYED_COLOR, new DyedItemColor(0x00ffff));
+    player.setItemSlot(EquipmentSlot.HEAD, helmet);
+    Vec3 feet = new Vec3(-4051.51412, 98.87051, -2093.07670);
+    teleport(feet, 3.024389f, 89.99377f);
+    player.getAbilities().flying = true;
+    player.onUpdateAbilities();
+    long generation = PortalTopology.links(level).stream().filter(link -> link.gun().equals(gunId))
+        .findFirst().orElseThrow().generation();
+    current = new Arrangement(entrance, exit, feet, new Vec3(feet.x, 72, feet.z), List.of(), generation);
+    return Optional.of(current);
   }
 
   record RangeCourse(Arrangement view, AABB near, AABB edge, AABB far, Vec3 referenceFeet) {}
@@ -249,10 +285,14 @@ final class PortalSystemFixture implements AutoCloseable {
   }
 
   void teleport(Vec3 feet, Vec3 aim) {
-    requireServerThread();
     Vec3 direction = aim.subtract(feet.add(0, player.getEyeHeight(), 0));
     float yaw = (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
     float pitch = (float) -Math.toDegrees(Math.atan2(direction.y, direction.horizontalDistance()));
+    teleport(feet, yaw, pitch);
+  }
+
+  void teleport(Vec3 feet, float yaw, float pitch) {
+    requireServerThread();
     // Native block packets must precede the position packet, so old walls cannot push the new observer away.
     ((ServerChunkCacheAccessor) (Object) level.getChunkSource()).portalix$broadcastChangedChunks(Profiler.get());
     if (!player.teleportTo(level, feet.x, feet.y, feet.z, Set.of(), yaw, pitch, true))
@@ -322,6 +362,15 @@ final class PortalSystemFixture implements AutoCloseable {
     return new AABB(first).minmax(new AABB(last));
   }
 
+  void moveEntrance() {
+    requireServerThread();
+    var old = current.entrance();
+    var moved = new PortalEndpoint(old.dimension(), old.center().add(old.right().scale(2)), old.normal(),
+        old.up(), old.width(), old.height());
+    if (!registry.apply(player, gunId, PortalColor.BLUE, moved, PortalixVariant.STANDARD, () -> true))
+      throw new AssertionError("Could not replace the camera course entrance");
+  }
+
   void clearPortals() { requireServerThread(); registry.clear(gunId); }
 
   ClipSentinel clipSentinel() {
@@ -343,14 +392,14 @@ final class PortalSystemFixture implements AutoCloseable {
     return new ClipSentinel(bounds, positions, List.copyOf(probes), List.copyOf(lights));
   }
 
-  Nested recursivePair() {
+  Nested recursivePair(Arrangement parent, int exitOffset) {
     requireServerThread();
     UUID nestedGun = UUID.randomUUID();
     additionalGuns.add(nestedGun);
-    for (int x = (originX + 24) >> 4; x <= (originX + 42) >> 4; x++)
+    for (int x = (originX + exitOffset - 8) >> 4; x <= (originX + exitOffset + 10) >> 4; x++)
       for (int z = (originZ - 8) >> 4; z <= (originZ + 9) >> 4; z++) level.getChunk(x, z);
-    var entry = endpoint(current.exit.center().add(0, 0, 4), Direction.NORTH, 0);
-    var exit = endpoint(new Vec3(originX + 32.5, 101, originZ), Direction.SOUTH, 0);
+    var entry = endpoint(parent.exit.center().add(0, 0, 4), Direction.NORTH, 0);
+    var exit = endpoint(new Vec3(originX + exitOffset + .5, 101, originZ), Direction.SOUTH, 0);
     panel(entry); panel(exit);
     var markers = List.of(marker(exit, -.6, -.5, DyeColor.CYAN, FrameCapture.Material.CYAN),
         marker(exit, .6, -.5, DyeColor.ORANGE, FrameCapture.Material.ORANGE),
@@ -359,7 +408,7 @@ final class PortalSystemFixture implements AutoCloseable {
     lightLandmarks(exit, markers);
     if (!registry.apply(player, nestedGun, PortalColor.BLUE, entry, PortalixVariant.STANDARD, () -> true)
         || !registry.apply(player, nestedGun, PortalColor.ORANGE, exit, PortalixVariant.STANDARD, () -> true))
-      throw new AssertionError("The second real portal pair failed placement validation");
+      throw new AssertionError("The nested portal pair failed placement validation");
     long generation = PortalTopology.links(level).stream().filter(link -> link.gun().equals(nestedGun))
         .findFirst().orElseThrow().generation();
     return new Nested(nestedGun, new Arrangement(entry, exit, current.feet, current.aim, markers, generation));
@@ -594,6 +643,7 @@ final class PortalSystemFixture implements AutoCloseable {
       for (int slot = 0; slot < inventory.size(); slot++) player.getInventory().setItem(slot, inventory.get(slot));
       player.getInventory().setSelectedSlot(previousSlot);
       player.setItemSlot(EquipmentSlot.CHEST, previousChest);
+      player.setItemSlot(EquipmentSlot.HEAD, previousHead);
       player.connection.send(new ClientboundSetHeldSlotPacket(previousSlot));
       player.setGameMode(previousMode);
       player.getAbilities().flying = previousFlying;

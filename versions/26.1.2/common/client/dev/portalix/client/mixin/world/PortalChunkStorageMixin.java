@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
 import dev.portalix.client.world.PortalChunkStorageAccess;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.client.multiplayer.ClientChunkCache;
@@ -23,7 +24,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
   @Shadow @Final @Mutable private LongOpenHashSet loadedEmptySections;
   @Shadow private int chunkCount;
-  @Shadow @Final ClientChunkCache this$0;
+  @Unique private ClientChunkCache portalix$owner;
+
+  @Inject(method = "<init>", at = @At("TAIL"))
+  private void portalix$bindOwner(ClientChunkCache owner, int radius, CallbackInfo ci) {
+    portalix$owner = owner;
+  }
 
   @Override
   @Invoker("inRange")
@@ -55,7 +61,7 @@ abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
     if (chunk == null) return original.call(slots, index, value);
     var chunks = portalix$chunks();
     var pos = chunk.getPos();
-    if (portalix$inRange(pos.x(), pos.z())) {
+    if (portalix$inRange(ChunkPositions.x(pos), ChunkPositions.z(pos))) {
       var displaced = slots.get(index);
       // A ring slot can still hold a delivered chunk from the previous center.
       if (displaced != null) chunks.retain(displaced);
@@ -84,7 +90,7 @@ abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
       require = 1, allow = 1)
   private boolean portalix$loadedSection(ClientChunkCache.Storage storage, int x, int z,
       Operation<Boolean> original) {
-    return this$0.getChunk(x, z, false) != null;
+    return portalix$owner.getChunk(x, z, false) != null;
   }
 
   @WrapOperation(
@@ -119,6 +125,6 @@ abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
 
   @Unique
   private MinecraftPortalChunks portalix$chunks() {
-    return ((MinecraftPortalChunks.Access) this$0).portalix$chunks();
+    return ((MinecraftPortalChunks.Access) portalix$owner).portalix$chunks();
   }
 }

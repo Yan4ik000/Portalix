@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -54,7 +53,7 @@ abstract class PortalLevelRendererMixin {
       boolean consistentDepth,
       Operation<Void> original) {
     if (!PortalSceneManager.isPortalView())
-      PortalSceneManager.render(Minecraft.getInstance().getDeltaTracker(), camera.viewRotationMatrix);
+      PortalSceneManager.render(Minecraft.getInstance().getDeltaTracker(), camera.viewRotationMatrix, false);
     var shaders = ShaderBackend.INSTANCE;
     portalix$draws.render(resources, () -> {
       Runnable render = () -> original.call(resources, outline, camera, fog, fogColor, sky, consistentDepth);
@@ -92,7 +91,6 @@ abstract class PortalLevelRendererMixin {
     // Fabric can flush at the start of OIT. NeoForge posts AfterOpaqueFeatures with this pass.
     if (!portalix$NEOFORGE && gameRenderer.useImprovedTransparency()) return;
 
-    // Portal surfaces may need a second attachment to record marker occlusion.
     solid.close();
     PortalLevelDraws.drawSolid();
     var target = gameRenderer.mainRenderTarget();

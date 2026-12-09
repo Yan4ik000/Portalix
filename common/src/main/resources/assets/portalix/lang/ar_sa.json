@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "التقاط الجسم / إفلاته",
   "key.portalix.reset": "إعادة تعيين البوابات",
+  "subtitles.portalix.drying_warning": "يصدر مسدس البوابات صفير تحذير",
   "subtitles.portalix.fire_blue": "Portalix يطلق البوابة الأساسية",
   "subtitles.portalix.fire_orange": "Portalix يطلق البوابة الثانوية",
   "subtitles.portalix.invalid": "تعذر وضع البوابة",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "تعذر التقاط الجسم",
   "subtitles.portalix.portal_traverse": "عبور البوابة",
   "item.portalix.portalix": "مدفع البوابات",
-  "item.portalix.orange_portalix": "مدفع البوابات",
-  "item.portalix.blue_portalix": "مدفع البوابات",
+  "item.portalix.orange_portalix": "مدفع البوابات البرتقالي",
+  "item.portalix.blue_portalix": "مدفع البوابات الأزرق",
   "item.portalix.green_portalix": "مدفع البوابات الأخضر",
   "item.portalix.amethyst_portalix": "مدفع البوابات بلون الجمشت",
   "item.portalix.neon_portalix": "مدفع البوابات بألوان النيون",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "علامة تصويب Portalix",
   "options.portalix.own_portal_distance": "مدى الرؤية عبر بواباتك (قطع)",
   "options.portalix.other_portal_distance": "مدى الرؤية عبر بوابات الآخرين (قطع)",
-  "options.portalix.distance_warning": "قد تتسبّب القيم التي تزيد على 16 قطعة في تقطّع شديد عند فتح البوابات.",
+  "options.portalix.preview_limit": "الحد الحالي لمسافة الرؤية عبر البوابات (بالقطع): %s",
+  "options.portalix.recursion_depth": "عمق البوابات المتداخلة",
   "options.portalix.portal_ambient_sound": "صوت البوابات المستمر",
   "options.portalix.save_error": "تعذّر حفظ ملف إعدادات Portalix."
 }

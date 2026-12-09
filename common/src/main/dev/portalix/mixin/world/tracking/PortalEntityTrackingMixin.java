@@ -3,9 +3,15 @@ package dev.portalix.mixin.world.tracking;
 import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.compat.minecraft.ChunkPositions;
+import dev.portalix.network.ModNetworking;
+import dev.portalix.network.portal.PortalPickupPayload;
 import dev.portalix.portal.query.PlayerPortalVisibility;
+import dev.portalix.portal.query.PortalPlayerContacts;
 import dev.portalix.server.PortalEntityTracking;
 import java.util.Set;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,8 +33,28 @@ abstract class PortalEntityTrackingMixin implements PortalEntityTracking.Tracker
 
   @Override
   @Unique
+  public Entity portalix$trackedEntity() {
+    return entity;
+  }
+
+  @Override
+  @Unique
   public boolean portalix$hasObserver(ServerPlayer observer) {
     return seenBy.contains(observer.connection);
+  }
+
+  @WrapOperation(method = "sendToTrackingPlayers", at = @At(value = "INVOKE", target =
+      "Lnet/minecraft/server/network/ServerPlayerConnection;send(Lnet/minecraft/network/protocol/Packet;)V"),
+      require = 1, allow = 1)
+  private void portalix$pickup(ServerPlayerConnection connection, Packet<?> packet, Operation<Void> original) {
+    if (packet instanceof ClientboundTakeItemEntityPacket pickup) {
+      var routed = PortalPlayerContacts.pickup(entity, pickup);
+      if (routed != null && ModNetworking.canPlayerReceive(connection.getPlayer(), PortalPickupPayload.TYPE)) {
+        ModNetworking.sendToPlayer(connection.getPlayer(), routed);
+        return;
+      }
+    }
+    original.call(connection, packet);
   }
 
   @Expression("? <= ?")
@@ -47,7 +73,7 @@ abstract class PortalEntityTrackingMixin implements PortalEntityTracking.Tracker
     if (visibility.eyes().isEmpty()) return false;
     var pos = entity.chunkPosition();
     var map = player.level().getChunkSource().chunkMap;
-    return map.isChunkTracked(player, pos.x(), pos.z())
+    return map.isChunkTracked(player, ChunkPositions.x(pos), ChunkPositions.z(pos))
         && visibility.eyeWithinHorizontalRange(entity.position(), rangeSquared);
   }
 

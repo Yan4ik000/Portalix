@@ -2,7 +2,7 @@ package dev.portalix.client.mixin.compat.sodium;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import dev.portalix.client.compat.iris.IrisShaders;
-import dev.portalix.client.compat.sodium.SodiumArenaBatch;
+import dev.portalix.client.compat.sodium.SodiumRegionBuffers;
 import dev.portalix.client.compat.sodium.SodiumDynamicSections;
 import dev.portalix.client.compat.sodium.SodiumPortalIndices;
 import dev.portalix.client.compat.sodium.SodiumRegionViews;
@@ -50,39 +50,23 @@ abstract class SodiumRegionViewsMixin implements SodiumRegionViews, SodiumDynami
     }
     if (count == 0) return;
     boolean complete = count == sectionCount;
-    var geometry = resources == null ? null : resources.getGeometryAllocator();
-    var indices = resources == null ? null : resources.getIndexAllocator();
-    var geometryArena =
-        geometry == null ? null : geometry.getBackingArena();
-    var indexArena =
-        indices == null ? null : indices.getBackingArena();
-    var geometryBatch = geometryArena instanceof SodiumArenaBatch batch ? batch : null;
-    var indexBatch = indexArena instanceof SodiumArenaBatch batch ? batch : null;
-    if (geometryBatch != null) geometryBatch.portalix$beginRelease(geometry);
-    try {
-      if (indexBatch != null) indexBatch.portalix$beginRelease(indices);
-      try {
-        if (complete) {
-          SodiumPortalIndices.remove(region);
-          for (var storage : sectionRenderData.values()) storage.delete();
-        } else {
-          for (long remaining = columns; remaining != 0; remaining &= remaining - 1) {
-            int first = Long.numberOfTrailingZeros(remaining) << RenderRegion.REGION_HEIGHT_SH;
-            for (int y = 0; y < RenderRegion.REGION_HEIGHT; y++) {
-              var section = sections[first + y];
-              if (section == null) continue;
-              SodiumPortalIndices.remove(section);
-              for (var storage : sectionRenderData.values())
-                storage.removeData(section.getSectionIndex());
-            }
+    ((SodiumRegionBuffers) (Object) region).portalix$releaseBuffers(() -> {
+      if (complete) {
+        SodiumPortalIndices.remove(region);
+        for (var storage : sectionRenderData.values()) storage.delete();
+      } else {
+        for (long remaining = columns; remaining != 0; remaining &= remaining - 1) {
+          int first = Long.numberOfTrailingZeros(remaining) << RenderRegion.REGION_HEIGHT_SH;
+          for (int y = 0; y < RenderRegion.REGION_HEIGHT; y++) {
+            var section = sections[first + y];
+            if (section == null) continue;
+            SodiumPortalIndices.remove(section);
+            for (var storage : sectionRenderData.values())
+              storage.removeData(section.getSectionIndex());
           }
         }
-      } finally {
-        if (indexBatch != null) indexBatch.portalix$endRelease();
       }
-    } finally {
-      if (geometryBatch != null) geometryBatch.portalix$endRelease();
-    }
+    });
     if (complete) {
       sectionRenderData.clear();
       if (resources != null) {

@@ -1,6 +1,7 @@
 package dev.portalix.client.mixin.compat.sodium;
 
-import dev.portalix.client.portal.scene.PortalSceneManager;
+import dev.portalix.client.compat.sodium.SodiumRenderVersions;
+import dev.portalix.client.portal.scene.PortalSceneFrame;
 import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4fc;
 import org.spongepowered.asm.mixin.Dynamic;
@@ -18,7 +19,8 @@ abstract class SodiumProjectionMixin {
       cancellable = true,
       remap = false)
   private void portalix$projection(CallbackInfoReturnable<Matrix4fc> cir) {
-    var camera = PortalSceneManager.cameraState();
+    var camera = SodiumRenderVersions.SECTION_COLLECTORS
+        ? PortalSceneFrame.currentCameraState() : PortalSceneFrame.cameraState();
     if (camera != null) cir.setReturnValue(camera.projectionMatrix);
   }
 }

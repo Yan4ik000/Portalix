@@ -17,6 +17,33 @@
     "soundLevel": 140,
     "engineGain": 1.0
   },
+  "drying_warning": {
+    "source": "World.RobotNegInteractPitchedUp",
+    "volume": 0.95,
+    "volumeMax": 0.95,
+    "pitchMin": 1.1,
+    "pitchMax": 1.1,
+    "soundLevel": 75,
+    "engineGain": 0.25
+  },
+  "wet_fire_blue": {
+    "source": "Weapon_Portalix.fire_blue",
+    "volume": 0.275,
+    "volumeMax": 0.275,
+    "pitchMin": 0.95,
+    "pitchMax": 1.05,
+    "soundLevel": 90,
+    "engineGain": 1.0
+  },
+  "wet_fire_orange": {
+    "source": "Weapon_Portalix.fire_red",
+    "volume": 0.275,
+    "volumeMax": 0.275,
+    "pitchMin": 0.95,
+    "pitchMax": 1.05,
+    "soundLevel": 90,
+    "engineGain": 1.0
+  },
   "draw": {
     "source": "Portal.PortalixActivate",
     "volume": 0.45,
@@ -168,6 +195,33 @@
     "pitchMin": 0.95,
     "pitchMax": 1.05,
     "soundLevel": 105,
+    "engineGain": 1.0
+  },
+  "wet_fizzle": {
+    "source": "Portal.FizzlerShimmy",
+    "volume": 0.4,
+    "volumeMax": 0.4,
+    "pitchMin": 0.95,
+    "pitchMax": 1.05,
+    "soundLevel": 90,
+    "engineGain": 1.0
+  },
+  "wet_release": {
+    "source": "PortalPlayer.ObjectUseStop",
+    "volume": 0.25,
+    "volumeMax": 0.25,
+    "pitchMin": 1.0,
+    "pitchMax": 1.0,
+    "soundLevel": 75,
+    "engineGain": 1.0
+  },
+  "wet_portal_fizzle": {
+    "source": "Portal.fizzle_moved",
+    "volume": 0.225,
+    "volumeMax": 0.225,
+    "pitchMin": 0.95,
+    "pitchMax": 1.05,
+    "soundLevel": 90,
     "engineGain": 1.0
   }
 }

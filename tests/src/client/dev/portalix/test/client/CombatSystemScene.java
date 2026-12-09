@@ -28,11 +28,12 @@ final class CombatSystemScene extends CourseSceneSupport {
   private AABB hurtBounds;
   private float health;
   private boolean attacked;
+  private String readiness;
 
   CombatSystemScene(Minecraft client, ScenarioFrames frames) { super(client, frames, WorldScenarioFixture.Area.COMBAT); }
 
   public boolean tick() {
-    check(++age < 350, "Portal melee timed out at " + step);
+    check(++age < 350, "Portal melee timed out at " + step + (step == Step.READY ? ": " + readiness : ""));
     var course = WorldScenarioFixture.course();
     if (fixture != null) {
       if (observation != null && observation.isDone()) { state = observation.join(); observation = null; }
@@ -50,21 +51,8 @@ final class CombatSystemScene extends CourseSceneSupport {
         next(Step.READY);
       }
       case READY -> {
-        if (!input.lookAt(course.combatBlueAim()) || state == null || state.links().size() != 2) return false;
-        var links = PortalTopology.links(client.level).stream()
-            .filter(link -> link.gun().equals(fixture.gunId())).toList();
-        if (links.size() != 2) return false;
-        if (links.stream().noneMatch(PortalSceneManager::hasRenderedView)
-            || links.stream().anyMatch(link -> !PortalOpeningReadiness.fullyOpen(link))) return false;
-        if (client.level.getEntity(fixture.combatTarget().id()) == null) return false;
-        var target = target();
-        var chestplate = target.getItemBySlot(EquipmentSlot.CHEST);
-        var dye = chestplate.get(DataComponents.DYED_COLOR);
-        if (!chestplate.is(Items.LEATHER_CHESTPLATE) || dye == null || dye.rgb() != 0x00ff00
-            || state.targetBlockLight() < 14
-            || client.level.getBrightness(LightLayer.BLOCK, BlockPos.containing(target.getLightProbePosition(1))) < 14)
-          return false;
-        if (!(client.hitResult instanceof EntityHitResult hit) || hit.getEntity() != target()) return false;
+        readiness = readiness(course);
+        if (readiness != null) return false;
         frames.monitor(true);
         next(Step.TARGET);
       }
@@ -80,6 +68,10 @@ final class CombatSystemScene extends CourseSceneSupport {
       }
       case WEAPON -> {
         if (client.player.getInventory().getSelectedSlot() != 1 || age < 20) return false;
+        if (!(client.hitResult instanceof EntityHitResult hit) || hit.getEntity() != target()) return false;
+        var range = client.player.getMainHandItem().get(DataComponents.ATTACK_RANGE);
+        check(range != null && !range.isInRange(client.player, hit.getLocation()),
+            "The custom-range weapon fixture must be outside the direct attack range");
         if (!capture("combat-before-hit", image -> baseline = image)) return false;
         health = state.targetHealth();
         next(Step.ARM);
@@ -116,6 +108,26 @@ final class CombatSystemScene extends CourseSceneSupport {
       case DONE -> { return true; }
     }
     return step == Step.DONE;
+  }
+
+  private String readiness(WorldScenarioFixture.Course course) {
+    if (!input.lookAt(course.combatBlueAim())) return "camera aim";
+    if (state == null || state.links().size() != 2) return "server portal pairing";
+    var links = PortalTopology.links(client.level).stream()
+        .filter(link -> link.gun().equals(fixture.gunId())).toList();
+    if (links.size() != 2) return "client portal pairing";
+    if (links.stream().noneMatch(PortalSceneManager::hasRenderedView)) return "rendered portal view";
+    if (links.stream().anyMatch(link -> !PortalOpeningReadiness.fullyOpen(link))) return "portal opening";
+    if (client.level.getEntity(fixture.combatTarget().id()) == null) return "tracked target";
+    var target = target();
+    var chestplate = target.getItemBySlot(EquipmentSlot.CHEST);
+    var dye = chestplate.get(DataComponents.DYED_COLOR);
+    if (!chestplate.is(Items.LEATHER_CHESTPLATE) || dye == null || dye.rgb() != 0x00ff00) return "target equipment";
+    int blockLight = client.level.getBrightness(LightLayer.BLOCK, BlockPos.containing(target.getLightProbePosition(1)));
+    if (state.targetBlockLight() < 14 || blockLight < 14)
+      return "target block light (server=" + state.targetBlockLight() + ", client=" + blockLight + ")";
+    return client.hitResult instanceof EntityHitResult hit && hit.getEntity() == target ? null
+        : "portal crosshair (hit=" + client.hitResult + ")";
   }
 
   private LivingEntity target() {

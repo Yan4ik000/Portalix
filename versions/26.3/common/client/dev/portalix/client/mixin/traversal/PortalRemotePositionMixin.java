@@ -75,8 +75,7 @@ abstract class PortalRemotePositionMixin {
             && access.portalix$activeInterpolation() != null;
     // Relative packets use the native interpolation target, independently of the displayed pose.
     var nativeBaseline = original.call(entity);
-    var remote = RemotePortalInterpolation.of(entity);
-    if (remote != null) remote.finishAccepted();
+    RemotePortalInterpolation.finishAccepted(entity);
     ClientPortalMovement.corrected(entity);
     PortalEntityMovement.cancelPredictions(entity);
     entity.getInterpolation().cancel();

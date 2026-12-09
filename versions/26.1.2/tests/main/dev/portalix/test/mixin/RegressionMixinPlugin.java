@@ -12,6 +12,9 @@ public final class RegressionMixinPlugin implements IMixinConfigPlugin {
   public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
     if (mixinClassName.endsWith("RegressionWorldBorderMixin"))
       return !ModPresence.INSTANCE.isLoaded("sodium");
+    if (mixinClassName.endsWith("RegressionSodiumTerrainBudgetMixin"))
+      return ModPresence.INSTANCE.isLoaded("sodium") && getClass().getClassLoader().getResource(
+          "net/caffeinemc/mods/sodium/client/render/chunk/lists/SectionCollector.class") == null;
     return !mixinClassName.endsWith("RegressionSodiumTerrainUploadMixin")
         || ModPresence.INSTANCE.isLoaded("sodium");
   }

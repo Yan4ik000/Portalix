@@ -2,7 +2,6 @@ package dev.portalix.portal.traversal;
 
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
-import dev.portalix.portal.geometry.ConvexPolyhedron;
 import dev.portalix.portal.geometry.PortalAperture;
 import java.util.ArrayList;
 import java.util.List;
@@ -138,37 +137,5 @@ public final class PortalEntityCollisions {
         result.addAll(block.getCollisionShape(entity.level(), pos).move(pos).toAabbs());
     }
     return result;
-  }
-
-  public static boolean suppressFallDamage(Entity entity, boolean grounded) {
-    var state = EntityPortalState.of(entity);
-    if (!state.fallImmune) return false;
-    entity.resetFallDistance();
-    if (grounded) {
-      var body = entity.getBoundingBox();
-      double depth = PortalAperture.PLANE_EPSILON;
-      var query = body.expandTowards(0, -depth, 0);
-      var local = WorldCollisionShapes.boxes(entity, query);
-      var link = intersectingPortal(entity, query, Vec3.ZERO);
-      PortalGroundSupport support;
-      if (link == null) {
-        support =
-            new PortalGroundSupport(
-                local.stream().map(ConvexPolyhedron::box).toList(), body, depth);
-      } else if (link.entrance().endpoint().normal().y == 0) {
-        var portal = link.entrance().endpoint();
-        var front = ConvexPolyhedron.Plane.through(portal.normal(), portal.center()).opposite();
-        // The backing below the opening is a portal lip, not a landing outside the wall.
-        support =
-            new PortalGroundSupport(
-                local.stream().map(ConvexPolyhedron::box).map(shape -> shape.clip(front)).toList(),
-                body,
-                depth);
-      } else {
-        support = PortalCollisionWorld.material(link, local, List.of()).groundSupport(body, depth);
-      }
-      if (support.supports(Vec3.ZERO)) state.fallImmune = false;
-    }
-    return true;
   }
 }

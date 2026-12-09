@@ -2,7 +2,6 @@ package dev.portalix.test.client;
 
 import static dev.portalix.test.client.ClientAssertions.check;
 
-import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.portal.geometry.PortalAperture;
 import java.util.ArrayList;
@@ -114,7 +113,7 @@ final class PortalSceneAssertions {
     return mask;
   }
 
-  private static void pixelRay(FrameCapture.Frame frame, Matrix4f inverse, int x, int y, Vector4f ray) {
+  static void pixelRay(FrameCapture.Frame frame, Matrix4f inverse, int x, int y, Vector4f ray) {
     inverse.transform(ray.set((float) (2 * (x + .5) / frame.width() - 1),
         (float) (1 - 2 * (y + .5) / frame.height()), 1, 1));
     ray.div(ray.w);
@@ -175,10 +174,14 @@ final class PortalSceneAssertions {
       for (float element : elements) check(Float.isFinite(element), "The actual camera matrix is nonfinite");
     }
     var projection = (float[]) metadata.get("worldProjectionColumnMajor");
-    boolean nearPlane = MinecraftRenderAccess.reversedDepth()
-        ? projection[14] > 0 : projection[14] < 0;
-    check(projection[0] > 0 && projection[5] > 0 && nearPlane,
-        "The actual perspective/near plane is degenerate");
+    float minDepth = Boolean.TRUE.equals(metadata.get("zeroToOneDepth")) ? 0 : -1;
+    float firstPlane = (projection[14] - minDepth * projection[15]) / (projection[10] - minDepth * projection[11]);
+    float secondPlane = (projection[14] - projection[15]) / (projection[10] - projection[11]);
+    float near = Math.min(firstPlane, secondPlane);
+    float far = Math.max(firstPlane, secondPlane);
+    check(projection[0] > 0 && projection[5] > 0 && projection[11] < 0
+            && near > 0 && near < 1 && far > 1,
+        "Invalid world perspective with near " + near + " and far " + far);
     frame.assertNotBlack(new FrameCapture.Region(frame.width() / 10, frame.height() / 10,
         frame.width() * 4 / 5, frame.height() * 3 / 5));
   }

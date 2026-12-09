@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.renderer.LevelTargetBundle;
+import org.jspecify.annotations.Nullable;
 
 public final class PortalLevelDraws {
   private static final ScopedValue<PortalLevelDraws> CURRENT = ScopedValue.newInstance();
@@ -14,6 +15,7 @@ public final class PortalLevelDraws {
   private final List<Runnable> beforeOit = new ArrayList<>();
   private final List<Runnable> afterTerrain = new ArrayList<>();
   private Consumer<OitInputs> oitLight;
+  private Runnable releaseOitLight;
   private OitPortalRefraction oitRefraction;
   private GraphicsResourceAllocator resources;
 
@@ -26,11 +28,18 @@ public final class PortalLevelDraws {
       beforeOit.clear();
       afterTerrain.clear();
       oitLight = null;
-      if (oitRefraction != null) {
-        oitRefraction.close();
-        oitRefraction = null;
+      try {
+        if (oitRefraction != null) {
+          var refraction = oitRefraction;
+          oitRefraction = null;
+          refraction.close();
+        }
+      } finally {
+        var release = releaseOitLight;
+        releaseOitLight = null;
+        this.resources = null;
+        if (release != null) release.run();
       }
-      this.resources = null;
     }
   }
 
@@ -40,6 +49,10 @@ public final class PortalLevelDraws {
 
   public static void afterTerrain(Runnable draw) {
     CURRENT.get().afterTerrain.add(draw);
+  }
+
+  public static void releaseOitLightAfterRender(Runnable release) {
+    CURRENT.get().releaseOitLight = release;
   }
 
   static void beforeOit(Runnable draw) {
@@ -71,6 +84,12 @@ public final class PortalLevelDraws {
     draws.oitRefraction.captureOpaque();
   }
 
+  public static @Nullable OitRefractionLayers refractionLayers() {
+    if (!CURRENT.isBound()) return null;
+    var refraction = CURRENT.get().oitRefraction;
+    return refraction == null ? null : refraction.layers();
+  }
+
   public static void drawOitRefraction(LevelTargetBundle targets) {
     var draws = CURRENT.get();
     var refraction = draws.oitRefraction;
@@ -78,7 +97,7 @@ public final class PortalLevelDraws {
     draws.oitRefraction = null;
     try (refraction) {
       var inputs = oitInputs(targets);
-      refraction.draw(inputs.depthBounds(), inputs.transmittance());
+      refraction.draw(inputs.depthBounds(), inputs.transmittance(), targets.accumulate.get().getColorTextureView());
     }
   }
 

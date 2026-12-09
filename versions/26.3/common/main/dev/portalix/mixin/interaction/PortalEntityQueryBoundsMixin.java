@@ -2,6 +2,7 @@ package dev.portalix.mixin.interaction;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.portal.traversal.PortalPassagePose;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityAccess;
@@ -24,9 +25,10 @@ abstract class PortalEntityQueryBoundsMixin {
                   "Lnet/minecraft/world/level/entity/EntityAccess;getBoundingBox()Lnet/minecraft/world/phys/AABB;"),
       require = 2,
       allow = 2)
-  private AABB portalix$queryBounds(EntityAccess access, Operation<AABB> original) {
+  private AABB portalix$queryBounds(EntityAccess access, Operation<AABB> original,
+      @Local(argsOnly = true) AABB query) {
     AABB bounds = original.call(access);
-    return access instanceof Entity entity
+    return PortalPassagePose.isInteractionQuery(query) && access instanceof Entity entity
         ? PortalPassagePose.interactionBounds(entity, bounds)
         : bounds;
   }

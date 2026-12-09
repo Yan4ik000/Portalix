@@ -1,5 +1,6 @@
 package dev.portalix.client.compat.sodium;
 
+import dev.portalix.compat.java.ScopedValue;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 

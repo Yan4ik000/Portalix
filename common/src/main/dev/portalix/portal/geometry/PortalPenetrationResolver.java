@@ -1,121 +1,162 @@
 package dev.portalix.portal.geometry;
 
-import dev.portalix.resource.SourceUnits;
+import dev.portalix.api.PortalEndpoint;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.function.Function;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 public final class PortalPenetrationResolver {
-  private static final double CORNER_INSET = .009900989942252636;
-  private static final double SOURCE_UNIT = SourceUnits.SOURCE_UNIT_BLOCKS;
-  private static final double START_OFFSET = .0010000000474974513 * SOURCE_UNIT;
+  private static final int MAX_QUERY_BLOCKS = 8192;
+  private static final int MAX_COLLISION_PAIRS = 16_384;
+  private static final int MAX_SEARCH_SPLITS = 100;
+  private static final int MAX_REGION_PLANES = 24;
+  private static final double SWEEP_INSET = 1e-8;
 
   private PortalPenetrationResolver() {}
 
-  public static Optional<Vec3> displacement(
-      List<AABB> hulls, Vec3 direction, Function<AABB, List<AABB>> scene,
-      Function<AABB, List<AABB>> boundary) {
-    AABB hull = hulls.stream().reduce(AABB::minmax).orElseThrow();
-    Vec3 origin = hull.getCenter();
-    Vec3 half = new Vec3(hull.getXsize(), hull.getYsize(), hull.getZsize()).scale(.5);
-    Vec3 increment = half.scale(CORNER_INSET);
-    Vec3 corner = half.subtract(increment);
-    Vec3 center = origin.add(0, START_OFFSET, 0);
-    var points = new Vec3[8];
-    var solid = new boolean[8];
-    var score = new double[8];
-    for (int iteration = 0; iteration < 100; iteration++) {
-      AABB current = AABB.ofSize(center, half.x * 2, half.y * 2, half.z * 2);
-      AABB query = current.minmax(hull);
-      List<AABB> obstacles = scene.apply(query);
-      List<AABB> borders = boundary.apply(query);
-      Vec3 shift = center.subtract(origin);
-      if (hulls.stream().map(part -> part.move(shift)).noneMatch(
-          part -> obstacles.stream().anyMatch(part::intersects)
-              || borders.stream().anyMatch(part::intersects))) {
-        double fraction = 1;
-        for (AABB part : hulls) {
-          fraction = Math.min(fraction, releaseFraction(part, shift, obstacles));
-          fraction = Math.min(fraction, releaseFraction(part, shift, borders));
+  public sealed interface Resolution permits Displacement, Failure {}
+
+  public record Displacement(Vec3 offset) implements Resolution {}
+
+  public enum Failure implements Resolution { BLOCKED, BUDGET_EXHAUSTED }
+
+  public static Resolution resolve(
+      List<AABB> hulls, PortalEndpoint portal, Function<AABB, List<AABB>> obstacles) {
+    var bounds = hulls.stream().reduce(AABB::minmax).orElseThrow();
+    var normal = portal.normal();
+    var enclosing = collisionBoxes(bounds, hulls.size(), obstacles);
+    if (enclosing == null) return Failure.BUDGET_EXHAUSTED;
+    double distance = 0;
+    for (var solid : enclosing)
+      for (var hull : hulls)
+        if (hull.intersects(solid))
+          distance = Math.max(distance, exitDistance(configurationSpace(hull, solid), normal));
+    if (distance == 0) return new Displacement(Vec3.ZERO);
+    var outward = normal.scale(distance + PortalAperture.PLANE_EPSILON);
+    var outwardSolids = collisionBoxes(bounds.expandTowards(outward), hulls.size(), obstacles);
+    if (outwardSolids == null) return Failure.BUDGET_EXHAUSTED;
+    if (collisionRegions(hulls, outwardSolids).blockingPlanes(outward).isEmpty()) return new Displacement(outward);
+
+    // Search translations on the open side within reach of the clipped body and the aperture.
+    double reach = portal.height() + Math.max(bounds.getXsize(), Math.max(bounds.getYsize(), bounds.getZsize()));
+    var solids = collisionBoxes(bounds.inflate(reach), hulls.size(), obstacles);
+    if (solids == null) return Failure.BUDGET_EXHAUSTED;
+    var regions = collisionRegions(hulls, solids);
+    var space = ConvexPolyhedron.box(AABB.ofSize(Vec3.ZERO, reach * 2, reach * 2, reach * 2))
+        .clip(new ConvexPolyhedron.Plane(normal.scale(-1), 0));
+    var pending = new PriorityQueue<Candidate>(Comparator.comparingDouble(candidate -> candidate.shift.lengthSqr()));
+    pending.add(new Candidate(space, Vec3.ZERO));
+    int splits = 0;
+    boolean exhausted = false;
+    while (!pending.isEmpty()) {
+      var candidate = pending.remove();
+      var blocker = regions.blockingPlanes(candidate.shift);
+      if (blocker.isEmpty()) return new Displacement(candidate.shift);
+      var remainder = candidate.space;
+      for (var plane : blocker) {
+        if (splits == MAX_SEARCH_SPLITS || remainder.planes().size() == MAX_REGION_PLANES) {
+          exhausted = true;
+          break;
         }
-        return Optional.of(center.lerp(origin, fraction).subtract(origin));
+        splits++;
+        var outside = new ConvexPolyhedron.Plane(plane.normal().scale(-1),
+            -plane.offset() - PortalAperture.PLANE_EPSILON);
+        var piece = remainder.clip(outside);
+        piece.closestPoint(Vec3.ZERO).ifPresent(point -> pending.add(new Candidate(piece, point)));
+        remainder = remainder.clip(plane);
+        if (remainder.vertices().isEmpty()) break;
       }
-      for (int i = 0; i < 8; i++) {
-        points[i] =
-            center.add(
-                (i & 1) == 0 ? -corner.x : corner.x,
-                (i & 2) == 0 ? -corner.y : corner.y,
-                (i & 4) == 0 ? -corner.z : corner.z);
-        Vec3 point = points[i];
-        solid[i] = obstacles.stream().anyMatch(box -> box.contains(point))
-            || !borders.isEmpty()
-                && boundary.apply(AABB.ofSize(point, 1e-8, 1e-8, 1e-8)).stream()
-                    .anyMatch(box -> box.contains(point));
-        score[i] = 0;
-      }
-      for (int i = 0; i < 8; i++)
-        for (int j = i + 1; j < 8; j++) {
-          var pairBorders = borders.isEmpty() || solid[i] && solid[j] ? List.<AABB>of()
-              : boundary.apply(new AABB(points[i], points[j]).inflate(1e-8));
-          score[i] += solid[i] ? -100 * SOURCE_UNIT
-              : clearDistance(points[i], points[j], obstacles, pairBorders);
-          score[j] += solid[j] ? -100 * SOURCE_UNIT
-              : clearDistance(points[j], points[i], obstacles, pairBorders);
-        }
-      Vec3 step = Vec3.ZERO;
-      double weight = 0;
-      for (int i = 0; i < 8; i++)
-        if (score[i] > 0) {
-          step = step.add(points[i].subtract(center).scale(score[i]));
-          weight += score[i];
-        }
-      if (weight == 0) {
-        step = direction.scale(SOURCE_UNIT);
-        corner = half;
-      } else {
-        step = step.scale(1 / weight);
-        corner = corner.subtract(increment);
-      }
-      center = center.add(step);
     }
-    return Optional.empty();
+    return exhausted ? Failure.BUDGET_EXHAUSTED : Failure.BLOCKED;
   }
 
-  private static double releaseFraction(AABB part, Vec3 shift, List<AABB> obstacles) {
-    Vec3 end = part.getCenter(), start = end.add(shift);
-    double fraction = 1;
-    for (AABB obstacle : obstacles)
-      fraction = Math.min(fraction, traceFraction(
-          obstacle.inflate(part.getXsize() / 2, part.getYsize() / 2, part.getZsize() / 2), start, end));
-    return fraction;
+  private static @Nullable List<AABB> collisionBoxes(
+      AABB query, int hullCount, Function<AABB, List<AABB>> obstacles) {
+    double blocks = (Math.ceil(query.getXsize()) + 3)
+        * (Math.ceil(query.getYsize()) + 3) * (Math.ceil(query.getZsize()) + 3);
+    if (!(blocks <= MAX_QUERY_BLOCKS)) return null;
+    var boxes = obstacles.apply(query);
+    return (long) hullCount * boxes.size() <= MAX_COLLISION_PAIRS ? boxes : null;
   }
 
-  private static double clearDistance(
-      Vec3 from, Vec3 to, List<AABB> obstacles, List<AABB> borders) {
-    double fraction = 1;
-    for (AABB obstacle : obstacles) fraction = Math.min(fraction, traceFraction(obstacle, from, to));
-    for (AABB border : borders) fraction = Math.min(fraction, traceFraction(border, from, to));
-    return from.distanceTo(to) * fraction;
+  private record Candidate(ConvexPolyhedron space, Vec3 shift) {}
+
+  // Translations for which this hull overlaps the solid, in coordinates relative to its current pose.
+  private static AABB configurationSpace(AABB hull, AABB solid) {
+    return new AABB(solid.minX - hull.maxX, solid.minY - hull.maxY, solid.minZ - hull.maxZ,
+        solid.maxX - hull.minX, solid.maxY - hull.minY, solid.maxZ - hull.minZ);
   }
 
-  private static double traceFraction(AABB box, Vec3 from, Vec3 to) {
-    Vec3 delta = to.subtract(from);
-    double enter = Double.NEGATIVE_INFINITY, leave = Double.POSITIVE_INFINITY;
+  private static double exitDistance(AABB overlap, Vec3 direction) {
+    double exit = Double.POSITIVE_INFINITY;
     for (var axis : Direction.Axis.values()) {
-      double start = from.get(axis), speed = delta.get(axis);
-      double min = box.min(axis), max = box.max(axis);
-      if (speed == 0) {
-        if (start <= min || start >= max) return 1;
-      } else {
-        double first = (min - start) / speed, last = (max - start) / speed;
-        enter = Math.max(enter, Math.min(first, last));
-        leave = Math.min(leave, Math.max(first, last));
-        if (enter > leave) return 1;
+      double speed = direction.get(axis);
+      if (speed > 0) exit = Math.min(exit, overlap.max(axis) / speed);
+      if (speed < 0) exit = Math.min(exit, overlap.min(axis) / speed);
+    }
+    return exit;
+  }
+
+  private static CollisionRegions collisionRegions(List<AABB> hulls, List<AABB> solids) {
+    var embedded = new ArrayList<AABB>();
+    var clear = new ArrayList<AABB>();
+    for (var hull : hulls) {
+      for (var solid : solids) {
+        var volumes = hull.intersects(solid) ? embedded : clear;
+        volumes.add(configurationSpace(hull, solid));
       }
     }
-    return leave <= 0 || enter > 1 ? 1 : Math.max(0, enter);
+    return new CollisionRegions(mergeBoxes(embedded), mergeBoxes(clear));
+  }
+
+  // A continuous surface can be one obstacle even when it came from many block shapes.
+  private static List<AABB> mergeBoxes(List<AABB> boxes) {
+    if (boxes.size() < 2) return boxes;
+    var axes = Direction.Axis.values();
+    for (int i = 0; i < axes.length; i++) {
+      var along = axes[i];
+      var first = axes[(i + 1) % axes.length];
+      var second = axes[(i + 2) % axes.length];
+      boxes.sort(Comparator.<AABB>comparingDouble(box -> box.min(first))
+          .thenComparingDouble(box -> box.max(first))
+          .thenComparingDouble(box -> box.min(second))
+          .thenComparingDouble(box -> box.max(second))
+          .thenComparingDouble(box -> box.min(along)));
+      var merged = new ArrayList<AABB>();
+      for (var box : boxes) {
+        var last = merged.isEmpty() ? null : merged.getLast();
+        if (last != null && sameExtent(last, box, first) && sameExtent(last, box, second)
+            && box.min(along) < last.max(along) - 2 * SWEEP_INSET) {
+          merged.set(merged.size() - 1, last.minmax(box));
+        } else merged.add(box);
+      }
+      boxes = merged;
+    }
+    return boxes;
+  }
+
+  private static boolean sameExtent(AABB first, AABB second, Direction.Axis axis) {
+    return first.min(axis) == second.min(axis) && first.max(axis) == second.max(axis);
+  }
+
+  private record CollisionRegions(List<AABB> embedded, List<AABB> clear) {
+    List<ConvexPolyhedron.Plane> blockingPlanes(Vec3 shift) {
+      for (var box : embedded)
+        if (inside(box, shift)) return ConvexPolyhedron.box(box).planes();
+      for (var box : clear)
+        if (inside(box, shift) || box.deflate(SWEEP_INSET).clip(Vec3.ZERO, shift).isPresent())
+          return ConvexPolyhedron.box(box).shadowFrom(Vec3.ZERO);
+      return List.of();
+    }
+
+    private static boolean inside(AABB box, Vec3 point) {
+      return box.intersects(point.x, point.y, point.z, point.x, point.y, point.z);
+    }
   }
 }

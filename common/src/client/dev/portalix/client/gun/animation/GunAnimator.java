@@ -159,7 +159,7 @@ public final class GunAnimator {
   public void onGunEvent(GunEventKind event) {
     if (isHolstering()) return;
     if (event.endsHold()) {
-      releaseStart = now();
+      releaseStart = event.waterReset() ? INACTIVE_RELEASE_TIME : now();
       carry.play(GunAnimationClip.RELEASE, now());
     }
     if (!equipped) return;
@@ -170,7 +170,7 @@ public final class GunAnimator {
         releaseStart = INACTIVE_RELEASE_TIME;
         play(GunAnimationClip.GRAB);
       }
-      case RESET -> {
+      case RESET, WATER_RESET, WATER_RESET_WITH_RELEASE -> {
         energized = false;
         play(GunAnimationClip.RESET);
       }

@@ -10,6 +10,7 @@ import dev.portalix.network.portal.*;
 import dev.portalix.portal.PortalLinkId;
 import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.portal.traversal.PortalEntityMovement.Crossing;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
@@ -47,9 +48,13 @@ class PayloadCodecsTest {
     packets.add(new Packet<>(PortalViewDemandPayload.CODEC,
         new PortalViewDemandPayload(List.of(reference), List.of(List.of(reference.inverse()), List.of(reference, reference.inverse())))));
     packets.add(new Packet<>(PortalViewDemandPayload.CODEC, new PortalViewDemandPayload(List.of(), List.of())));
+    packets.add(new Packet<>(PortalRecursiveViewDemandPayload.CODEC, new PortalRecursiveViewDemandPayload(
+        new PortalCameraViewDemandPayload(new PortalViewDemandPayload(List.of(reference),
+            List.of(Collections.nCopies(PortalViewLimits.MAX_VIEW_PATH, reference))), 8, List.of(reference)))));
     packets.add(new Packet<>(PortalViewSettingsPayload.CODEC,
         new PortalViewSettingsPayload(PortalViewLimits.MIN_PREVIEW_RADIUS, PortalViewLimits.MAX_PREVIEW_RADIUS)));
     packets.add(new Packet<>(PortalViewReadyPayload.CODEC, new PortalViewReadyPayload(sequence, sequence)));
+    packets.add(new Packet<>(PortalPickupPayload.CODEC, new PortalPickupPayload(128, 40, 4, position, velocity)));
     packets.add(new Packet<>(ProjectileStatePayload.CODEC, new ProjectileStatePayload(128, entity, sequence, sequence, position, velocity, -179.75f, 89.5f)));
     packets.add(new Packet<>(EntityPortalInitPayload.CODEC, new EntityPortalInitPayload(
         128, entity, sequence, new PositionMoveRotation(position, velocity, -179.75f, 89.5f), true,
@@ -66,12 +71,14 @@ class PayloadCodecsTest {
     }
     for (int mask = 0; mask < 4; mask++) {
       var state = new PortalStatePayload(owner, sequence, sequence,
-          (mask & 1) != 0 ? link.entrance() : null, (mask & 2) != 0 ? link.exit() : null, true);
+          (mask & 1) != 0 ? link.entrance() : null, (mask & 2) != 0 ? link.exit() : null, mask == 0
+              ? PortalStatePayload.Effects.NONE : PortalStatePayload.Effects.NORMAL);
       packets.add(new Packet<>(PortalStatePayload.CODEC, state));
       packets.add(new Packet<>(PortalOwnedStatePayload.CODEC, new PortalOwnedStatePayload(state, mask)));
     }
     for (PortalixVariant variant : PortalixVariant.values()) {
-      packets.add(new Packet<>(GunShotPayload.CODEC, new GunShotPayload(128, position, velocity, new Vec3(0, 1, 0), false, new Vec3(0, 0, -1), sequence, 128, sequence, variant)));
+      for (var end : GunShotPayload.End.values())
+        packets.add(new Packet<>(GunShotPayload.CODEC, new GunShotPayload(128, position, velocity, end, false, new Vec3(0, 0, -1), sequence, 128, sequence, variant)));
       packets.add(new Packet<>(PortalImpactPayload.CODEC, new PortalImpactPayload(sequence, position, velocity, new Vec3(0, 1, 0), false, true, sequence, variant)));
     }
     packets.add(new Packet<>(ProjectilePortalMovePayload.CODEC, new ProjectilePortalMovePayload(128, entity)));
@@ -106,6 +113,65 @@ class PayloadCodecsTest {
   }
 
   @Test
+  void enumCodecsKeepWireIdsAndRejectUnknownValues() {
+    assertProtocolIds(PayloadCodecs.VARIANT, PortalixVariant.values());
+    assertProtocolIds(PayloadCodecs.COMMAND, GunCommand.values());
+    assertProtocolIds(PayloadCodecs.EVENT, GunEventKind.values());
+    assertProtocolIds(PayloadCodecs.PORTAL_EFFECTS, PortalStatePayload.Effects.values());
+    assertProtocolIds(PayloadCodecs.SHOT_END, GunShotPayload.End.values());
+    assertProtocolIds(PayloadCodecs.MOVER, MoverType.values());
+    assertProtocolIds(PayloadCodecs.POSE, new Pose[] {
+        Pose.STANDING, Pose.FALL_FLYING, Pose.SLEEPING, Pose.SWIMMING, Pose.SPIN_ATTACK, Pose.CROUCHING,
+        Pose.LONG_JUMPING, Pose.DYING, Pose.CROAKING, Pose.USING_TONGUE, Pose.SITTING, Pose.ROARING,
+        Pose.SNIFFING, Pose.EMERGING, Pose.DIGGING, Pose.SLIDING, Pose.SHOOTING, Pose.INHALING});
+  }
+
+  private static <E extends Enum<E>> void assertProtocolIds(StreamCodec<ByteBuf, E> codec, E[] values) {
+    var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+    try {
+      for (int id = 0; id < values.length; id++) {
+        buffer.clear();
+        codec.encode(buffer, values[id]);
+        assertEquals(id, buffer.readVarInt());
+        assertFalse(buffer.isReadable());
+        buffer.readerIndex(0);
+        assertSame(values[id], codec.decode(buffer));
+      }
+      for (int invalid : new int[] {-1, values.length}) {
+        buffer.clear();
+        buffer.writeVarInt(invalid);
+        assertThrows(RuntimeException.class, () -> codec.decode(buffer));
+      }
+    } finally {
+      buffer.release();
+    }
+  }
+
+  @Test
+  void portalLinkListsKeepTheProtocolOneCollectionEncoding() {
+    var portals = orientations();
+    var link = link(portals.get(0), portals.get(6));
+    var encoded = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+    var expected = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+    try {
+      for (int count : new int[] {0, 2, 128}) {
+        var links = Collections.nCopies(count, link);
+        expected.clear();
+        encoded.clear();
+        expected.writeVarInt(count);
+        for (var member : links) PayloadCodecs.writePortalLink(expected, member);
+        PayloadCodecs.PORTAL_LINKS.encode(encoded, links);
+        assertEquals(expected, encoded);
+        assertEquals(links, PayloadCodecs.PORTAL_LINKS.decode(expected));
+        assertFalse(expected.isReadable());
+      }
+    } finally {
+      encoded.release();
+      expected.release();
+    }
+  }
+
+  @Test
   void rejectsInvalidGunCommandsAndState() {
     int unknownCommand = GunCommand.values().length;
     for (int invalid : new int[] {-1, unknownCommand, Math.max(127, unknownCommand), Integer.MAX_VALUE}) {
@@ -128,7 +194,7 @@ class PayloadCodecsTest {
     var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
     try {
       for (int[] sizes : List.of(new int[] {PortalViewLimits.CAMERA_DEPTH + 1},
-          new int[] {0, PortalViewLimits.ROUTES + 1}, new int[] {0, 1, PortalViewLimits.DEPTH + 1})) {
+          new int[] {0, PortalViewLimits.ROUTES + 1}, new int[] {0, 1, PortalViewDemandPayload.LEGACY_MAX_VIEW_PATH + 1})) {
         buffer.clear();
         for (int size : sizes) buffer.writeVarInt(size);
         assertThrows(DecoderException.class, () -> PortalViewDemandPayload.CODEC.decode(buffer), Arrays.toString(sizes));

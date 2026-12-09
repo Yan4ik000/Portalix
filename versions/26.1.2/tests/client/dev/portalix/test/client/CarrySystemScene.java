@@ -209,9 +209,11 @@ final class CarrySystemScene implements ClientSystemScene {
       case AIM -> {
         check(entity() != null, "Carry target disappeared before native regrab");
         if (client.player.getEyePosition().distanceTo(entity().getBoundingBox().getCenter()) > 1.8) {
-          Vec3 offset = entity().position().subtract(client.player.position()).multiply(1, 0, 1);
-          Vec3 approach = client.player.position().add(offset.normalize().scale(.35));
-          input.walkTo(approach);
+          var position = entity().position();
+          var direction = position.subtract(client.player.position()).multiply(1, 0, 1).normalize();
+          input.lookAt(new Vec3(position.x, client.player.getEyeY(), position.z));
+          var heading = Vec3.directionFromRotation(0, client.player.getYRot());
+          input.forward(heading.dot(direction) >= .98);
           return false;
         }
         input.stop();

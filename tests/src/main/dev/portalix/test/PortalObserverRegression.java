@@ -1,5 +1,6 @@
 package dev.portalix.test;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import static dev.portalix.test.ChunkWatchTestHooks.Event.SENT;
 import static dev.portalix.test.ChunkWatchTestHooks.Event.UNWATCH;
 import static dev.portalix.test.ChunkWatchTestHooks.Event.WATCH;
@@ -25,8 +26,10 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;
+import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ClientInformation;
@@ -34,6 +37,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.TicketStorage;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.phys.Vec3;
@@ -42,7 +46,7 @@ final class PortalObserverRegression implements AutoCloseable {
   private static final int VIEW_DISTANCE = 10;
   private static final ChunkPos SHARED_CENTER = new ChunkPos(9, 9);
   private static final ChunkPos REMOTE_CENTER = new ChunkPos(39, 9);
-  private static final long OUTER_COLUMN = ChunkPos.pack(SHARED_CENTER.x() - VIEW_DISTANCE, SHARED_CENTER.z());
+  private static final long OUTER_COLUMN = ChunkPositions.pack(ChunkPositions.x(SHARED_CENTER) - VIEW_DISTANCE, ChunkPositions.z(SHARED_CENTER));
 
   private final RegressionWorld world;
   private final RegressionGameTest.Participant peer;
@@ -101,7 +105,7 @@ final class PortalObserverRegression implements AutoCloseable {
     if (phase != Phase.VERIFY_DISCONNECT) acknowledgeChunkBatches(peer.player, peer.channel);
     switch (phase) {
       case WAIT_FOR_RESPAWN_TICKET -> {
-        long dest = PortalViewLimits.frontColumn(respawnLink.exit().endpoint()).pack();
+        long dest = ChunkPositions.pack(PortalViewLimits.frontColumn(respawnLink.exit().endpoint()));
         if (!PlayerPortalVisibility.of(peer.player).simulationChunks().contains(dest) || !simulationTicket(dest)) return false;
         check(!PlayerPortalVisibility.of(world.player).simulationChunks().contains(dest),
             "The other observer also supplies the remote respawn ticket");
@@ -123,7 +127,7 @@ final class PortalObserverRegression implements AutoCloseable {
       case VERIFY_RESPAWN -> {
         if (tick < checkRespawnAt) return false;
         if (cameraTarget == null) {
-          long dest = PortalViewLimits.frontColumn(respawnLink.exit().endpoint()).pack();
+          long dest = ChunkPositions.pack(PortalViewLimits.frontColumn(respawnLink.exit().endpoint()));
           check(PlayerPortalVisibility.of(peer.player).simulationChunks().contains(dest) && simulationTicket(dest),
               "Same-world respawn lost the simulation region at an unchanged portal exit");
           prepareCameraTracking();
@@ -174,7 +178,7 @@ final class PortalObserverRegression implements AutoCloseable {
         PortalServerEvents.cameraCrossed(peer.player, crossing);
         long retainedColumn = heldColumn(peer.player);
         var nether = world.level.getServer().getLevel(Level.NETHER);
-        try (var trace = traceRemoteWatch(new ChunkPos(SHARED_CENTER.x(), 48))) {
+        try (var trace = traceRemoteWatch(new ChunkPos(ChunkPositions.x(SHARED_CENTER), 48))) {
           check(nether != null && peer.player.teleportTo(nether, 8, 90, 8, Set.of(), 0, 0, true),
               "The second observer could not enter the Nether");
           verifyRemoteUnWatch(trace);
@@ -190,10 +194,10 @@ final class PortalObserverRegression implements AutoCloseable {
       case DISCONNECT_PEER -> {
         var delivery = (ChunkDeliveryAccess) peer.player.connection.chunkSender;
         if (!hasView(peer.player, SHARED_CENTER, VIEW_DISTANCE)
-            || !delivery.portalix$delivered(world.level, SHARED_CENTER.pack())) return false;
+            || !delivery.portalix$delivered(world.level, ChunkPositions.pack(SHARED_CENTER))) return false;
         PortalServerEvents.cameraCrossed(peer.player, crossing);
         disconnectedPeerColumn = heldColumn(peer.player);
-        try (var trace = traceRemoteWatch(new ChunkPos(SHARED_CENTER.x(), 80))) {
+        try (var trace = traceRemoteWatch(new ChunkPos(ChunkPositions.x(SHARED_CENTER), 80))) {
           peer.close();
           verifyRemoteUnWatch(trace);
         }
@@ -225,14 +229,16 @@ final class PortalObserverRegression implements AutoCloseable {
       links.add(link);
       links.add(link.inverse());
       var center = PortalViewLimits.frontColumn(link.exit().endpoint());
-      for (int x = center.x() - 1; x <= center.x() + 1; x++)
-        for (int z = center.z() - 1; z <= center.z() + 1; z++) world.level.getChunk(x, z);
+      for (int x = ChunkPositions.x(center) - 1; x <= ChunkPositions.x(center) + 1; x++)
+        for (int z = ChunkPositions.z(center) - 1; z <= ChunkPositions.z(center) + 1; z++) world.level.getChunk(x, z);
       PlayerPortalVisibility.of(world.player).ready(link);
     }
     PortalClosureResolver.updateLinks(world.level, links);
     cameraTarget = world.item(target.add(0, 0, 2));
     var pos = cameraTarget.chunkPosition();
-    ChunkMapAccessor.portalix$markChunkPendingToSend(world.player, world.level.getChunk(pos.x(), pos.z()));
+    for (int x = ChunkPositions.x(pos) - 1; x <= ChunkPositions.x(pos) + 1; x++)
+      for (int z = ChunkPositions.z(pos) - 1; z <= ChunkPositions.z(pos) + 1; z++)
+        ChunkMapAccessor.portalix$markChunkPendingToSend(world.player, world.level.getChunk(x, z));
   }
 
   private PortalLink cameraLink(Vec3 entrance, Vec3 exit) {
@@ -245,9 +251,12 @@ final class PortalObserverRegression implements AutoCloseable {
     var map = (ChunkMapAccessor) world.level.getChunkSource().chunkMap;
     var tracked = (PortalEntityTracking.Tracker) map.portalix$entityTrackers().get(cameraTarget.getId());
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-    long column = cameraTarget.chunkPosition().pack();
-    if (!delivery.portalix$delivered(world.level, column)
-        || tracked == null || !tracked.portalix$hasObserver(peer.player)) return false;
+    var pos = cameraTarget.chunkPosition();
+    long column = ChunkPositions.pack(pos);
+    if (tracked == null || !tracked.portalix$hasObserver(peer.player)) return false;
+    for (int x = ChunkPositions.x(pos) - 1; x <= ChunkPositions.x(pos) + 1; x++)
+      for (int z = ChunkPositions.z(pos) - 1; z <= ChunkPositions.z(pos) + 1; z++)
+        if (!delivery.portalix$delivered(world.level, ChunkPositions.pack(x, z))) return false;
 
     PortalServerEvents.tick(world.level.getServer());
     var visibility = PlayerPortalVisibility.of(player);
@@ -261,6 +270,7 @@ final class PortalObserverRegression implements AutoCloseable {
         "The third-person camera frame did not publish its remote eye");
     check(tracked.portalix$hasObserver(player), "The stationary camera observer missed the already delivered entity");
     check(tracked.portalix$hasObserver(peer.player), "Entering a camera frame changed another observer's subscription");
+    verifyInteriorLight(pos);
 
     if (ModPresence.INSTANCE.isLoaded("neoforge"))
       reentry = ChunkWatchTestHooks.trace(player, cameraTarget.chunkPosition());
@@ -281,6 +291,26 @@ final class PortalObserverRegression implements AutoCloseable {
     return true;
   }
 
+  private void verifyInteriorLight(ChunkPos pos) {
+    var map = world.level.getChunkSource().chunkMap;
+    check(PlayerPortalVisibility.of(world.player).contains(ChunkPositions.pack(pos))
+            && !world.player.getChunkTrackingView().contains(pos) && !map.getPlayers(pos, true).contains(world.player),
+        "The light test requires a portal-only interior column outside the vanilla border recipients");
+    var holder = ((ChunkMapAccessor) map).portalix$getVisibleChunk(ChunkPositions.pack(pos));
+    var chunk = holder == null ? null : holder.getTickingChunk();
+    check(chunk != null, "The remote light test column is not ticking");
+    long previous = lightPackets();
+    holder.sectionLightChanged(LightLayer.BLOCK, SectionPos.blockToSectionCoord(cameraTarget.getBlockY()));
+    holder.broadcastChanges(chunk);
+    check(lightPackets() == previous + 1, "The portal observer missed the interior column's light update");
+  }
+
+  private long lightPackets() {
+    world.channel.flushOutbound();
+    world.channel.runPendingTasks();
+    return world.channel.outboundMessages().stream().filter(ClientboundLightUpdatePacket.class::isInstance).count();
+  }
+
   private void finishCameraTracking() {
     cameraTarget.discard();
     verifyCameraDistanceLimit(world.player, PlayerPortalVisibility.of(world.player));
@@ -293,9 +323,9 @@ final class PortalObserverRegression implements AutoCloseable {
     if (!ModPresence.INSTANCE.isLoaded("neoforge")) return null;
     var player = peer.player;
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-    check(!player.getChunkTrackingView().contains(pos) && !delivery.portalix$subscribed(world.level, pos.pack()),
+    check(!player.getChunkTrackingView().contains(pos) && !delivery.portalix$subscribed(world.level, ChunkPositions.pack(pos)),
         "The teardown fixture was already watched");
-    var chunk = world.level.getChunk(pos.x(), pos.z());
+    var chunk = world.level.getChunk(ChunkPositions.x(pos), ChunkPositions.z(pos));
     var trace = ChunkWatchTestHooks.trace(player, pos);
     ChunkMapAccessor.portalix$markChunkPendingToSend(player, chunk);
     return trace;
@@ -305,7 +335,7 @@ final class PortalObserverRegression implements AutoCloseable {
     var player = world.player;
     var pos = cameraTarget.chunkPosition();
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-    check(!player.getChunkTrackingView().contains(pos) && delivery.portalix$delivered(world.level, pos.pack()),
+    check(!player.getChunkTrackingView().contains(pos) && delivery.portalix$delivered(world.level, ChunkPositions.pack(pos)),
         "The reentry fixture did not deliver a remote-only watch");
     var returnPos = player.position();
     var nether = world.level.getServer().getLevel(Level.NETHER);
@@ -394,7 +424,7 @@ final class PortalObserverRegression implements AutoCloseable {
   }
 
   private static Vec3 centerPosition(ChunkPos chunk) {
-    return new Vec3(chunk.x() * 16 + 8.5, 104, chunk.z() * 16 + 8.5);
+    return new Vec3(ChunkPositions.x(chunk) * 16 + 8.5, 104, ChunkPositions.z(chunk) * 16 + 8.5);
   }
 
   private static void moveToChunk(ServerPlayer player, ChunkPos chunk) {

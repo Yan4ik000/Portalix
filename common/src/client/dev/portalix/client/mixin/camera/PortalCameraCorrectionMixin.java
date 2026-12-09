@@ -40,7 +40,7 @@ public abstract class PortalCameraCorrectionMixin {
         .forEach(member -> EntityPortalState.of(member).resetCamera());
     if (entity == client.player
         || client.player != null && entity.hasIndirectPassenger(client.player)) {
-      PortalCameraController.reset();
+      PortalCameraController.resetCameraFrame();
     }
   }
 }

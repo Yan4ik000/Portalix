@@ -20,10 +20,10 @@ public final class EntityPortalState {
   boolean moving;
   boolean segmentMoving;
   int poseStarted;
+  PortalItemRotation.Tilt itemTilt;
   boolean measuringPose;
   boolean authoritative;
   Vec3 replayVelocity;
-  boolean fallImmune;
   PortalLink collisionLink;
   PortalCollisionWorld collisionScene;
   AABB collisionQuery;
@@ -99,7 +99,6 @@ public final class EntityPortalState {
     sequence = event;
     if (lastCrossing != null && lastCrossing.eventId() > event) lastCrossing = null;
     collisionLink = null;
-    fallImmune = false;
     resetCamera();
   }
 
@@ -150,6 +149,7 @@ public final class EntityPortalState {
   public void resetForWorld() {
     lastCrossing = null;
     lastMove = null;
+    itemTilt = null;
     resetPredictions(0);
     collisionScene = null;
     collisionQuery = null;

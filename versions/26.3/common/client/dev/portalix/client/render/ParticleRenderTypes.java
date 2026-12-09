@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.oit.OitPipelineSet;
@@ -25,6 +26,15 @@ public final class ParticleRenderTypes {
   private static final Map<SourceRenderKey, RenderType> sourceTypes = new HashMap<>();
   private static final Map<SourcePipelineKey, ParticlePipelines> sourcePipelines = new HashMap<>();
 
+  public static void registerPipelines(Consumer<RenderPipeline> register) {
+    for (var material : ShotParticleMaterial.values()) {
+      var key = new SourcePipelineKey(material.overbright, false, shotMode(material), true);
+      var pipelines = sourcePipelines.computeIfAbsent(key, ParticleRenderTypes::createSourcePipeline);
+      register.accept(pipelines.classic);
+      register.accept(pipelines.oit.accumulatePipeline());
+    }
+  }
+
   public static RenderType source(Identifier texture, int overbright, boolean ignoreDepth) {
     return source(texture, overbright, ignoreDepth, SourceMode.ADDITIVE, false);
   }
@@ -33,13 +43,12 @@ public final class ParticleRenderTypes {
     return source(texture, overbright, ignoreDepth, SourceMode.SPRITECARD, false);
   }
 
-  public static RenderType linearSpritecard(Identifier texture, int overbright, boolean ignoreDepth) {
-    return source(texture, overbright, ignoreDepth, SourceMode.SPRITECARD, true);
+  public static RenderType shot(Identifier texture, ShotParticleMaterial material) {
+    return source(texture, material.overbright, false, shotMode(material), true);
   }
 
-  public static RenderType linearTintedParticle(
-      Identifier texture, int overbright, boolean ignoreDepth) {
-    return source(texture, overbright, ignoreDepth, SourceMode.TINTED, true);
+  private static SourceMode shotMode(ShotParticleMaterial material) {
+    return material.tinted ? SourceMode.TINTED : SourceMode.SPRITECARD;
   }
 
   private static RenderType source(
@@ -82,7 +91,7 @@ public final class ParticleRenderTypes {
         "portalix_" + name, builder.withShaderDefine("OIT_ADDITIVE"));
     if (key.ignoreDepth) oitBuilder.withoutDepthTest();
     if (key.linear) oitBuilder.withAccumulateModifier(accumulate -> accumulate.withColorTargetState(colorTarget));
-    var classic = RenderPipelines.register(builder
+    var classic = builder
             .withLocation(PortalixMod.id("pipeline/" + name))
             .withBindGroupLayout(BindGroupLayouts.PROJECTION)
             .withColorTargetState(colorTarget)
@@ -90,8 +99,8 @@ public final class ParticleRenderTypes {
                 new DepthStencilState(
                     key.ignoreDepth ? CompareOp.ALWAYS_PASS : CompareOp.GREATER_THAN_OR_EQUAL,
                     false))
-            .build());
-    return new ParticlePipelines(classic, oitBuilder.build());
+            .build();
+    return new ParticlePipelines(key.linear ? classic : RenderPipelines.register(classic), oitBuilder.build());
   }
 
   public static void clear() {

@@ -1,5 +1,6 @@
 package dev.portalix;
 
+import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.GunUpgradeRecipe;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalixIdentity;
@@ -27,6 +28,7 @@ public final class PortalixMod {
 
   public static void initialize() {
     PortalixIdentity.initialize();
+    GunMoisture.initialize();
     ModItems.initialize();
     GunUpgradeRecipe.initialize();
     GunSounds.register();

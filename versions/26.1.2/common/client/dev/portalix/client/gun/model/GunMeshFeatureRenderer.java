@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.portalix.PortalixMod;
+import dev.portalix.client.compat.minecraft.LegacyRenderAccess;
 import dev.portalix.client.compat.iris.IrisDrawContext;
 import dev.portalix.client.compat.iris.IrisEffectTarget;
 import dev.portalix.client.compat.iris.IrisShaders;
@@ -29,6 +30,7 @@ import java.util.function.Supplier;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -52,11 +54,11 @@ public final class GunMeshFeatureRenderer {
                       + key.getLocation().getNamespace()
                       + "_"
                       + key.getLocation().getPath());
-          return RenderPipelines.register(
-              new PipelineVariant(key, location)
-                  .vertexShader(PortalixMod.id("core/gun_mesh"))
-                  .geometry(GunVertexAbi.FORMAT, VertexFormat.Mode.QUADS)
-                  .build());
+          Identifier shader = PortalixMod.id("core/gun_mesh");
+          var variant = new PipelineVariant(key, location)
+              .vertexShader(shader)
+              .geometry(GunVertexAbi.FORMAT, VertexFormat.Mode.QUADS);
+          return RenderPipelines.register(LegacyRenderAccess.meshMaterial(variant, key, shader));
         });
   }
 
@@ -100,7 +102,7 @@ public final class GunMeshFeatureRenderer {
         shaders ? new Vector3f() : new Vector3f(submit.light & 65535, submit.light >>> 16, 0),
         textureMatrix);
     var draw = new PortalDraw(shaders ? renderType.pipeline() : pipeline(renderType.pipeline()),
-        renderType.outputTarget(), transforms, PortalDraw.scissor(), PortalDraw.textures(renderType));
+        LegacyRenderAccess.outputTarget(renderType), transforms, PortalDraw.scissor(), PortalDraw.textures(renderType));
     try (var ignored = submit.shaders == null ? null : submit.shaders.begin()) {
       var vertices = submit.vertices.get();
       submit.geometry.draw(vertices, draw,
@@ -117,7 +119,7 @@ public final class GunMeshFeatureRenderer {
     int rgb = light.color;
     var tint = new Vector4f((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
     var transforms = RenderSystem.getDynamicUniforms().writeTransform(modelView, tint, light.origin, textureMatrix);
-    var pass = new PortalDraw(light.pass.pipeline(), light.pass.outputTarget(), transforms,
+    var pass = new PortalDraw(light.pass.pipeline(), LegacyRenderAccess.outputTarget(light.pass), transforms,
         PortalDraw.scissor(), PortalDraw.textures(light.pass));
     try (var ignored = IrisEffectTarget.begin()) {
       geometry.draw(vertices, pass, GunVertexAbi.FORMAT, 0);

@@ -1,11 +1,13 @@
 package dev.portalix.client.portal.entity;
 
+import dev.portalix.PortalixMod;
+import dev.portalix.client.compat.minecraft.MinecraftItemRendering;
+import dev.portalix.client.gun.model.PortalixItemModel;
 import dev.portalix.portal.traversal.PortalPassagePose;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.item.CuboidItemModelWrapper;
 import net.minecraft.client.renderer.item.ItemModel;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.Entity;
@@ -54,7 +56,8 @@ final class PortalEntityModelBounds {
     var client = Minecraft.getInstance();
     var model = client.getModelManager().getItemModel(id);
     double[] radii = null;
-    if (model.getClass() == CuboidItemModelWrapper.class) {
+    if (MinecraftItemRendering.hasFixedBounds(model)
+        || model instanceof PortalixItemModel && PortalixMod.isPortalix(item)) {
       radii = FIXED_RADII.computeIfAbsent(model, ignored -> {
         var values = new double[DISPLAY_CONTEXTS];
         Arrays.fill(values, -1);

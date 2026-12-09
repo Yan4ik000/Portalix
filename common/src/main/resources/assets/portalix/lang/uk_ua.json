@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Взяти / відпустити об’єкт",
   "key.portalix.reset": "Скинути портали",
+  "subtitles.portalix.drying_warning": "Портальна гармата подає сигнал",
   "subtitles.portalix.fire_blue": "Portalix створює основний портал",
   "subtitles.portalix.fire_orange": "Portalix створює додатковий портал",
   "subtitles.portalix.invalid": "Не вдалося розмістити портал",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "Неможливо взяти об’єкт",
   "subtitles.portalix.portal_traverse": "Прохід крізь портал",
   "item.portalix.portalix": "Портальна гармата",
-  "item.portalix.orange_portalix": "Портальна гармата",
-  "item.portalix.blue_portalix": "Портальна гармата",
+  "item.portalix.orange_portalix": "Помаранчева портальна гармата",
+  "item.portalix.blue_portalix": "Синя портальна гармата",
   "item.portalix.green_portalix": "Зелена портальна гармата",
   "item.portalix.amethyst_portalix": "Аметистова портальна гармата",
   "item.portalix.neon_portalix": "Неонова портальна гармата",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Приціл Portalix",
   "options.portalix.own_portal_distance": "Дальність огляду крізь свої портали (чанки)",
   "options.portalix.other_portal_distance": "Дальність огляду крізь чужі портали (чанки)",
-  "options.portalix.distance_warning": "Значення понад 16 чанків можуть спричиняти сильні підвисання під час відкриття порталів.",
+  "options.portalix.preview_limit": "Поточна межа дальності огляду крізь портали (у чанках): %s",
+  "options.portalix.recursion_depth": "Глибина вкладених порталів",
   "options.portalix.portal_ambient_sound": "Постійний шум порталів",
   "options.portalix.save_error": "Не вдалося зберегти файл налаштувань Portalix."
 }

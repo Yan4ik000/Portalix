@@ -149,15 +149,17 @@ final class CameraSystemScene implements ClientSystemScene {
     if (phase == Phase.DONE) return true;
     if (phase == Phase.ACTION) observeBodyCrossing();
     if (++age >= 700) throw timeout();
-    GuiAccess.setOverlayMessage(client, Component.literal("Camera system: " + spec().id), false);
+    RegressionGraphics.showCaption(client, Component.literal("Camera system: " + spec().id));
     switch (phase) {
       case SETUP -> {
         if (!frames.pause()) return false;
         input.stop();
         if (setup == null) {
+          CameraRollProbe.enable(ModPresence.INSTANCE.isLoaded("neoforge") && spec().kind == Kind.CROSS
+              && (spec().entry == Direction.UP || spec().roll != 0));
           client.options.setCameraType(CameraType.FIRST_PERSON);
           client.options.fov().set(spec().fov);
-          if (GuiAccess.hidden(client)) GuiAccess.toggleHud(client);
+          if (GuiAccess.hidden(client)) RegressionGraphics.toggleHud(client);
           var player = client.player.getUUID();
           var server = client.getSingleplayerServer();
           setup = server.submit(() -> {
@@ -277,10 +279,14 @@ final class CameraSystemScene implements ClientSystemScene {
 
   private void crossing() {
     if (action == 0) {
-      if (!image("before", () -> true, frame -> PortalSceneAssertions.landmarks(frame, scene))) return;
+      if (!image("before", () -> {
+        CameraRollProbe.verify(MinecraftRenderAccess.camera(client), true, spec().entry == Direction.UP);
+        return true;
+      }, frame -> PortalSceneAssertions.landmarks(frame, scene))) return;
       capture = frames.reservedCheckpoint(name("crossing"), () -> {
         if (!crossed() || FrameCapture.worldCamera() == null
             || FrameCapture.worldCamera().position().distanceTo(scene.exit().center()) > 5) return false;
+        CameraRollProbe.verify(MinecraftRenderAccess.camera(client), false, false);
         pose = snapshot(); crossingPresented = true; return true;
       });
       action = 1;
@@ -314,6 +320,15 @@ final class CameraSystemScene implements ClientSystemScene {
       continueFromExit();
       Vec3 after = Vec3.directionFromRotation(client.player.getXRot(), client.player.getYRot());
       if (client.player.tickCount - exitMotionTick < 12) return;
+      if (mutation != null) {
+        if (!mutation.isDone()) return;
+        mutation.join();
+        if (PortalTopology.links(client.level).stream().noneMatch(link ->
+            link.gun().equals(fixture.gunId()) && link.generation() != scene.generation())) return;
+        check(EntityPortalState.of(client.player).eyeCorrection(client.player.tickCount).horizontalDistanceSqr() > 1e-8,
+            "Replacing the entrance erased the recovering floor-to-wall camera offset");
+        mutation = null;
+      }
       input.stop();
       check(after.dot(mouseBefore) < .9995, "Native mouse input did not affect the post-portal look direction");
       if (!upright(MinecraftRenderAccess.camera(client).rotation()) || PortalPassagePose.scale(client.player) < .999) return;
@@ -338,6 +353,10 @@ final class CameraSystemScene implements ClientSystemScene {
   private void continueFromExit() {
     if (exitMotionTick < 0) {
       exitMotionTick = client.player.tickCount;
+      if (spec().entry == Direction.UP) {
+        check(!client.player.onGround(), "Camera replacement must start while the player is airborne");
+        mutation = client.getSingleplayerServer().submit(fixture::moveEntrance);
+      }
       mouseBefore = Vec3.directionFromRotation(client.player.getXRot(), client.player.getYRot());
       mouseDirection = Vec3.directionFromRotation(
           Math.clamp(client.player.getXRot() - 8, -82, 82), client.player.getYRot() + 8);
@@ -460,7 +479,18 @@ final class CameraSystemScene implements ClientSystemScene {
   }
 
   private AssertionError timeout() {
-    return new AssertionError("Camera case timed out: " + spec().id + "/" + phase + "/" + action);
+    String message = "Camera case timed out: " + spec().id + "/" + phase + "/" + action;
+    if (phase == Phase.READY) {
+      String links = PortalTopology.links(client.level).stream()
+          .filter(link -> link.gun().equals(fixture.gunId()) && link.generation() == scene.generation())
+          .map(link -> link.entrance().identity() + "[rendered=" + PortalSceneManager.hasRenderedView(link)
+              + ", open=" + PortalOpeningReadiness.fullyOpen(link)
+              + ", traversal=" + PortalTraversalReadiness.ready(client.player, link) + "]")
+          .toList().toString();
+      message += "; position=" + client.player.position() + "; expected=" + scene.feet()
+          + "; links=" + links + "; lighting=" + PortalSystemFixture.markerLightingState(client.level, scene);
+    }
+    return new AssertionError(message);
   }
 
   private boolean image(String suffix, BooleanSupplier condition, Consumer<FrameCapture.Frame> assertion) {
@@ -499,10 +529,11 @@ final class CameraSystemScene implements ClientSystemScene {
 
   @Override public CompletableFuture<Void> cleanup() {
     input.stop();
+    CameraRollProbe.enable(false);
     ClientRegressionRunner.setDetachedCameraDistance(Float.NaN);
     client.options.fov().set(originalFov);
     client.options.setCameraType(originalPerspective);
-    if (GuiAccess.hidden(client) != originalHidden) GuiAccess.toggleHud(client);
+    if (GuiAccess.hidden(client) != originalHidden) RegressionGraphics.toggleHud(client);
     CompletableFuture<Void> pending = CompletableFuture.allOf(Stream.of(setup, mutation, readiness, authoritative)
         .filter(Objects::nonNull).toArray(CompletableFuture<?>[]::new));
     return pending.handle((ignored, failure) -> null).thenCompose(ignored -> client.getSingleplayerServer().submit(() -> {

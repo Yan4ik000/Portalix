@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "抓取 / 放開物體",
   "key.portalix.reset": "重設傳送門",
+  "subtitles.portalix.drying_warning": "傳送槍發出警示音",
   "subtitles.portalix.fire_blue": "Portalix發射主傳送門",
   "subtitles.portalix.fire_orange": "Portalix發射副傳送門",
   "subtitles.portalix.invalid": "無法放置傳送門",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "無法抓取物體",
   "subtitles.portalix.portal_traverse": "穿過傳送門",
   "item.portalix.portalix": "傳送門槍",
-  "item.portalix.orange_portalix": "傳送門槍",
-  "item.portalix.blue_portalix": "傳送門槍",
+  "item.portalix.orange_portalix": "橘色傳送門槍",
+  "item.portalix.blue_portalix": "藍色傳送門槍",
   "item.portalix.green_portalix": "綠色傳送門槍",
   "item.portalix.amethyst_portalix": "紫晶傳送門槍",
   "item.portalix.neon_portalix": "霓虹傳送門槍",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Portalix 準星",
   "options.portalix.own_portal_distance": "自己的傳送門視野距離（區塊）",
   "options.portalix.other_portal_distance": "其他玩家的傳送門視野距離（區塊）",
-  "options.portalix.distance_warning": "設為超過 16 個區塊時，開啟傳送門可能會造成嚴重卡頓。",
+  "options.portalix.preview_limit": "目前傳送門視距上限（區塊）：%s",
+  "options.portalix.recursion_depth": "傳送門巢狀層數",
   "options.portalix.portal_ambient_sound": "傳送門持續音效",
   "options.portalix.save_error": "無法儲存 Portalix 設定檔。"
 }

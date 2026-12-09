@@ -15,6 +15,7 @@
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "抓取 / 释放物体",
   "key.portalix.reset": "重置传送门",
+  "subtitles.portalix.drying_warning": "传送枪发出警报声",
   "subtitles.portalix.fire_blue": "Portalix发射主传送门",
   "subtitles.portalix.fire_orange": "Portalix发射副传送门",
   "subtitles.portalix.invalid": "无法放置传送门",
@@ -25,8 +26,8 @@
   "subtitles.portalix.grab_failed": "无法抓取物体",
   "subtitles.portalix.portal_traverse": "穿过传送门",
   "item.portalix.portalix": "传送门枪",
-  "item.portalix.orange_portalix": "传送门枪",
-  "item.portalix.blue_portalix": "传送门枪",
+  "item.portalix.orange_portalix": "橙色传送门枪",
+  "item.portalix.blue_portalix": "蓝色传送门枪",
   "item.portalix.green_portalix": "绿色传送门枪",
   "item.portalix.amethyst_portalix": "紫晶传送门枪",
   "item.portalix.neon_portalix": "霓虹传送门枪",
@@ -42,7 +43,8 @@
   "options.portalix.crosshair": "Portalix 准星",
   "options.portalix.own_portal_distance": "自己的传送门视距（区块）",
   "options.portalix.other_portal_distance": "其他玩家的传送门视距（区块）",
-  "options.portalix.distance_warning": "设为超过 16 个区块时，开启传送门可能会造成严重卡顿。",
+  "options.portalix.preview_limit": "当前传送门视距上限（区块）：%s",
+  "options.portalix.recursion_depth": "传送门嵌套层数",
   "options.portalix.portal_ambient_sound": "传送门持续音效",
   "options.portalix.save_error": "无法保存 Portalix 设置文件。"
 }

@@ -12,6 +12,7 @@ import dev.portalix.client.portal.camera.PortalCameraController;
 import dev.portalix.client.portal.clip.PortalClipping;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
 import dev.portalix.client.portal.render.PortalSurfaceRenderer;
+import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.scene.PortalViewHorizon;
 import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
@@ -42,8 +43,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class PortalGameRendererMixin {
   @Inject(method = "update", at = @At("HEAD"))
   private void portalix$beginFrame(DeltaTracker delta, boolean advance, CallbackInfo ci) {
-    PortalFrameTerrainBudget.beginFrame();
-    if (Minecraft.getInstance().level != null) PortalixClient.carryController().beginRenderFrame();
+    long now = System.nanoTime();
+    var client = Minecraft.getInstance();
+    int refreshRate = client.options.enableVsync().get() ? client.getWindow().getRefreshRate() : 0;
+    PortalFrameTerrainBudget.beginFrame(client, now, refreshRate);
+    if (client.level != null) PortalixClient.carryController().beginRenderFrame();
   }
 
   @WrapOperation(method = "extractCamera", at = @At(value = "INVOKE",
@@ -118,7 +122,7 @@ public abstract class PortalGameRendererMixin {
       float partialTick,
       Operation<Void> original) {
     GameRenderer self = (GameRenderer) (Object) this;
-    PortalSceneManager.extract(
+    PortalSceneFrame.extract(
         delta, camera, self.getGameRenderState().levelRenderState.cameraRenderState);
     renderer.update(camera);
     original.call(renderer, delta, camera, partialTick);
@@ -151,8 +155,8 @@ public abstract class PortalGameRendererMixin {
       at = @At("HEAD"),
       cancellable = true)
   private void portalix$lightmap(CallbackInfoReturnable<GpuTextureView> cir) {
-    GpuTextureView lightmap = PortalSceneManager.lightmap();
-    if (lightmap != null) cir.setReturnValue(lightmap);
+    var lightmap = PortalSceneFrame.lightmap();
+    if (lightmap != null) cir.setReturnValue(lightmap.getTextureView());
   }
 
   @Inject(

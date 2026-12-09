@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.server.PortalEntityTracking;
@@ -59,7 +60,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
   @Inject(method = "markChunkPendingToSend", at = @At("HEAD"), cancellable = true)
   private void portalix$reuseDeliveredChunk(LevelChunk chunk, CallbackInfo ci) {
     if (portalix$level != chunk.getLevel()) return;
-    long key = chunk.getPos().pack();
+    long key = ChunkPositions.pack(chunk.getPos());
     if (portalix$delivery.requested(key)) {
       pendingChunks.remove(key);
       ci.cancel();
@@ -80,10 +81,10 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
     if (level == null) return;
     var platform = PortalPlatform.INSTANCE;
     // Native teardown drops the primary view. End any still-active portal subscriptions here.
-    for (long key : pendingChunks) platform.endChunkWatch(player, level, ChunkPos.unpack(key));
+    for (long key : pendingChunks) platform.endChunkWatch(player, level, ChunkPositions.unpack(key));
     for (long key : portalix$delivery.presentColumns()) {
       if (portalix$delivery.subscribed(key) && !pendingChunks.contains(key))
-        platform.endChunkWatch(player, level, ChunkPos.unpack(key));
+        platform.endChunkWatch(player, level, ChunkPositions.unpack(key));
     }
     portalix$level = null;
     portalix$delivery.clear();
@@ -102,15 +103,15 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
       LevelChunk chunk,
       CallbackInfo ci) {
     var sender = (PortalChunkSenderMixin) (Object) connection.chunkSender;
-    long key = chunk.getPos().pack();
+    long key = ChunkPositions.pack(chunk.getPos());
     sender.portalix$delivery.sent(key);
     PortalServerEvents.chunkDeliveryChanged(connection.player, key);
   }
 
   @Inject(method = "dropChunk", at = @At("HEAD"), cancellable = true)
   private void portalix$forgotten(ServerPlayer player, ChunkPos pos, CallbackInfo ci) {
-    pendingChunks.remove(pos.pack());
-    portalix$delivery.retire(pos.pack());
+    pendingChunks.remove(ChunkPositions.pack(pos));
+    portalix$delivery.retire(ChunkPositions.pack(pos));
     ci.cancel();
   }
 
@@ -249,7 +250,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
     if (portalix$refreshes.isEmpty()) return;
     LongOpenHashSet refreshed = null;
     for (var chunk : loaded) {
-      long key = chunk.getPos().pack();
+      long key = ChunkPositions.pack(chunk.getPos());
       if (portalix$refreshes.getOrDefault(key, -1) != 0 || !portalix$delivery.delivered(key)) continue;
       if (refreshed == null) refreshed = new LongOpenHashSet();
       refreshed.add(key);
@@ -274,7 +275,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
     for (long chunk : forgotten) {
       portalix$discardRefresh(chunk);
       visibility.forgetColumn(chunk);
-      player.connection.send(new ClientboundForgetLevelChunkPacket(ChunkPos.unpack(chunk)));
+      player.connection.send(new ClientboundForgetLevelChunkPacket(ChunkPositions.unpack(chunk)));
       PortalServerEvents.chunkDeliveryChanged(player, chunk);
     }
   }

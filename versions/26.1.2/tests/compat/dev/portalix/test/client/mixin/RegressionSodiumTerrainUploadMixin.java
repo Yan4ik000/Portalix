@@ -1,29 +1,27 @@
 package dev.portalix.test.client.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.test.client.PortalTerrainUploadProbe;
-import java.util.Collection;
-import net.caffeinemc.mods.sodium.client.gl.device.CommandList;
-import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.BuilderTaskOutput;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildOutput;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
+import net.minecraft.core.SectionPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Pseudo
 @Mixin(value = RenderRegionManager.class, remap = false)
 abstract class RegressionSodiumTerrainUploadMixin {
-  @Inject(method = "uploadResults(Lnet/caffeinemc/mods/sodium/client/gl/device/CommandList;Ljava/util/Collection;Lnet/caffeinemc/mods/sodium/client/render/chunk/UniformBufferManager;)V",
-      at = @At("RETURN"))
-  private void portalix$uploaded(CommandList commands, Collection<BuilderTaskOutput> results,
-      UniformBufferManager uniforms, CallbackInfo callback) {
-    for (BuilderTaskOutput result : results) {
-      if (!(result instanceof ChunkBuildOutput)) continue;
-      long section = result.section.getPosition().asLong();
-      PortalTerrainUploadProbe.uploaded(section);
-    }
+  @WrapOperation(method = "uploadResults*", at = @At(value = "INVOKE",
+      target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;isDisposed()Z"), allow = 1)
+  private boolean portalix$upload(RenderSection section, Operation<Boolean> original, @Local BuilderTaskOutput result) {
+    boolean disposed = original.call(section);
+    if (!disposed && result instanceof ChunkBuildOutput)
+      PortalTerrainUploadProbe.uploaded(SectionPos.asLong(section.getChunkX(), section.getChunkY(), section.getChunkZ()));
+    return disposed;
   }
 }

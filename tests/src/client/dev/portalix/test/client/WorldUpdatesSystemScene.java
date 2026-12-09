@@ -1,5 +1,6 @@
 package dev.portalix.test.client;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import static dev.portalix.test.client.ClientAssertions.check;
 
 import com.google.gson.GsonBuilder;
@@ -27,7 +28,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.DyeColor;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -41,7 +41,7 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
     PREPARE, ATTACHMENTS_INITIAL, ATTACHMENTS_PAUSED, ATTACHMENTS_RESUMED,
     RED, REPLACE, GREEN, REMOVE, REMOVED, ROOM_SETUP, ROOM, DARK, LIGHT, LIT,
     ACTOR_SETUP, ACTOR_ROOM, ACTOR_BASELINE, SPAWN, ENTITY_GREEN, RECOLOR, ENTITY_MAGENTA,
-    DESPAWN, ENTITY_GONE, CLOSE, CLOSED, DONE
+    DESPAWN, ENTITY_GONE, MARKER, CLOSE, CLOSED, DONE
   }
   private record Actor(int id, UUID uuid, AABB bounds) {}
   private record LightState(long gameTick, String lampState, String powerState, String probeState, boolean powered,
@@ -69,6 +69,8 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
   private FrameCapture.Frame entityBefore;
   private FrameCapture.Frame entityColored;
   private FrameCapture.Frame beforeClose;
+  private PortalMarkerCase markerCase;
+  private ClosingRefractionProbe closingRefraction;
   private CompletableFuture<LightState> timeoutServerLight;
 
   WorldUpdatesSystemScene(Minecraft client, ScenarioFrames frames) { super(client, frames); }
@@ -77,6 +79,8 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
     age++;
     if (age == 580 && lamp != null) timeoutServerLight = originalServer.submit(() -> { return lightState(originalServer.overworld()); });
     if (age >= 600) throw new AssertionError("Live remote world updates timed out at " + step
+        + (step == Step.MARKER ? ", " + markerCase.diagnostics() : "")
+        + (closingRefraction == null ? "" : ", " + closingRefraction.diagnostics())
         + (lamp == null ? "" : "; lamp=" + lamp + "; probe=" + lamp.west()
             + "; client=" + lightState(client.level) + "; server="
             + (timeoutServerLight != null && timeoutServerLight.isDone() ? timeoutServerLight.join() : "snapshot pending")));
@@ -84,13 +88,13 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
       case PREPARE -> {
         if (!prepare(736, 512)) return false;
         marker = BlockPos.containing(arrangement.markers().getFirst().bounds().getCenter());
-        var pos = ChunkPos.unpack(ChunkPos.pack(marker));
-        attachmentChunk = client.level.getChunkSource().getChunk(pos.x(), pos.z(), false);
+        var pos = ChunkPositions.unpack(ChunkPositions.pack(marker));
+        attachmentChunk = client.level.getChunkSource().getChunk(ChunkPositions.x(pos), ChunkPositions.z(pos), false);
         check(attachmentChunk != null, "The remote attachment test column is missing");
         var attachments = ChunkAttachmentTestHooks.get();
         attachments.set(attachmentChunk, Key.CLIENT, 7);
         mutation = originalServer.submit(() -> {
-          var chunk = originalServer.overworld().getChunk(pos.x(), pos.z());
+          var chunk = originalServer.overworld().getChunk(ChunkPositions.x(pos), ChunkPositions.z(pos));
           attachments.set(chunk, Key.STALE, 1);
           attachments.set(chunk, Key.CURRENT, 2);
         });
@@ -101,11 +105,11 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
         var pos = attachmentChunk.getPos();
         mutation = originalServer.submit(() -> {
           var player = originalServer.getPlayerList().getPlayer(playerId);
-          check(PlayerPortalVisibility.of(player).contains(pos.pack()), "The attachment fixture had no portal subscription");
+          check(PlayerPortalVisibility.of(player).contains(ChunkPositions.pack(pos)), "The attachment fixture had no portal subscription");
           var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-          check(delivery.portalix$delivered(player.level(), pos.pack()), "The attachment fixture was never delivered");
-          delivery.portalix$invalidate(player, pos.pack());
-          var chunk = player.level().getChunk(pos.x(), pos.z());
+          check(delivery.portalix$delivered(player.level(), ChunkPositions.pack(pos)), "The attachment fixture was never delivered");
+          delivery.portalix$invalidate(player, ChunkPositions.pack(pos));
+          var chunk = player.level().getChunk(ChunkPositions.x(pos), ChunkPositions.z(pos));
           var attachments = ChunkAttachmentTestHooks.get();
           attachments.set(chunk, Key.STALE, null);
           attachments.set(chunk, Key.CURRENT, 3);
@@ -119,14 +123,14 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
         var pos = attachmentChunk.getPos();
         mutation = originalServer.submit(() -> {
           var player = originalServer.getPlayerList().getPlayer(playerId);
-          ChunkMapAccessor.portalix$markChunkPendingToSend(player, player.level().getChunk(pos.x(), pos.z()));
+          ChunkMapAccessor.portalix$markChunkPendingToSend(player, player.level().getChunk(ChunkPositions.x(pos), ChunkPositions.z(pos)));
         });
         next(Step.ATTACHMENTS_RESUMED);
       }
       case ATTACHMENTS_RESUMED -> {
         if (!mutated() || !hasAttachment(Key.CURRENT, 3)) return false;
         var pos = attachmentChunk.getPos();
-        check(client.level.getChunkSource().getChunk(pos.x(), pos.z(), false) == attachmentChunk,
+        check(client.level.getChunkSource().getChunk(ChunkPositions.x(pos), ChunkPositions.z(pos), false) == attachmentChunk,
             "The attachment fixture did not reuse the retained client chunk");
         check(hasAttachment(Key.STALE, null), "The full refresh retained a server-deleted attachment");
         check(hasAttachment(Key.CLIENT, 7), "The full refresh erased a client-owned attachment");
@@ -305,8 +309,17 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
           beforeClose = image;
         })) return false;
         passed.add("world_updates/remote entity spawn metadata changes and removal update actual portal entity rendering");
-        mutation = originalServer.submit(fixture::clearPortals);
-        next(Step.CLOSE);
+        if ("oit".equals(RegressionTransparency.current(client))) {
+          markerCase = new PortalMarkerCase(client, frames, fixture, arrangement.entrance(),
+              this::portalReady);
+          next(Step.MARKER);
+        } else beginClose();
+      }
+      case MARKER -> {
+        if (!markerCase.tick()) return false;
+        passed.add("world_updates/held gun shows the marker through an opaque wall and a nearer portal masks it");
+        closingRefraction = ClosingRefractionProbe.arm();
+        beginClose();
       }
       case CLOSE -> {
         if (!mutated() || PortalTopology.links(client.level).stream()
@@ -314,18 +327,29 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
         next(Step.CLOSED);
       }
       case CLOSED -> {
+        if (closingRefraction != null && !closingRefraction.complete()) return false;
         if (!capture("world-portal-closed", image -> {
           var region = region(image, new AABB(receiver));
           check(image.difference(beforeClose, region, 12).changedFraction() > .1,
               "The closed aperture retained its remote lit world image");
         })) return false;
         passed.add("world_updates/closing the actual portal removes its changing remote world image");
+        if (closingRefraction != null) {
+          closingRefraction.close();
+          passed.add("world_updates/OIT closing wave changes RGB pixels in the same draw");
+          passed.add("world_updates/OIT wave refracts a rear transparent color edge and preserves a front edge");
+        }
         writeUploadProof();
         next(Step.DONE);
       }
       default -> { return true; }
     }
     return false;
+  }
+
+  private void beginClose() {
+    mutation = originalServer.submit(fixture::clearPortals);
+    next(Step.CLOSE);
   }
 
   private boolean hasAttachment(Key key, Integer value) {
@@ -429,6 +453,8 @@ final class WorldUpdatesSystemScene extends PortalPreparedScene {
 
   @Override public CompletableFuture<Void> cleanup() {
     if (uploads != null) uploads.close();
+    if (markerCase != null) markerCase.close();
+    if (closingRefraction != null) closingRefraction.close();
     if (originalServer.isShutdown()) return super.cleanup();
     var remove = originalServer.submit(() -> { if (actor != null) actor.discard(); });
     return CompletableFuture.allOf(remove, super.cleanup());

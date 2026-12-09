@@ -1,5 +1,6 @@
 package dev.portalix.world.chunk;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMaps;
@@ -24,7 +25,7 @@ public final class ChunkViewUnion {
         int extent = widths[Math.abs(dz)];
         if (extent < 0) continue;
         rows.computeIfAbsent(z + dz, ignored -> new LongArrayList())
-            .add(ChunkPos.pack(x - extent, x + extent));
+            .add(ChunkPositions.pack(x - extent, x + extent));
       }
     }
     int count = 0;
@@ -39,13 +40,13 @@ public final class ChunkViewUnion {
         int left = ChunkPos.getX(next), right = ChunkPos.getZ(next);
         if (left <= end + 1) end = Math.max(end, right);
         else {
-          intervals.set(merged++, ChunkPos.pack(start, end));
+          intervals.set(merged++, ChunkPositions.pack(start, end));
           count += end - start + 1;
           start = left;
           end = right;
         }
       }
-      intervals.set(merged++, ChunkPos.pack(start, end));
+      intervals.set(merged++, ChunkPositions.pack(start, end));
       count += end - start + 1;
       intervals.size(merged);
     }
@@ -68,6 +69,6 @@ public final class ChunkViewUnion {
   }
 
   private static void addRow(LongOpenHashSet chunks, int z, int start, int end) {
-    for (int x = start; x <= end; x++) chunks.add(ChunkPos.pack(x, z));
+    for (int x = start; x <= end; x++) chunks.add(ChunkPositions.pack(x, z));
   }
 }

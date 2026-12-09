@@ -26,6 +26,7 @@ import net.minecraft.world.entity.vehicle.minecart.Minecart;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
@@ -38,7 +39,7 @@ import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.phys.Vec3;
 
 public final class WorldScenarioFixture implements AutoCloseable {
-  public enum Area { GUN, COMBAT, VEHICLE }
+  public enum Area { GUN, WATER, COMBAT, VEHICLE }
   public record EntityRef(int id, UUID uuid) {}
 
   public record VehicleCourse(
@@ -89,7 +90,8 @@ public final class WorldScenarioFixture implements AutoCloseable {
 
   private static final Course COURSE = new Course(
       new Vec3(.5, 100, 5.5),
-      new Vec3(48, 101, 5.5),
+      // Give shader profiles time to present the projectile before the impact particles overlap it.
+      new Vec3(56, 101, 5.5),
       new Vec3(.5, 101, 0),
       new Vec3(16.5, 101, 0),
       new Vec3(24.5, 101, 16),
@@ -200,7 +202,10 @@ public final class WorldScenarioFixture implements AutoCloseable {
     player.setDeltaMovement(Vec3.ZERO);
     player.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
     inventory.setItem(0, gun);
-    inventory.setItem(1, new ItemStack(Items.DIAMOND_SWORD));
+    var sword = new ItemStack(Items.DIAMOND_SWORD);
+    if (area == Area.COMBAT)
+      sword.set(DataComponents.ATTACK_RANGE, new AttackRange(0, 5, 0, 5, 0, 1));
+    inventory.setItem(1, sword);
     inventory.setItem(2, ItemStack.EMPTY);
     inventory.setSelectedSlot(2);
     player.connection.send(new ClientboundSetHeldSlotPacket(2));
@@ -243,6 +248,15 @@ public final class WorldScenarioFixture implements AutoCloseable {
     if (area == Area.VEHICLE) {
       for (int x = 2; x <= 3; x++) for (int z = 0; z <= 2; z++) level.getChunk(x, z);
       buildVehicleStation(black);
+      return;
+    }
+    if (area == Area.WATER) {
+      level.getChunk(0, 0);
+      fill(new BlockPos(-2, 97, 2), new BlockPos(10, 99, 9), Blocks.QUARTZ_BLOCK.defaultBlockState());
+      fill(new BlockPos(-2, 100, 2), new BlockPos(10, 105, 9), Blocks.AIR.defaultBlockState());
+      fill(new BlockPos(4, 98, 4), new BlockPos(8, 99, 7), Blocks.WATER.defaultBlockState());
+      block(new BlockPos(6, 98, 5), Blocks.QUARTZ_SLAB.defaultBlockState()
+          .setValue(BlockStateProperties.WATERLOGGED, true));
       return;
     }
     if (area == Area.GUN) {

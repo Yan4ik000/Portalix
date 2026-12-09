@@ -12,13 +12,29 @@ def versionDirectory = minecraftSourcesDir
 
 def versionProperties = new Properties()
 new File(versionDirectory, 'gradle.properties').withReader('UTF-8') { versionProperties.load(it) }
+['java_version', 'neoforge_loader_major'].each { name ->
+    if (!versionProperties.containsKey(name)) {
+        versionProperties.setProperty(name, providers.gradleProperty("default_${name}").get())
+    }
+}
 versionProperties.each { name, value -> ext.set(name, providers.gradleProperty(name).getOrElse(value)) }
 
-def addVersionedDirectory = { SourceDirectorySet sources, File common, String path ->
-    def versioned = new File(versionDirectory, path)
-    sources.srcDirs(common, versioned)
+ext.remappedMinecraft = versionProperties.getProperty('minecraft_remap', 'false').toBoolean()
+ext.fabricLoomPlugin = remappedMinecraft ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+ext.minecraftSourceFile = { String path -> new File(versionDirectory, path) }
+
+def excludesFile = minecraftSourceFile('source-excludes.txt')
+def excludedSources = excludesFile.isFile()
+    ? excludesFile.readLines('UTF-8').collect { it.trim() }.findAll { it && !it.startsWith('#') }.toSet()
+    : [] as Set
+def addVersionedDirectory = { SourceDirectorySet sources, File shared, String path ->
+    def versioned = minecraftSourceFile(path)
+    def sharedPath = shared.toPath()
+    sources.srcDirs(versioned, shared)
     sources.exclude { entry ->
-        !entry.directory && entry.file.toPath().startsWith(common.toPath()) && new File(versioned, entry.path).isFile()
+        !entry.directory && entry.file.toPath().startsWith(sharedPath) &&
+            (excludedSources.contains(path + '/' + entry.path) ||
+                new File(versioned, entry.path).isFile())
     }
 }
 
@@ -29,10 +45,25 @@ ext.addMinecraftSources = { SourceSet sourceSet, String path ->
     addVersionedDirectory(sourceSet.resources, new File(sharedDirectory, 'resources'), versionedPath + '/resources')
 }
 
+def json = new groovy.json.JsonSlurper()
+def compatMixinTemplate = json.parse(minecraftSourceFile('compat-mixins.json')).collectEntries { group, names ->
+    [(group): names.collect { ',\n    ' + groovy.json.JsonOutput.toJson(it) }.join()]
+}
+def clientMixinBase = json.parse(file('common/client-mixins.json'))
+def clientMixinAdditions = json.parse(minecraftSourceFile('client-mixins.json'))
+def unknownClientAnchors = clientMixinAdditions.keySet() - clientMixinBase
+if (unknownClientAnchors) throw new GradleException("Unknown client mixin anchors for Minecraft ${minecraftVersion}: ${unknownClientAnchors}")
+def clientMixins = clientMixinBase.collectMany { name -> [name] + (clientMixinAdditions[name] ?: []) }
+if (clientMixins.size() != clientMixins.toSet().size()) {
+    throw new GradleException("Duplicate client mixin for Minecraft ${minecraftVersion}.")
+}
+def clientMixinTemplate = [clientMixins: groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(clientMixins))]
+
 layout.buildDirectory = layout.projectDirectory.dir("tests/build/${minecraftVersion}")
 
 subprojects {
     apply plugin: 'java-library'
+    ext.releaseArchiveTask = remappedMinecraft && project.name == 'fabric' ? 'remapJar' : 'jar'
     group = rootProject.group
     version = rootProject.version
     layout.buildDirectory = layout.projectDirectory.dir("build/${minecraftVersion}")
@@ -65,17 +96,20 @@ subprojects {
             loader_version: rootProject.loader_version,
             fabric_api_version: rootProject.fabric_api_version.split('\\+')[0],
             neoforge_version: rootProject.neoforge_version,
-            sodium_compat_version: rootProject.sodium_compat_version,
-            iris_compat_version: rootProject.iris_compat_version,
-            render_dependency_reason: 'Only the tested version is supported. Install that version or remove this optional mod.'
+            neoforge_loader_major: rootProject.neoforge_loader_major,
+            sodium_min_version: rootProject.sodium_min_version,
+            iris_min_version: rootProject.iris_min_version,
+            render_dependency_reason: 'Portalix integrates with the rendering API in this version range.'
         ]
         inputs.properties(metadata)
+        inputs.properties(compatMixinTemplate)
+        inputs.properties(clientMixinTemplate)
         inputs.property('recipeUnlockCondition', rootProject.recipe_unlock_condition)
         filesMatching('data/portalix/advancement/recipes/*.json') {
             expand(recipe_unlock_condition: rootProject.recipe_unlock_condition)
         }
         filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml', '*.mixins.json']) {
-            expand metadata
+            expand(metadata + compatMixinTemplate + clientMixinTemplate)
         }
     }
     tasks.withType(Jar).configureEach {
@@ -98,6 +132,34 @@ subprojects {
 }
 
 apply from: 'gradle/testing/regression.gradle'
+
+tasks.register('sourceOrigins') {
+    group = 'help'
+    description = 'Shows which production source or resource each loader uses for -PsourceFile.'
+    def requestedFile = providers.gradleProperty('sourceFile')
+    def loaders = [project(':fabric'), project(':neoforge')]
+    doLast {
+        def query = requestedFile.getOrElse('')
+        if (!query) throw new GradleException('Set -PsourceFile to a file name or source-relative path.')
+
+        logger.lifecycle("Minecraft ${minecraftVersion} source layers: ${versionDirectory.name} -> shared")
+        def matches = []
+        loaders.each { loader ->
+            ['main', 'client'].each { name ->
+                def sourceSet = loader.sourceSets[name]
+                [java: sourceSet.java, resources: sourceSet.resources].each { kind, sources ->
+                    sources.asFileTree.visit { entry ->
+                        if (!entry.directory && (entry.name == query || entry.path == query)) {
+                            matches.add("${loader.name}/${name}/${kind}: ${relativePath(entry.file)}")
+                        }
+                    }
+                }
+            }
+        }
+        if (matches.isEmpty()) throw new GradleException("No production source matches '${query}' for Minecraft ${minecraftVersion}.")
+        matches.toSorted().each { logger.lifecycle(it) }
+    }
+}
 
 tasks.named('wrapper', Wrapper) {
     def unixLauncher = layout.projectDirectory.file('gradlew').asFile
@@ -143,7 +205,7 @@ def releaseDirectory = layout.projectDirectory.dir('common/build/libs')
 
     // Append the copy after the loader's packaging and signing actions.
     loader.afterEvaluate {
-        loader.tasks.named('jar', Jar) {
+        loader.tasks.named(loader.releaseArchiveTask, org.gradle.jvm.tasks.Jar) {
             def releaseCopy = archiveFileName.map { releaseDirectory.file(it) }
             def obsoleteJars = releaseJars - files(releaseCopy)
             outputs.file(releaseCopy).withPropertyName('releaseCopy')
@@ -163,7 +225,7 @@ def releaseDirectory = layout.projectDirectory.dir('common/build/libs')
 }
 
 tasks.named('assemble') {
-    dependsOn ':fabric:jar', ':neoforge:jar'
+    dependsOn ":fabric:${project(':fabric').releaseArchiveTask}", ':neoforge:jar'
 }
 
 tasks.named('build') {

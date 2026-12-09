@@ -3,7 +3,9 @@ package dev.portalix.test;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
 import dev.portalix.carry.CarryBindings;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.item.PortalixVariant;
+import dev.portalix.mixin.world.tracking.ChunkMapAccessor;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.server.portal.PortalClosureResolver;
@@ -79,7 +81,7 @@ final class RegressionWorld implements AutoCloseable {
       for (int x = 7; x <= 13; x++) {
         for (int z = 7; z <= 13; z++) {
           var chunk = new ChunkPos(x, z);
-          if (!level.getForceLoadedChunks().contains(chunk.pack())) {
+          if (!level.getForceLoadedChunks().contains(ChunkPositions.pack(chunk))) {
             forcedChunks.add(chunk);
             level.setChunkForced(x, z, true);
           }
@@ -99,7 +101,20 @@ final class RegressionWorld implements AutoCloseable {
   boolean ready() {
     for (int x = 7; x <= 13; x++)
       for (int z = 7; z <= 13; z++)
-        if (!level.areEntitiesActuallyLoadedAndTicking(new ChunkPos(x, z))) return false;
+        if (!awaitEntityTicking(new ChunkPos(x, z))) return false;
+    return true;
+  }
+
+  boolean awaitEntityTicking(ChunkPos pos) {
+    if (level.areEntitiesActuallyLoadedAndTicking(pos)) return true;
+    var chunks = (ChunkMapAccessor) level.getChunkSource().chunkMap;
+    var holder = chunks.portalix$getVisibleChunk(ChunkPositions.pack(pos));
+    if (holder == null) return false;
+    // GameTest ticks are unpaced. Service the work scheduled by the chunk's ticket.
+    var ticking = holder.getEntityTickingChunkFuture();
+    level.getServer().managedBlock(ticking::isDone);
+    if (!ticking.join().isSuccess() || !level.isPositionEntityTicking(pos.getMiddleBlockPosition(0))) return false;
+    level.waitForEntities(pos, 0);
     return true;
   }
 
@@ -190,7 +205,7 @@ final class RegressionWorld implements AutoCloseable {
           playerYaw, playerPitch);
       player.setDeltaMovement(playerVelocity);
     } finally {
-      for (var chunk : forcedChunks) level.setChunkForced(chunk.x(), chunk.z(), false);
+      for (var chunk : forcedChunks) level.setChunkForced(ChunkPositions.x(chunk), ChunkPositions.z(chunk), false);
     }
   }
 }

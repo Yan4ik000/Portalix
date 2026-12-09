@@ -1,6 +1,7 @@
 package dev.portalix.network.gun;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.network.PayloadCodecs;
 import dev.portalix.item.PortalixVariant;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -29,7 +30,7 @@ public record PortalImpactPayload(
             buffer.writeBoolean(payload.orange);
             buffer.writeBoolean(payload.placed);
             buffer.writeLong(payload.serverTick);
-            buffer.writeEnum(payload.variant);
+            PayloadCodecs.VARIANT.encode(buffer, payload.variant);
           },
           buffer ->
               new PortalImpactPayload(
@@ -40,7 +41,7 @@ public record PortalImpactPayload(
                   buffer.readBoolean(),
                   buffer.readBoolean(),
                   buffer.readLong(),
-                  buffer.readEnum(PortalixVariant.class)));
+                  PayloadCodecs.VARIANT.decode(buffer)));
 
   @Override
   public Type<PortalImpactPayload> type() {

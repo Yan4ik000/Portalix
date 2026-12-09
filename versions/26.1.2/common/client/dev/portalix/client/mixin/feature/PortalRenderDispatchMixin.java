@@ -17,6 +17,11 @@ abstract class PortalRenderDispatchMixin {
   @Shadow @Final private SubmitNodeStorage submitNodeStorage;
   @Shadow @Final private MultiBufferSource.BufferSource bufferSource;
 
+  @Inject(method = "renderSolidFeatures", at = @At("HEAD"))
+  private void portalix$drawTerrainMarkers(CallbackInfo ci) {
+    PortalRenderQueue.drawPhase(submitNodeStorage, bufferSource, Phase.BEFORE_ENTITIES);
+  }
+
   @Inject(method = "renderSolidFeatures", at = @At("TAIL"))
   private void portalix$drawOpaque(CallbackInfo ci) {
     PortalRenderQueue.drawPhase(submitNodeStorage, bufferSource, Phase.SOLID);

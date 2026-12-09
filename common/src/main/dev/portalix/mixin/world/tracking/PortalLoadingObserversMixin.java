@@ -2,13 +2,13 @@ package dev.portalix.mixin.world.tracking;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.world.chunk.LoadingObserverTracker;
 import dev.portalix.world.chunk.PortalChunkObservers;
 import dev.portalix.world.chunk.PortalChunkPriorityUpdates;
 import dev.portalix.world.chunk.PortalChunkTicketOrder;
 import dev.portalix.world.chunk.PortalLoadingObservers;
-import dev.portalix.world.chunk.WarmColumnAccess;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMaps;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.DistanceManager;
-import net.minecraft.server.level.LoadingChunkTracker;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThrottlingChunkTaskDispatcher;
 import net.minecraft.util.thread.StrictQueue;
@@ -40,7 +39,6 @@ abstract class PortalLoadingObserversMixin implements PortalLoadingObservers {
   @Unique private long portalix$checkedTick = Long.MIN_VALUE;
   @Shadow @Final private Long2ObjectMap<ObjectSet<ServerPlayer>> playersPerChunk;
   @Shadow @Final private ThrottlingChunkTaskDispatcher ticketDispatcher;
-  @Shadow @Final private LoadingChunkTracker loadingChunkTracker;
   @Unique private final PortalChunkPriorityUpdates portalix$priorities =
       new PortalChunkPriorityUpdates(
           task -> ((ChunkTaskDispatcherAccessor) ticketDispatcher).portalix$dispatcher()
@@ -48,11 +46,6 @@ abstract class PortalLoadingObserversMixin implements PortalLoadingObservers {
           snapshot -> ((PortalChunkTicketOrder.Access)
               ((ChunkTaskDispatcherAccessor) ticketDispatcher).portalix$queue()).portalix$prioritize(
                   snapshot.isEmpty() ? null : PortalChunkObservers.loadingPriorities(snapshot)));
-
-  @Override
-  public WarmColumnAccess portalix$warmColumns() {
-    return (WarmColumnAccess) loadingChunkTracker;
-  }
 
   @Override
   public void portalix$observeLoading(Long2IntMap positions, List<PortalChunkObservers> priorities) {
@@ -94,7 +87,7 @@ abstract class PortalLoadingObserversMixin implements PortalLoadingObservers {
         candidates.remove();
         continue;
       }
-      long center = player.getLastSectionPos().chunk().pack();
+      long center = ChunkPositions.pack(player.getLastSectionPos().chunk());
       var players = playersPerChunk.get(center);
       if (players == null || !players.contains(player) || next.containsKey(center)) continue;
       var map = (ChunkMapAccessor) chunkMap;

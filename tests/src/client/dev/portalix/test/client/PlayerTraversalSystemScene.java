@@ -153,9 +153,15 @@ final class PlayerTraversalSystemScene implements ClientSystemScene {
           }
           checkFloorExit();
         } else if (mode == 4) {
-          check(!fallStarted || client.player.getX() >= 72 || !client.player.onGround(),
-              "A late falling shot hit the entrance floor before traversal: velocity="
-                  + client.player.getDeltaMovement() + ", server=" + serverState);
+          if (fallStarted && client.player.getX() < 72 && client.player.onGround()) {
+            var floorLink = PortalTopology.links(client.level).stream().filter(link ->
+                link.gun().equals(fixture.gunId()) && link.entrance().endpoint().normal().y == 1
+                    && link.exit().identity() == warmExitIdentity).findFirst().orElse(null);
+            throw new AssertionError("A late falling shot hit the entrance floor before traversal: velocity="
+                + client.player.getDeltaMovement() + ", floorLink=" + floorLink + ", ready="
+                + (floorLink != null && PortalTraversalReadiness.ready(client.player, floorLink))
+                + ", server=" + serverState);
+          }
           observe();
           if (push == null) push = server.submit(fixture::startFallingShot);
           if (!push.isDone()) return false;

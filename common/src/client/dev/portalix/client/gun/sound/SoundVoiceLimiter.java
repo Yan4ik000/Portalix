@@ -1,9 +1,12 @@
 package dev.portalix.client.gun.sound;
 
+import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
+import dev.portalix.client.portal.camera.PortalCameraEnvironment;
 import dev.portalix.sound.GunSounds;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,6 +27,7 @@ public final class SoundVoiceLimiter {
 
   public SourcePositionalSound play(GunSounds event, Entity emitter, Vec3 position) {
     if (client.level == null) return null;
+    event = forListener(event);
     double now =
         (client.level.getGameTime() + client.getDeltaTracker().getGameTimeDeltaPartialTick(false))
             / 20.0;
@@ -56,9 +60,24 @@ public final class SoundVoiceLimiter {
     return sound;
   }
 
+  private GunSounds forListener(GunSounds sound) {
+    var submerged = switch (sound) {
+      case FIRE_BLUE -> GunSounds.WET_FIRE_BLUE;
+      case FIRE_ORANGE -> GunSounds.WET_FIRE_ORANGE;
+      case FIZZLE -> GunSounds.WET_FIZZLE;
+      case RELEASE -> GunSounds.WET_RELEASE;
+      case PORTAL_FIZZLE -> GunSounds.WET_PORTAL_FIZZLE;
+      default -> null;
+    };
+    if (submerged == null) return sound;
+    var camera = MinecraftRenderAccess.camera(client);
+    return camera.isInitialized() && PortalCameraEnvironment.inFluidAt(client.level, camera.position(), FluidTags.WATER)
+        ? submerged : sound;
+  }
+
   private static GunSounds group(GunSounds event) {
     return switch (event) {
-      case FIRE_BLUE, FIRE_ORANGE -> GunSounds.FIRE_BLUE;
+      case FIRE_BLUE, FIRE_ORANGE, WET_FIRE_BLUE, WET_FIRE_ORANGE -> GunSounds.FIRE_BLUE;
       case PORTAL_OPEN_BLUE, PORTAL_OPEN_ORANGE -> GunSounds.PORTAL_OPEN_BLUE;
       case PORTAL_OPEN_LAYER, INVALID_SURFACE -> event;
       default -> null;
@@ -69,8 +88,7 @@ public final class SoundVoiceLimiter {
     voices.removeIf(
         voice -> {
           if (voice.emitter == null || voice.emitter.getId() != id) return false;
-          if (voice.event != GunSounds.FIRE_BLUE
-              && voice.event != GunSounds.FIRE_ORANGE
+          if (group(voice.event) != GunSounds.FIRE_BLUE
               && voice.event != GunSounds.DRAW) return false;
           client.getSoundManager().stop(voice.sound);
           return true;

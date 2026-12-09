@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.portalix.client.portal.entity.PortalEntityRenderHooks;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.minecraft.client.Camera;
@@ -41,7 +42,7 @@ abstract class IrisShadowEntitiesMixin {
       DeltaTracker delta,
       LevelRenderState output,
       CallbackInfo ci) {
-    PortalEntityScenes.extractParts(frustum, delta, output);
+    PortalEntityRenderHooks.extractParts(frustum, delta, output);
   }
 
   @WrapOperation(
@@ -61,6 +62,6 @@ abstract class IrisShadowEntitiesMixin {
       PoseStack poses,
       SubmitNodeCollector collector,
       Operation<Void> original) {
-    PortalEntityScenes.submit(dispatcher, state, camera, x, y, z, poses, collector, original);
+    PortalEntityRenderHooks.submit(dispatcher, state, camera, x, y, z, poses, collector, original);
   }
 }

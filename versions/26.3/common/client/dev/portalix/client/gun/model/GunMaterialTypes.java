@@ -14,6 +14,7 @@ import dev.portalix.client.compat.minecraft.GunVertexAbi;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.oit.OitPipelineSet;
@@ -23,52 +24,50 @@ import net.minecraft.resources.Identifier;
 
 public final class GunMaterialTypes {
   private static final RenderPipeline ICON =
-      RenderPipelines.register(
-          RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_EMISSIVE_SNIPPET})
-              .withLocation(PortalixMod.id("pipeline/icon"))
-              .withFragmentShader(PortalixMod.id("core/gun_icon"))
-              .withShaderDefine("NO_OVERLAY")
-              .withShaderDefine("NO_CARDINAL_LIGHTING")
-              .withColorTargetState(ColorTargetState.DEFAULT)
-              .withCull(false)
-              .build());
+      RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_EMISSIVE_SNIPPET})
+          .withLocation(PortalixMod.id("pipeline/icon"))
+          .withFragmentShader(PortalixMod.id("core/gun_icon"))
+          .withShaderDefine("NO_OVERLAY")
+          .withShaderDefine("NO_CARDINAL_LIGHTING")
+          .withColorTargetState(ColorTargetState.DEFAULT)
+          .withCull(false)
+          .build();
   private static final Map<Identifier, RenderType> icons = new HashMap<>();
   private static final RenderPipeline WORLD =
-      RenderPipelines.register(
-          RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_SNIPPET})
-              .withLocation(PortalixMod.id("pipeline/world"))
-              .withBindGroupLayout(BindGroupLayouts.SAMPLER1)
-              .withColorTargetState(ColorTargetState.DEFAULT)
-              .withCull(false)
-              .build());
+      RenderPipeline.builder(new Snippet[] {RenderPipelines.ENTITY_SNIPPET})
+          .withLocation(PortalixMod.id("pipeline/world"))
+          .withBindGroupLayout(BindGroupLayouts.SAMPLER1)
+          .withColorTargetState(ColorTargetState.DEFAULT)
+          .withCull(false)
+          .build();
   private static final Map<Identifier, RenderType> worlds = new HashMap<>();
   private static final Map<Identifier, RenderType> emissiveTypes = new HashMap<>();
-  private static final RenderPipeline ADDITIVE = RenderPipelines.register(additiveEntity()
+  private static final RenderPipeline ADDITIVE = additiveEntity()
       .withLocation(PortalixMod.id("pipeline/additive"))
       .withColorTargetState(
           new ColorTargetState(new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE)))
       .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
-      .build());
+      .build();
   private static final OitPipelineSet OIT_ADDITIVE = OitPipelineSet.builder(
       "portalix_gun_additive", additiveEntity().withShaderDefine("OIT_ADDITIVE")).build();
   private static final Map<Identifier, RenderType> additiveTypes = new HashMap<>();
   private static final RenderPipeline INDICATOR =
-      RenderPipelines.register(
-          RenderPipeline.builder()
-              .withLocation(PortalixMod.id("pipeline/gun_indicator"))
-              .withVertexShader(PortalixMod.id("core/gun_indicator"))
-              .withFragmentShader(PortalixMod.id("core/gun_indicator"))
-              .withBindGroupLayout(BindGroupLayouts.PROJECTION)
-              .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-              .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-              .withVertexBinding(0, GunVertexAbi.FORMAT)
-              .withPrimitiveTopology(PrimitiveTopology.QUADS)
-              .withColorTargetState(new ColorTargetState(
-                  Optional.of(new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE)),
-                  GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR))
-              .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
-              .withCull(false)
-              .build());
+      RenderPipeline.builder()
+          .withLocation(PortalixMod.id("pipeline/gun_indicator"))
+          .withVertexShader(PortalixMod.id("core/gun_indicator"))
+          .withFragmentShader(PortalixMod.id("core/gun_indicator"))
+          .withShaderDefine("PORTALIX_TOWARD_CAMERA", 1)
+          .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+          .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+          .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+          .withVertexBinding(0, GunVertexAbi.FORMAT)
+          .withPrimitiveTopology(PrimitiveTopology.QUADS)
+          .withColorTargetState(new ColorTargetState(
+              Optional.of(new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE)),
+              GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR))
+          .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+          .withCull(false)
+          .build();
   private static final Map<Identifier, RenderType> indicators = new HashMap<>();
 
   private GunMaterialTypes() {}
@@ -129,6 +128,13 @@ public final class GunMaterialTypes {
         .withShaderDefine("NO_OVERLAY")
         .withShaderDefine("NO_CARDINAL_LIGHTING")
         .withCull(false);
+  }
+
+  public static void registerPipelines(Consumer<RenderPipeline> register) {
+    register.accept(ICON);
+    register.accept(WORLD);
+    register.accept(INDICATOR);
+    register.accept(ADDITIVE);
   }
 
   public static void clear() {

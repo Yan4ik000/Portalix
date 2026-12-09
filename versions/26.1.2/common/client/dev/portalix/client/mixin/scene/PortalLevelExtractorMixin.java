@@ -3,9 +3,11 @@ package dev.portalix.client.mixin.scene;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.portal.PortalMousePicking;
+import dev.portalix.client.portal.entity.PortalEntityRenderHooks;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -21,6 +23,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelRenderer.class)
 public abstract class PortalLevelExtractorMixin {
+  @WrapOperation(method = "extractEntity", at = @At(value = "INVOKE", target =
+      "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;extractEntity(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;"),
+      require = 1, allow = 1)
+  private EntityRenderState portalix$worldState(EntityRenderDispatcher dispatcher, Entity entity,
+      float partial, Operation<EntityRenderState> original) {
+    return PortalEntityScenes.extractWorld(dispatcher, entity, partial, original);
+  }
+
   @WrapOperation(method = "extractVisibleEntities", at = @At(value = "INVOKE", target =
       "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;shouldRender(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDD)Z"))
   private boolean portalix$deferParts(EntityRenderDispatcher dispatcher, Entity entity,
@@ -37,7 +47,7 @@ public abstract class PortalLevelExtractorMixin {
   @Inject(method = "extractVisibleEntities", at = @At("TAIL"))
   private void portalix$entityParts(Camera camera, Frustum frustum, DeltaTracker delta,
       LevelRenderState output, CallbackInfo ci) {
-    PortalEntityScenes.extractParts(frustum, delta, output);
+    PortalEntityRenderHooks.extractParts(frustum, delta, output);
   }
 
   @Inject(method = "extractBlockOutline", at = @At("HEAD"), cancellable = true)

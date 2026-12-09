@@ -26,7 +26,7 @@ abstract class PortalLevelRendererMixin {
       Vector4f fogColor,
       boolean sky,
       Operation<Void> original) {
-    if (!PortalSceneManager.isPortalView()) PortalSceneManager.render(delta, modelView);
+    if (!PortalSceneManager.isPortalView()) PortalSceneManager.render(delta, modelView, false);
     var shaders = ShaderBackend.INSTANCE;
     if (shaders == null) {
       original.call(resources, delta, outline, camera, modelView, fog, fogColor, sky);

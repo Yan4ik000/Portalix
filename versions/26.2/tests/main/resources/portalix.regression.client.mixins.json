@@ -6,6 +6,8 @@
   "client": [
     "RegressionInputMixin",
     "MouseHandlerAccessor",
+    "ParticleEngineAccessor",
+    "RegressionPickupFrameMixin",
     "RegressionFramerateMixin",
     "RegressionLifecycleMixin",
     "RegressionFrameCaptureMixin",

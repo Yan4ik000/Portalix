@@ -1,5 +1,6 @@
 package dev.portalix.test;
 
+import dev.portalix.compat.java.ScopedValue;
 import static dev.portalix.test.ServerRegressionSuite.check;
 
 import java.util.List;
@@ -46,11 +47,17 @@ public final class PlacementTestHooks {
 
   static void expectRejection(Phase phase, Player player, BlockPos pos, BooleanSupplier onBreak,
       BooleanSupplier place) {
+    check(!observePlacement(phase, player, pos, onBreak, place),
+        "Placement succeeded after the test changed or vetoed " + phase + " at " + pos);
+  }
+
+  static boolean observePlacement(Phase phase, Player player, BlockPos pos, BooleanSupplier onBreak,
+      BooleanSupplier place) {
     var hook = new PlacementTestHooks(phase, player, pos, onBreak);
-    ScopedValue.where(ACTIVE, hook).run(() -> {
+    return ScopedValue.where(ACTIVE, hook).call(() -> {
       boolean placed = place.getAsBoolean();
       check(hook.called, "Placement did not hit " + phase + " at " + pos);
-      check(!placed, "Placement succeeded after the test changed or vetoed " + phase + " at " + pos);
+      return placed;
     });
   }
 

@@ -3,7 +3,7 @@ import org.gradle.api.GradleException
 final class RegressionSceneReports {
     static List<Map> verify(File directory, Map result, Map catalog, String selection) {
         List selected = selection == 'all' ? catalog.scenes : [selection]
-        if (selected.isEmpty() || !selected.every { it in catalog.scenes || it in catalog.benchmarks })
+        if (selected.isEmpty() || !selected.every { it in catalog.scenes || it in (catalog.optionalScenes ?: []) || it in catalog.benchmarks })
             throw new GradleException("Unknown clientTest '${selection}'")
         if (result.clientTest != selection || !(result.scenes instanceof List)
             || result.scenes.collect { it.id } != selected)

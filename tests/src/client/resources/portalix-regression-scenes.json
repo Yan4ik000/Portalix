@@ -4,6 +4,7 @@
     "camera",
     "portal_views",
     "gun",
+    "water",
     "player_traversal",
     "carry",
     "combat",
@@ -14,6 +15,7 @@
     "resources",
     "lifecycle"
   ],
+  "optionalScenes": ["async_particles_gpu", "async_particles_cpu"],
   "benchmarks": [
     "performance"
   ]

@@ -2,7 +2,12 @@ package dev.portalix.client.platform;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
+import dev.portalix.client.gun.model.GunMaterialTypes;
+import dev.portalix.client.portal.render.PortalSurfaceRenderer;
+import dev.portalix.client.render.LinearParticleRenderer;
+import dev.portalix.client.render.ParticleRenderTypes;
 import java.util.ServiceLoader;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
@@ -36,6 +41,13 @@ public interface ClientPlatform {
   void submit(OrderedSubmitNodeCollector collector, Phase phase, SubmitNode node);
 
   void registerRenderEvents();
+
+  static void registerPipelines(Consumer<RenderPipeline> register) {
+    PortalSurfaceRenderer.registerPipelines(register);
+    GunMaterialTypes.registerPipelines(register);
+    LinearParticleRenderer.registerPipelines(register);
+    ParticleRenderTypes.registerPipelines(register);
+  }
 
   RenderPipeline pipeline(PipelineVariant variant);
 

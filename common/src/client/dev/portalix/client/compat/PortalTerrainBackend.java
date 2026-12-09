@@ -24,6 +24,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 public final class PortalTerrainBackend {
+  private static final ChunkLoadingRenderState CHUNK_EVENTS = new ChunkLoadingRenderState();
   private static final TerrainIntegration SODIUM = TerrainIntegration.INSTANCE;
   private static long occlusionProofFrame = Long.MIN_VALUE;
   private static boolean primaryTerrainComplete;
@@ -88,11 +89,11 @@ public final class PortalTerrainBackend {
 
   public static boolean meshesReady(LevelRenderer renderer, CameraRenderState camera) {
     return SODIUM != null ? SODIUM.meshesReady(renderer, camera)
-        : PortalTerrainDemand.vanillaMeshesReady(renderer, camera);
+        : PortalTerrainDemand.vanillaMeshesReady(renderer, camera.pos, camera.cullFrustum);
   }
 
   public static boolean primaryOccludes(CameraRenderState camera, PortalEndpoint portal) {
-    if (!camera.smartCull || PortalSceneManager.hasChunkChanges(
+    if (!camera.smartCull || hasChunkChanges(
         PortalSceneManager.terrainOrigin(camera.pos), PortalSceneManager.terrainRadius())) return false;
     var right = portal.right().scale(portal.width() / 2);
     var up = portal.up().scale(portal.height() / 2);
@@ -131,7 +132,7 @@ public final class PortalTerrainBackend {
     int distance = PortalSceneManager.terrainRadius();
     if (primaryDemand != null
         && primaryDemand.matches(area, visibility, distance, camera, window)) return true;
-    if (!meshesReady(renderer, camera) || !PortalTerrainDemand.resident(camera)) {
+    if (!meshesReady(renderer, camera) || !PortalTerrainDemand.resident(camera.pos, camera.cullFrustum)) {
       primaryDemand = null;
       return false;
     }
@@ -157,7 +158,32 @@ public final class PortalTerrainBackend {
   }
 
 
-  public static void captureChanges(ClientChunkCache chunks, ChunkLoadingRenderState events) {
+  public static boolean hasChunkChanges(Vec3 position, int viewDistance) {
+    return PortalTerrainDemand.affectedBy(
+        CHUNK_EVENTS.addedLoadedChunks, CHUNK_EVENTS.removedLoadedChunks,
+        CHUNK_EVENTS.addedEmptySections, CHUNK_EVENTS.removedEmptySections,
+        position, viewDistance);
+  }
+
+  public static boolean publishChunkChanges(LevelRenderer renderer, Vec3 position, int viewDistance) {
+    var events = CHUNK_EVENTS;
+    if (SODIUM == null) {
+      var graph = renderer.sectionOcclusionGraph();
+      graph.updateLoadedChunks(events.addedLoadedChunks, events.removedLoadedChunks);
+      graph.updateEmptySections(events.addedEmptySections, events.removedEmptySections);
+    }
+    return hasChunkChanges(position, viewDistance);
+  }
+
+  public static void copyChunkEvents(ChunkLoadingRenderState target) {
+    target.addedLoadedChunks = CHUNK_EVENTS.addedLoadedChunks;
+    target.removedLoadedChunks = CHUNK_EVENTS.removedLoadedChunks;
+    target.addedEmptySections = CHUNK_EVENTS.addedEmptySections;
+    target.removedEmptySections = CHUNK_EVENTS.removedEmptySections;
+  }
+
+  public static LongSet captureChanges(ClientChunkCache chunks) {
+    var events = CHUNK_EVENTS;
     events.removedLoadedChunks.clear();
     events.removedLoadedChunks.addAll(chunks.removedLoadedChunks());
     events.addedLoadedChunks.clear();
@@ -169,6 +195,7 @@ public final class PortalTerrainBackend {
     if (!events.addedLoadedChunks.isEmpty() || !events.removedLoadedChunks.isEmpty()
         || !events.addedEmptySections.isEmpty() || !events.removedEmptySections.isEmpty())
       invalidatePrimaryDemand();
+    return events.removedLoadedChunks;
   }
 
   public static void maintain(

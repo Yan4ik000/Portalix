@@ -7,12 +7,12 @@ import dev.portalix.client.gun.animation.GunAnimator;
 import dev.portalix.client.gun.model.GunModels;
 import dev.portalix.client.gun.model.GunPose;
 import dev.portalix.client.particle.CarryParticleRenderer;
+import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.PortalixIdentity;
 import dev.portalix.item.PortalixVariant;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.special.SpecialModelRenderer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -20,8 +20,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
-public final class PortalixItemRenderer
-    implements SpecialModelRenderer<PortalixItemRenderer.Argument> {
+public final class PortalixItemRenderer implements PortalixItemSubmission {
   public static final PortalixItemRenderer INSTANCE = new PortalixItemRenderer();
 
   @SuppressWarnings("try")
@@ -51,33 +50,20 @@ public final class PortalixItemRenderer
             Math.sin(time * 0.4) * speed * 0.07, Math.sin(time * 0.8) * speed * 0.045, 0.0);
       }
 
-      int indicator = animation.hasEnergy() ? variant.particleGlowColor(animation.orange()) : 0;
-      GunModels.view().submitAnimated(pose, collector, sample, matrices, light, variant, indicator);
-      GunGlowRenderer.submit(
-          GunModels.view(),
-          matrices,
-          pose,
-          collector,
-          variant,
-          animation.orange(),
-          animation.hasEnergy());
+      var indicator = GunGlowRenderer.light(GunMoisture.dryingSince(stack), mc.level.getGameTime(),
+          variant, animation.hasEnergy(), animation.orange());
+      GunModels.view().submitAnimated(pose, collector, sample, matrices, light, variant, indicator.surface());
+      GunGlowRenderer.submit(GunModels.view(), matrices, pose, collector, indicator);
       CarryParticleRenderer.hand(GunModels.view(), matrices, pose, collector, partial);
       pose.popPose();
     }
   }
 
-  @Override
   @SuppressWarnings("try")
-  public void submit(
-      Argument argument,
-      PoseStack pose,
-      SubmitNodeCollector collector,
-      int light,
-      int overlay,
-      boolean foil,
-      int outline) {
+  static void submitModel(
+      Argument argument, ItemDisplayContext context, PoseStack pose,
+      SubmitNodeCollector collector, int light) {
     try (var ignored = IrisDrawContext.forItem(argument.item())) {
-      ItemDisplayContext context = argument.context();
       pose.pushPose();
       if (context != ItemDisplayContext.THIRD_PERSON_LEFT_HAND
           && context != ItemDisplayContext.THIRD_PERSON_RIGHT_HAND) {
@@ -104,17 +90,10 @@ public final class PortalixItemRenderer
         Vector3f grip = GunModels.world().grip(matrices);
         GunModels.world().applyPresentation(GunPose.WORLD_HAND, pose, context.leftHand());
         GunModels.world().alignGrip(pose, grip);
-        int indicator =
-            animation.hasEnergy() ? argument.variant().particleGlowColor(animation.orange()) : 0;
-        GunModels.world().submit(pose, collector, matrices, light, false, argument.variant(), indicator);
-        GunGlowRenderer.submit(
-            GunModels.world(),
-            matrices,
-            pose,
-            collector,
-            argument.variant(),
-            animation.orange(),
-            animation.hasEnergy());
+        var indicator = GunGlowRenderer.light(argument.dryingSince(), Minecraft.getInstance().level.getGameTime(),
+            argument.variant(), animation.hasEnergy(), animation.orange());
+        GunModels.world().submit(pose, collector, matrices, light, false, argument.variant(), indicator.surface());
+        GunGlowRenderer.submit(GunModels.world(), matrices, pose, collector, indicator);
         CarryParticleRenderer.world(
             argument.playerId(), GunModels.world(), matrices, pose, collector);
       }
@@ -130,9 +109,9 @@ public final class PortalixItemRenderer
 
   @Override
   public Argument extractArgument(ItemStack stack) {
-    return new Argument(ItemDisplayContext.NONE, -1, PortalixVariant.of(stack), stack.getItem());
+    return new Argument(ItemDisplayContext.NONE, -1, PortalixVariant.of(stack), stack.getItem(), GunMoisture.dryingSince(stack));
   }
 
   public record Argument(
-      ItemDisplayContext context, int playerId, PortalixVariant variant, Item item) {}
+      ItemDisplayContext context, int playerId, PortalixVariant variant, Item item, long dryingSince) {}
 }

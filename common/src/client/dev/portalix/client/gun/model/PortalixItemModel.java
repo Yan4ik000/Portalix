@@ -2,6 +2,7 @@ package dev.portalix.client.gun.model;
 
 import dev.portalix.PortalixMod;
 import dev.portalix.client.gun.render.PortalixItemRenderer;
+import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.PortalixVariant;
 import java.util.Arrays;
 import java.util.Set;
@@ -46,7 +47,7 @@ public final class PortalixItemModel implements ItemModel {
     layer.setupSpecialModel(
         PortalixItemRenderer.INSTANCE,
         new PortalixItemRenderer.Argument(
-            context, owner instanceof Entity entity ? entity.getId() : -1, variant, stack.getItem()));
+            context, owner instanceof Entity entity ? entity.getId() : -1, variant, stack.getItem(), GunMoisture.dryingSince(stack)));
     layer.setUsesBlockLight(context != ItemDisplayContext.GUI);
     layer.setExtents(model::extents);
     if (context != ItemDisplayContext.GUI) state.setAnimated();

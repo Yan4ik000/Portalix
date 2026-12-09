@@ -1,6 +1,8 @@
 package dev.portalix.portal.query;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.java.ScopedValue;
+import dev.portalix.compat.minecraft.WeaponHitQuery;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.geometry.PortalAperture;
@@ -24,7 +26,13 @@ import net.minecraft.world.phys.Vec3;
 public final class PortalRaycast {
   static final int INTERACTION_CROSSINGS = 2;
 
+  private static final ScopedValue<Entity> PROJECTILE_AT_EXIT = ScopedValue.newInstance();
+
   private PortalRaycast() {}
+
+  public static boolean atProjectileExit(Entity entity) {
+    return PROJECTILE_AT_EXIT.isBound() && PROJECTILE_AT_EXIT.get() == entity;
+  }
 
   public static Result cast(
       Entity source,
@@ -44,12 +52,23 @@ public final class PortalRaycast {
         link -> PortalEntityMovement.canTraverse(source, link), query, null, false, Integer.MAX_VALUE);
   }
 
+  public static List<PortalLink> crossingPath(Entity source, Vec3 from, Vec3 displacement) {
+    var result = castCrossing(source, from, displacement, null,
+        (start, end) -> BlockHitResult.miss(end, Direction.NORTH, BlockPos.containing(end)));
+    return result == null ? List.of() : result.links();
+  }
+
   public static Result castInteraction(Entity source, Vec3 from, Vec3 displacement) {
+    return castInteraction(source, from, displacement, ClipContext.Block.OUTLINE, false);
+  }
+
+  static Result castInteraction(Entity source, Vec3 from, Vec3 displacement, ClipContext.Block blocks,
+      boolean requireCrossing) {
     return cast(from, displacement, candidates(source.level()),
         link -> PortalEntityMovement.canTraverse(source, link),
         (start, end) -> source.level().clipIncludingBorder(
-            new ClipContext(start, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, source)),
-        null, false, INTERACTION_CROSSINGS);
+            new ClipContext(start, end, blocks, ClipContext.Fluid.NONE, source)),
+        null, requireCrossing, INTERACTION_CROSSINGS);
   }
 
   public static Result castProjectile(
@@ -57,8 +76,24 @@ public final class PortalRaycast {
       ClipContext.Block blocks) {
     if (PortalTopology.links(source.level()).isEmpty()) return null;
     float margin = ProjectileUtil.computeMargin(source);
-    return castCrossing(source, source.position(), movement, null, (start, end) ->
-        clip(source, start, end, entities, blocks, ClipContext.Fluid.NONE, margin));
+    Query local = (start, end) -> clip(source, start, end, entities, blocks, ClipContext.Fluid.NONE, margin);
+    Query exit = (start, end) -> ScopedValue.where(PROJECTILE_AT_EXIT, source).call(() -> {
+      var block = source.level().clipIncludingBorder(
+          new ClipContext(start, end, blocks, ClipContext.Fluid.NONE, source));
+      Vec3 limit = block.getType() == HitResult.Type.MISS ? end : block.getLocation();
+      HitResult hit = block;
+      double nearest = Double.POSITIVE_INFINITY;
+      for (var candidate : WeaponHitQuery.entities(source, start, limit, entities, margin, blocks)) {
+        double distance = start.distanceToSqr(candidate.getLocation());
+        if (distance < nearest) {
+          nearest = distance;
+          hit = candidate;
+        }
+      }
+      return hit;
+    });
+    return cast(source.position(), movement, candidates(source.level()),
+        link -> PortalEntityMovement.canTraverse(source, link), local, exit, null, true, Integer.MAX_VALUE);
   }
 
   public static Result castArrow(Entity source, Vec3 from, Vec3 movement, BlockHitResult nativeHit) {
@@ -104,12 +139,19 @@ public final class PortalRaycast {
   private static Result cast(
       Vec3 from, Vec3 displacement, Candidates candidates, Predicate<PortalLink> ready,
       Query query, HitResult firstHit, boolean requireCrossing, int maxCrossings) {
+    return cast(from, displacement, candidates, ready, query, query, firstHit, requireCrossing, maxCrossings);
+  }
+
+  private static Result cast(
+      Vec3 from, Vec3 displacement, Candidates candidates, Predicate<PortalLink> ready,
+      Query initialQuery, Query exitQuery, HitResult firstHit, boolean requireCrossing, int maxCrossings) {
     ArrayList<Segment> path = null;
     ArrayList<PortalLink> crossed = null;
     HashSet<PortalLink> zeroProgress = null;
     Vec3 start = from, remaining = displacement;
     double distance = 0;
     while (true) {
+      Query query = crossed == null ? initialQuery : exitQuery;
       Vec3 end = start.add(remaining);
       HitResult hit = firstHit;
       firstHit = null;

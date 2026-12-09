@@ -1,9 +1,16 @@
 package dev.portalix.client.platform;
 
+import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.textures.GpuTexture;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
+import dev.portalix.client.gun.model.GunMaterialTypes;
+import dev.portalix.client.portal.render.PortalSurfaceRenderer;
+import dev.portalix.client.render.LinearParticleRenderer;
+import dev.portalix.client.render.ParticleRenderTypes;
 import dev.portalix.client.render.PortalRenderQueue;
 import java.util.ServiceLoader;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
@@ -20,6 +27,7 @@ public interface ClientPlatform {
           .orElseThrow();
 
   enum Phase {
+    BEFORE_ENTITIES,
     SOLID,
     AFTER_TERRAIN,
     TRANSLUCENT_CUSTOM_GEOMETRY
@@ -38,6 +46,17 @@ public interface ClientPlatform {
   }
 
   void registerRenderEvents();
+
+  default int openGlTextureId(GpuTexture texture) {
+    return ((GlTexture) texture).glId();
+  }
+
+  static void registerPipelines(Consumer<RenderPipeline> register) {
+    PortalSurfaceRenderer.registerPipelines(register);
+    GunMaterialTypes.registerPipelines(register);
+    LinearParticleRenderer.registerPipelines(register);
+    ParticleRenderTypes.registerPipelines(register);
+  }
 
   RenderPipeline pipeline(PipelineVariant variant);
 

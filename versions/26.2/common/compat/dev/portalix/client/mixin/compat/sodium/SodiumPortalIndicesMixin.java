@@ -5,13 +5,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.textures.GpuSampler;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumPortalIndices;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
-import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
@@ -19,7 +15,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderListItera
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
-import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -31,16 +26,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class SodiumPortalIndicesMixin {
   @Inject(method = "render", at = @At("HEAD"))
   private void portalix$prepare(
-      ChunkRenderMatrices matrices,
-      ChunkRenderListIterable lists,
-      TerrainRenderPass pass,
-      CameraTransform camera,
-      FogParameters fog,
-      boolean indexed,
-      GpuSampler sampler,
-      GpuBufferSlice uniform,
-      GpuBuffer times,
-      CallbackInfo ci) {
+      CallbackInfo ci, @Local(argsOnly = true) ChunkRenderListIterable lists,
+      @Local(argsOnly = true) TerrainRenderPass pass, @Local(argsOnly = true) CameraTransform camera,
+      @Local(argsOnly = true) boolean indexed) {
     if (pass.isTranslucent() && indexed && !IrisShaders.shadowPass())
       SodiumPortalIndices.prepare(lists, camera);
   }

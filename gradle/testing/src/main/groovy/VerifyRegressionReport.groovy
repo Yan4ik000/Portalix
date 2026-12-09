@@ -16,6 +16,7 @@ abstract class VerifyRegressionReport extends DefaultTask {
     @Input abstract Property<String> getProfileName()
     @Input abstract Property<String> getClientTestSelection()
     @Input abstract Property<String> getDiagnosticsMode()
+    @Input abstract Property<String> getTransparencyMode()
     @Internal abstract DirectoryProperty getReportDirectory()
     @InputFile @PathSensitive(PathSensitivity.RELATIVE) abstract RegularFileProperty getSceneContract()
 
@@ -36,6 +37,8 @@ abstract class VerifyRegressionReport extends DefaultTask {
             throw new GradleException("Regression profile did not pass: ${report}")
         if (!(result.scenes instanceof List) || result.scenes.any { it.diagnostics != diagnosticsMode.get() })
             throw new GradleException("Regression report did not use the requested diagnostics mode: ${diagnosticsMode.get()}")
+        if (transparencyMode.get() && result.transparency != transparencyMode.get())
+            throw new GradleException("Expected ${transparencyMode.get()} transparency, found ${result.transparency}: ${report}")
         Map contract = new JsonSlurper().parse(sceneContract.get().asFile, 'UTF-8') as Map
         def results = RegressionSceneReports.verify(directory, result, contract, clientTestSelection.get())
         def skipped = results.findAll { it.status == 'skipped' }

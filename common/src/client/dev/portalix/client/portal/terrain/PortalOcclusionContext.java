@@ -1,5 +1,6 @@
 package dev.portalix.client.portal.terrain;
 
+import dev.portalix.compat.java.ScopedValue;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.Vec3;
 

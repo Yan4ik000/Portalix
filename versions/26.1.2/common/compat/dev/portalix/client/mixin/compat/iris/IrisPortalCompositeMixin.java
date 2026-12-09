@@ -24,21 +24,6 @@ abstract class IrisPortalCompositeMixin {
   @Shadow @Final private ComputeProgram[] setup;
   @Shadow @Final private ComputeProgram[] shadowComputes;
 
-  @Inject(
-      method = "beginTranslucents",
-      at =
-          @At(
-              value = "INVOKE",
-              target = "Lnet/irisshaders/iris/pipeline/CompositeRenderer;renderAll()V"))
-  private void portalix$restoreWorldDepth(CallbackInfo ci) {
-    IrisPortalComposite.restoreDepth();
-  }
-
-  @Inject(method = "beginHand", at = @At("HEAD"))
-  private void portalix$apertures(CallbackInfo ci) {
-    IrisPortalComposite.beforeHand((IrisRenderingPipelineAccessor) this);
-  }
-
   @Inject(method = "destroy", at = @At("HEAD"))
   private void portalix$release(CallbackInfo ci) {
     // Iris owns these programs but its destroy method omits these three stages.

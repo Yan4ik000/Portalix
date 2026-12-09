@@ -110,10 +110,6 @@ public final class IrisEffectFramebuffer {
     return new Scope(RenderSystem.outputColorTextureOverride == null ? current() : null);
   }
 
-  static Scope beginDepth(RenderTarget target) {
-    return new Scope(target);
-  }
-
   public static void clear() {
     for (var images : targets.values())
       for (Target target : images.values()) target.destroyBuffers();

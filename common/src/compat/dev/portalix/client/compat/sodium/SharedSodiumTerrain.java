@@ -13,6 +13,8 @@ public interface SharedSodiumTerrain {
 
   void portalix$restorePrimary();
 
+  void portalix$releaseView(LevelRenderer renderer);
+
   void portalix$queueSort(SodiumViewSortTask task);
 
   void portalix$queueShadowView();

@@ -2,6 +2,7 @@ package dev.portalix.portal.placement;
 
 import dev.portalix.PortalixMod;
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.network.gun.GunShotPayload;
 import dev.portalix.platform.PortalPlatform;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,6 +20,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.BaseFireBlock;
@@ -42,8 +44,11 @@ import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 public final class BlockPortalPlacement {
+  private static final TagKey<Block> SUPPORT_BLACKLIST =
+      TagKey.create(Registries.BLOCK, PortalixMod.id("portal_support_blacklist"));
   private static final TagKey<Block> CLEARABLE =
       TagKey.create(Registries.BLOCK, PortalixMod.id("portal_clearable"));
   private static final TagKey<Block> CLEARANCE_BLACKLIST =
@@ -52,8 +57,29 @@ public final class BlockPortalPlacement {
 
   private BlockPortalPlacement() {}
 
-  public static BlockHitResult trace(ServerPlayer owner, Vec3 start, Vec3 end) {
-    return LoadedBlockRaycast.cast(owner, start, end);
+  public record ShotTrace(BlockHitResult hit, GunShotPayload.End kind) {}
+
+  public static Vec3 clipMuzzle(ServerPlayer player, Vec3 eye, Vec3 tip) {
+    // Include a tip exactly on a face and sample the medium on the player's side.
+    double margin = 1.0E-6;
+    var world = new LoadedBlockRaycast(player.level());
+    var hit = world.clip(new ClipContext(eye, tip.lerp(eye, -margin),
+        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+    if (hit.getType() == HitResult.Type.MISS) return tip;
+    return hit.isInside() ? eye : hit.getLocation().lerp(eye, margin);
+  }
+
+  public static boolean inWater(ServerLevel level, Vec3 point) {
+    return new LoadedBlockRaycast(level).inWater(point);
+  }
+
+  public static ShotTrace trace(ServerPlayer owner, Vec3 eye, Vec3 muzzle, Vec3 end) {
+    var world = new LoadedBlockRaycast(owner.level());
+    var aim = world.cast(owner, eye, end, false);
+    var flight = world.cast(owner, muzzle, aim.hit().getLocation(), true);
+    // Shape clipping excludes the endpoint itself, which can be the aimed-at face.
+    return flight.kind() == GunShotPayload.End.MISS
+            && flight.hit().getLocation().equals(aim.hit().getLocation()) ? aim : flight;
   }
 
   public static Optional<PortalEndpoint> find(
@@ -61,46 +87,51 @@ public final class BlockPortalPlacement {
     ServerLevel level = owner.level();
     if (hit.getType() != HitResult.Type.BLOCK || hit.isInside()) return Optional.empty();
     var face = hit.getDirection();
-    if (!support(level, hit.getBlockPos())) return Optional.empty();
+    var normal = PortalSurface.vector(face);
+    var hitPos = hit.getBlockPos();
+    double depth = hit.getLocation().subtract(Vec3.atCenterOf(hitPos)).dot(normal);
+    if (Math.abs(depth - .5) > PortalSurface.EPSILON) return Optional.empty();
+    var world = new LoadedBlockRaycast(level);
+    if (!support(level, world, hitPos, face)) return Optional.empty();
     var desired =
         new PortalEndpoint(
             level.dimension(),
             hit.getLocation(),
-            PortalSurface.vector(face),
+            normal,
             PortalSurface.up(face, yaw),
             PortalSurface.WIDTH,
             PortalSurface.HEIGHT);
     var availability = new HashMap<BlockPos, Boolean>();
     return PortalPlacementSolver.findPlacement(desired, occupied,
-        pos -> availability.computeIfAbsent(pos.immutable(), cell -> availableFor(owner, level, cell, face)));
+        pos -> availability.computeIfAbsent(pos.immutable(),
+            cell -> clearanceState(owner, level, world, cell, face) != null));
   }
 
-  private static boolean support(ServerLevel level, BlockPos pos) {
-    if (!loaded(level, pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
-    return supportsPortal(level.getBlockState(pos), new LoadedBlockRaycast(level), pos);
+  private static boolean support(ServerLevel level, LoadedBlockRaycast world, BlockPos pos, Direction face) {
+    if (!level.getWorldBorder().isWithinBounds(pos)) return false;
+    var state = world.residentState(pos);
+    return state != null && supportsPortal(state, world, pos, face);
   }
 
-  private static boolean supportsPortal(BlockState state, BlockGetter level, BlockPos pos) {
-    return !leaves(state)
-        && state.getFluidState().isEmpty()
-        && Block.isShapeFullBlock(state.getCollisionShape(level, pos))
-        && Block.isShapeFullBlock(state.getShape(level, pos));
+  private static boolean supportsPortal(BlockState state, BlockGetter level, BlockPos pos, Direction face) {
+    return state.getFluidState().isEmpty()
+        && Block.isShapeFullBlock(state.getFaceOcclusionShape(face))
+        && !state.is(SUPPORT_BLACKLIST)
+        && Block.isFaceFull(state.getCollisionShape(level, pos), face)
+        && Block.isFaceFull(state.getShape(level, pos), face);
   }
 
   private static boolean leaves(BlockState state) {
     return state.getBlock() instanceof LeavesBlock || state.is(BlockTags.LEAVES);
   }
 
-  private static boolean loaded(ServerLevel level, BlockPos pos) {
-    return level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4);
-  }
-
   static boolean isRail(BlockState state) {
     return state.getBlock() instanceof BaseRailBlock || state.is(BlockTags.RAILS);
   }
 
-  static boolean canRemain(BlockState state, Direction face) {
-    return state.isAir() || face.getAxis().isHorizontal() && isRail(state);
+  private static boolean canRemain(BlockState state, BlockGetter level, BlockPos pos, Direction face) {
+    return state.isAir() || face.getAxis().isHorizontal() && isRail(state)
+        || face != Direction.UP && clearable(state, level, pos) && state.getCollisionShape(level, pos).isEmpty();
   }
 
   static boolean clearable(BlockState state, BlockGetter level, BlockPos pos) {
@@ -130,27 +161,19 @@ public final class BlockPortalPlacement {
         || state.is(Blocks.MOSS_CARPET);
   }
 
-  private static boolean available(ServerLevel level, BlockPos pos, Direction face) {
+  private static @Nullable BlockState clearanceState(
+      ServerPlayer owner, ServerLevel level, LoadedBlockRaycast world, BlockPos pos, Direction face) {
     BlockPos front = pos.relative(face);
-    return support(level, pos)
-        && level.getWorldBorder().isWithinBounds(front)
-        && loaded(level, front)
-        && (canRemain(level.getBlockState(front), face)
-            || clearable(level.getBlockState(front), level, front));
-  }
-
-  private static boolean availableFor(ServerPlayer owner, ServerLevel level, BlockPos pos, Direction face) {
-    BlockPos front = pos.relative(face);
-    return owner.level() == level
-        && owner.isAlive()
-        && !owner.isSpectator()
-        && available(level, pos, face)
-        && owner.mayInteract(level, pos)
-        && level.mayInteract(owner, pos)
-        && owner.mayInteract(level, front)
-        && level.mayInteract(owner, front)
-        && (canRemain(level.getBlockState(front), face)
-            || owner.mayBuild() && owner.gameMode() != GameType.ADVENTURE);
+    if (!canInstallInLevel(owner, level) || !level.getWorldBorder().isWithinBounds(front)) return null;
+    if (!owner.mayInteract(level, pos) || !level.mayInteract(owner, pos)
+        || !owner.mayInteract(level, front) || !level.mayInteract(owner, front)) return null;
+    // Inspect both cells after permission hooks, which may change the world.
+    if (!support(level, world, pos, face)) return null;
+    var state = world.residentState(front);
+    if (state == null) return null;
+    if (canRemain(state, world, front, face)) return state;
+    return face == Direction.UP && owner.mayBuild() && owner.gameMode() != GameType.ADVENTURE
+        && clearable(state, world, front) ? state : null;
   }
 
   public static boolean isValid(
@@ -158,54 +181,51 @@ public final class BlockPortalPlacement {
     ServerLevel level = server.getLevel(endpoint.dimension());
     if (level == null) return false;
     var world = new LoadedBlockRaycast(level);
-    var chunks = level.getChunkSource();
     var border = level.getWorldBorder();
     var face = footprint.face();
     for (BlockPos pos : footprint.blocks()) {
       BlockPos front = pos.relative(face);
       if (!border.isWithinBounds(pos) || !border.isWithinBounds(front)) return false;
-      var support = chunks.getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-      if (support != null && !supportsPortal(support.getBlockState(pos), world, pos))
+      var support = world.chunkAt(pos);
+      if (support != null && !supportsPortal(support.getBlockState(pos), world, pos, face))
         return false;
       int x = front.getX() >> 4;
       int z = front.getZ() >> 4;
       var clearance = x == pos.getX() >> 4 && z == pos.getZ() >> 4
-          ? support : chunks.getChunkNow(x, z);
-      if (clearance != null && !canRemain(clearance.getBlockState(front), face)) return false;
+          ? support : world.chunkAt(front);
+      if (clearance != null && !canRemain(clearance.getBlockState(front), world, front, face)) return false;
     }
     return true;
   }
 
-  public static boolean prepare(
-      ServerPlayer owner, PortalEndpoint endpoint, PortalSurface.Footprint footprint) {
-    return prepare(owner, endpoint, footprint, () -> true);
-  }
-
-  public static boolean prepare(
+  public static boolean place(
       ServerPlayer owner, PortalEndpoint endpoint, PortalSurface.Footprint footprint,
-      BooleanSupplier stillApplicable) {
+      BooleanSupplier stillApplicable, Runnable install) {
     ServerLevel level = owner.level().getServer().getLevel(endpoint.dimension());
     if (level == null || level != owner.level()) return false;
+    var world = new LoadedBlockRaycast(level);
     var face = footprint.face();
     var clearing = new ArrayList<Clearance>();
     for (BlockPos pos : footprint.blocks()) {
-      BlockPos front = pos.relative(face);
-      if (!availableFor(owner, level, pos, face)) return false;
-      BlockState state = level.getBlockState(front);
-      if (!canRemain(state, face)) clearing.add(new Clearance(front, state));
+      var state = clearanceState(owner, level, world, pos, face);
+      if (state == null) return false;
+      if (face == Direction.UP && !state.isAir()) clearing.add(new Clearance(pos.relative(face), state));
     }
-    if (clearing.isEmpty()) return stillApplicable.getAsBoolean();
+    if (clearing.isEmpty()) {
+      if (!stillApplicable.getAsBoolean() || !canInstall(owner, level, world, footprint)) return false;
+      install.run();
+      return true;
+    }
     for (var entry : clearing) {
-      if (!entry.canClear(level, owner, face)) return false;
+      if (!entry.canClear(level, world, owner, face)) return false;
       if (!PortalPlatform.INSTANCE.beforeBlockBreak(level, owner, entry.pos(), entry.state())) return false;
     }
     var pending = new ArrayList<Clearance>(clearing.size());
     for (var pos : footprint.blocks()) {
-      if (!availableFor(owner, level, pos, face)) return false;
-      var front = pos.relative(face);
-      var state = level.getBlockState(front);
-      if (canRemain(state, face)) continue;
-      var entry = new Clearance(front, state);
+      var state = clearanceState(owner, level, world, pos, face);
+      if (state == null) return false;
+      if (state.isAir()) continue;
+      var entry = new Clearance(pos.relative(face), state);
       if (!clearing.contains(entry)) return false;
       pending.add(entry);
     }
@@ -217,51 +237,68 @@ public final class BlockPortalPlacement {
     try {
       for (var entry : pending) {
         var pos = entry.pos();
-        if (!entry.canClear(level, owner, face) || !canCommitClearance(owner, gameMode, infiniteMaterials))
+        if (!entry.canClear(level, world, owner, face) || !canCommitClearance(owner, gameMode, infiniteMaterials))
           return false;
         // Evaluate loot before replacing this block. Paired plants see their other half only once.
         var drops = infiniteMaterials
             ? List.<ItemStack>of()
             : Block.getDrops(entry.state(), level, pos, null, owner, ItemStack.EMPTY);
-        if (!entry.canClear(level, owner, face) || !canCommitClearance(owner, gameMode, infiniteMaterials)
+        if (!entry.canClear(level, world, owner, face) || !canCommitClearance(owner, gameMode, infiniteMaterials)
             || !level.setBlock(pos, air, CLEARANCE_UPDATE_FLAGS)) return false;
         cleared.put(entry, drops);
       }
-      if (!canPlaceCleared(owner, level, footprint)
+      if (!canPlaceCleared(owner, level, world, footprint)
           || !cleared.isEmpty() && !canCommitClearance(owner, gameMode, infiniteMaterials)
-          || !stillApplicable.getAsBoolean()) return false;
+          || !stillApplicable.getAsBoolean() || !canInstall(owner, level, world, footprint)) return false;
       for (var entry : cleared.keySet())
-        if (!loaded(level, entry.pos()) || level.getBlockState(entry.pos()) != air) return false;
+        if (world.residentState(entry.pos()) != air) return false;
       committed = true;
+      install.run();
     } finally {
       if (!committed)
         for (var entry : cleared.sequencedKeySet().reversed()) {
-          if (!loaded(level, entry.pos()) || level.getBlockState(entry.pos()) != air) continue;
+          if (world.residentState(entry.pos()) != air) continue;
           level.setBlock(entry.pos(), entry.state(), CLEARANCE_UPDATE_FLAGS);
         }
     }
     cleared.forEach((entry, drops) -> entry.publish(level, owner, air, !infiniteMaterials, drops));
-    // Neighbor updates and loader callbacks can change the footprint once the breaks are published.
-    return canPlaceCleared(owner, level, footprint);
+    return true;
   }
 
   private static boolean canCommitClearance(ServerPlayer owner, GameType mode, boolean infiniteMaterials) {
     return owner.gameMode() == mode && owner.hasInfiniteMaterials() == infiniteMaterials && owner.mayBuild();
   }
 
-  private static boolean canPlaceCleared(
-      ServerPlayer owner, ServerLevel level, PortalSurface.Footprint footprint) {
+  private static boolean canInstallInLevel(ServerPlayer owner, ServerLevel level) {
+    return owner.level() == level && owner.isAlive() && !owner.isSpectator();
+  }
+
+  private static boolean canInstall(
+      ServerPlayer owner, ServerLevel level, LoadedBlockRaycast world, PortalSurface.Footprint footprint) {
+    if (!canInstallInLevel(owner, level)) return false;
     var face = footprint.face();
-    for (var pos : footprint.blocks())
-      if (!availableFor(owner, level, pos, face) || !canRemain(level.getBlockState(pos.relative(face)), face))
-        return false;
+    for (var pos : footprint.blocks()) {
+      var front = pos.relative(face);
+      if (!level.getWorldBorder().isWithinBounds(front) || !support(level, world, pos, face)) return false;
+      var state = world.residentState(front);
+      if (state == null || !canRemain(state, world, front, face)) return false;
+    }
+    return true;
+  }
+
+  private static boolean canPlaceCleared(
+      ServerPlayer owner, ServerLevel level, LoadedBlockRaycast world, PortalSurface.Footprint footprint) {
+    var face = footprint.face();
+    for (var pos : footprint.blocks()) {
+      var state = clearanceState(owner, level, world, pos, face);
+      if (state == null || !state.isAir()) return false;
+    }
     return true;
   }
 
   private record Clearance(BlockPos pos, BlockState state) {
-    boolean canClear(ServerLevel level, ServerPlayer owner, Direction face) {
-      return availableFor(owner, level, pos.relative(face.getOpposite()), face)
-          && level.getBlockState(pos) == state;
+    boolean canClear(ServerLevel level, LoadedBlockRaycast world, ServerPlayer owner, Direction face) {
+      return clearanceState(owner, level, world, pos.relative(face.getOpposite()), face) == state;
     }
 
     void publish(ServerLevel level, ServerPlayer owner, BlockState air, boolean collectDrops, List<ItemStack> drops) {

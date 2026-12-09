@@ -109,7 +109,7 @@ public final class ClientSessionRegression {
         for (var link : oldLinks) {
           var image = PortalSceneManager.portalImage(link.entrance().endpoint());
           if (image == null) continue;
-          var view = image.texture();
+          var view = image.target().getColorTextureView();
           var texture = view.texture();
           check(!view.isClosed() && !texture.isClosed(), "The live portal image already owns a closed GPU resource");
           if (images.stream().noneMatch(saved -> saved.view == view && saved.texture == texture))
