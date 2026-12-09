@@ -76,7 +76,7 @@ final class GunModelRenderer {
       for (int passIndex = 0; passIndex < prepared.passCount(); passIndex++) {
         RenderType pass = prepared.pass(passIndex, icon, world, variant);
         GunMeshFeatureRenderer.SurfaceLight surfaceLight = null;
-        if (indicator != 0 && passIndex == 0 && !icon && prepared.skinMaterial != null) {
+        if (indicator != 0 && passIndex == 0 && !icon && prepared.skinTexture != null) {
           var origin = model.indicatorOrigin(prepared.bone);
           if (origin != null) {
             surfaceLight = new GunMeshFeatureRenderer.SurfaceLight(
@@ -128,7 +128,8 @@ final class GunModelRenderer {
         offset += 42;
       }
       prepared.add(new PreparedGroup(
-          new GunModelAsset.Group(group.material(), group.mode(), vertices), entry.getKey()));
+          new GunModelAsset.Group(group.material(), group.texture(), group.mode(), vertices),
+          entry.getKey()));
     }
     return prepared;
   }
@@ -146,7 +147,7 @@ final class GunModelRenderer {
 
   private static final class PreparedGroup {
     final GunModelAsset.Group skinnedGroup;
-    final String skinMaterial;
+    final String skinTexture;
     final GunModelAsset.MaterialMode mode;
     final Identifier baseTexture;
     final int bone;
@@ -163,12 +164,13 @@ final class GunModelRenderer {
     PreparedGroup(GunModelAsset.Group group, int bone) {
       this.skinnedGroup = bone < 0 ? group : null;
       String material = group.material();
-      String textureName = material.toLowerCase(Locale.ROOT);
-      this.skinMaterial = material.equals("v_portalix") || material.equals("w_portalix") ? material : null;
+      String textureName = group.texture();
+      this.skinTexture =
+          material.equals("v_portalix") || material.equals("w_portalix") ? textureName : null;
       this.mode = group.mode();
       this.baseTexture = PortalixMod.id(TEXTURE_DIRECTORY + textureName + ".png");
       this.bone = bone;
-      this.requiresPotato = textureName.contains("potat");
+      this.requiresPotato = material.toLowerCase(Locale.ROOT).contains("potat");
       if (bone >= 0) {
         rigidVertices = new GunMeshFeatureRenderer.Vertices(new float[group.vertices().length / 14 * 8]);
         Matrix4f[] identity = new Matrix4f[bone + 1];
@@ -193,8 +195,8 @@ final class GunModelRenderer {
 
     Identifier textureForPass(int index, PortalixVariant variant) {
       Identifier selected = baseTexture;
-      if (skinMaterial != null && !variant.skin().isEmpty())
-        selected = PortalixMod.id(TEXTURE_DIRECTORY + skinMaterial + variant.skin() + ".png");
+      if (skinTexture != null && !variant.skin().isEmpty())
+        selected = PortalixMod.id(TEXTURE_DIRECTORY + skinTexture + variant.skin() + ".png");
       return index == 0 && mode != GunModelAsset.MaterialMode.ADDITIVE
           ? GunOpaqueTexture.of(selected) : selected;
     }

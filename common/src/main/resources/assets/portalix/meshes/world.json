@@ -3,10 +3,12 @@
   "gripBone": 0,
   "groups": {
     "w_portalix": {
-      "mode": "SOLID"
+      "mode": "SOLID",
+      "texture": "w_portalix_faces"
     },
     "wportalix_potatos": {
-      "mode": "SELF_ILLUMINATED"
+      "mode": "SELF_ILLUMINATED",
+      "texture": "wportalix_potatos_faces"
     }
   }
 }

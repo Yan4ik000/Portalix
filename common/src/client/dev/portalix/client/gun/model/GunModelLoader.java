@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.zip.GZIPInputStream;
@@ -247,7 +248,10 @@ final class GunModelLoader {
         JsonObject description =
             metadata.getAsJsonObject("groups").getAsJsonObject(group.material());
         MaterialMode mode = MaterialMode.valueOf(description.get("mode").getAsString());
-        groups.add(new Group(group.material(), mode, group.vertices()));
+        String texture = description.has("texture")
+            ? description.get("texture").getAsString()
+            : group.material().toLowerCase(Locale.ROOT);
+        groups.add(new Group(group.material(), texture, mode, group.vertices()));
       }
     } catch (IOException | RuntimeException e) {
       throw new IllegalStateException("Cannot load Portalix " + kind + " metadata", e);

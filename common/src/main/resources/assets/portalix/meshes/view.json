@@ -3,13 +3,15 @@
   "gripBone": 9,
   "groups": {
     "v_portalix": {
-      "mode": "SOLID"
+      "mode": "SOLID",
+      "texture": "v_portalix_faces"
     },
     "v_portalix_glass": {
       "mode": "ADDITIVE"
     },
     "potatOS_vmodel": {
-      "mode": "SELF_ILLUMINATED"
+      "mode": "SELF_ILLUMINATED",
+      "texture": "potatos_vmodel_faces"
     }
   }
 }

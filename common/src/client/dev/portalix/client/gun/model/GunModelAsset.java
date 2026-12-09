@@ -25,7 +25,7 @@ record GunModelAsset(
 
   record Attachment(int bone, Vector3f bindPosition) {}
 
-  record Group(String material, MaterialMode mode, float[] vertices) {}
+  record Group(String material, String texture, MaterialMode mode, float[] vertices) {}
 
   enum MaterialMode {
     SOLID,
