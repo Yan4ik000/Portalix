@@ -18,12 +18,16 @@ CURSEFORGE_PROJECT_ID = 1786970
 MODRINTH = "https://api.modrinth.com/v2"
 USER_AGENT = "Yan4ik000/Portalix release publisher (https://github.com/Yan4ik000/Portalix)"
 LOADER_NAMES = {"fabric": "Fabric", "neoforge": "NeoForge"}
+RELEASE_JAR_NAME = re.compile(r"Portalix-(fabric|neoforge)-([0-9][A-Za-z0-9.-]*)-([0-9]+(?:\.[0-9]+)+)\.jar")
+_MISSING = object()
 
 
-def gradle_property(path, name):
+def gradle_property(path, name, default=_MISSING):
     value = re.search(rf"^[ \t]*{name}[ \t]*=[ \t]*(\S+)[ \t]*$", path.read_text(encoding="utf-8"), re.M)
     if value is None:
-        raise ValueError(f"Missing {name} in {path}")
+        if default is _MISSING:
+            raise ValueError(f"Missing {name} in {path}")
+        return default
     return value[1]
 
 
@@ -34,74 +38,119 @@ class ReleaseJar:
     minecraft: str
     version: str
     java: int
-    size: int
-    digest: str | None
+    loader_version: str
     fabric_api: str | None
+    size: int
+    digest: str
 
     def validate(self, path):
         if path.stat().st_size != self.size:
             raise ValueError(f"{self.name}: size differs from the GitHub release asset")
-        if self.digest:
-            with path.open("rb") as file:
-                sha256 = hashlib.file_digest(file, "sha256").hexdigest()
-            if self.digest != f"sha256:{sha256}":
-                raise ValueError(f"{self.name}: SHA-256 differs from the GitHub release asset")
+        with path.open("rb") as file:
+            sha256 = hashlib.file_digest(file, "sha256").hexdigest()
+        if self.digest != f"sha256:{sha256}":
+            raise ValueError(f"{self.name}: SHA-256 differs from the GitHub release asset")
 
         with ZipFile(path) as jar:
             if self.loader == "fabric":
-                metadata = json.loads(jar.read("fabric.mod.json"))
+                metadata = json.loads(read_manifest(jar, "fabric.mod.json"))
                 depends = metadata["depends"]
                 matches = (
                     metadata["id"] == "portalix"
                     and metadata["version"] == self.version
                     and depends["minecraft"] == self.minecraft
                     and depends["java"] == f">={self.java}"
+                    and depends["fabricloader"] == f">={self.loader_version}"
                     and depends["fabric-api"] == f">={self.fabric_api.split('+', 1)[0]}"
                 )
             else:
-                metadata = tomllib.loads(jar.read("META-INF/neoforge.mods.toml").decode("utf-8"))
-                matches = any(mod["modId"] == "portalix" and mod["version"] == self.version for mod in metadata["mods"])
-                matches = matches and any(
-                    dep["modId"] == "minecraft" and dep["versionRange"] == f"[{self.minecraft}]"
-                    for dep in metadata["dependencies"]["portalix"]
+                metadata = tomllib.loads(read_manifest(jar, "META-INF/neoforge.mods.toml").decode("utf-8"))
+                required = {dep["modId"]: dep["versionRange"] for dep in metadata["dependencies"]["portalix"]
+                            if dep["type"] == "required"}
+                matches = (
+                    metadata["modLoader"] == "javafml"
+                    and any(mod["modId"] == "portalix" and mod["version"] == self.version for mod in metadata["mods"])
+                    and required.get("minecraft") == f"[{self.minecraft}]"
+                    and required.get("neoforge") == f"[{self.loader_version},)"
                 )
             if not matches:
                 raise ValueError(f"{self.name}: mod metadata differs from the release configuration")
 
-            with jar.open("dev/portalix/PortalixMod.class") as class_file:
+            class_name = "dev/portalix/PortalixMod.class"
+            if jar.namelist().count(class_name) != 1:
+                raise ValueError(f"{self.name}: expected one {class_name}")
+            with jar.open(class_name) as class_file:
                 header = class_file.read(8)
-            if header[:4] != b"\xca\xfe\xba\xbe" or int.from_bytes(header[6:8], "big") != self.java + 44:
+            if len(header) != 8 or header[:4] != b"\xca\xfe\xba\xbe" or int.from_bytes(header[6:8], "big") != self.java + 44:
                 raise ValueError(f"{self.name}: expected Java {self.java} bytecode")
 
 
-def release_jars(release, source=ROOT):
-    properties = source / "gradle.properties"
-    version = gradle_property(properties, "version")
+def read_manifest(jar, name):
+    if jar.namelist().count(name) != 1:
+        raise ValueError(f"{jar.filename}: expected one {name}")
+    with jar.open(name) as file:
+        limit = 64 * 1024
+        data = file.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{jar.filename}: {name} exceeds {limit} bytes")
+    return data
+
+
+def release_jars(release, source):
+    root_properties = source / "gradle.properties"
+    version = gradle_property(root_properties, "version")
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version):
         raise ValueError(f"Expected a numeric Portalix version, got {version!r}")
-    java = int(gradle_property(properties, "java_version"))
-    if release["tag_name"] not in {version, f"v{version}", f"v.{version}"}:
-        raise ValueError(f"Release tag {release['tag_name']} differs from Gradle version {version}")
+    tag = release["tag_name"]
+    if tag not in {version, f"v{version}", f"v.{version}"}:
+        raise ValueError(f"Release tag {tag} differs from Gradle version {version}")
 
-    artifacts = []
-    pattern = re.compile(rf"Portalix-(fabric|neoforge)-([0-9][A-Za-z0-9.-]*)-{re.escape(version)}\.jar")
+    default_java = gradle_property(root_properties, "default_java_version", None)
+    if default_java is None:
+        default_java = gradle_property(root_properties, "java_version")
+
+    artifacts = {}
     for asset in release["assets"]:
-        match = pattern.fullmatch(asset["name"])
+        name = asset["name"]
+        match = RELEASE_JAR_NAME.fullmatch(name)
         if match is None:
             continue
-        loader, minecraft = match.groups()
+        loader, minecraft, jar_version = match.groups()
+        if jar_version != version:
+            raise ValueError(f"{name}: JAR version differs from release version {version}")
+        if name in artifacts:
+            raise ValueError(f"The GitHub release contains more than one asset named {name}")
         properties = source / "versions" / minecraft / "gradle.properties"
         if not properties.is_file():
-            raise ValueError(f"{asset['name']}: no Gradle configuration for Minecraft {minecraft}")
+            raise ValueError(f"{name}: no Gradle configuration for Minecraft {minecraft}")
         if asset["state"] != "uploaded":
-            raise ValueError(f"{asset['name']}: GitHub has not finished receiving the file")
+            raise ValueError(f"{name}: GitHub has not finished receiving the file")
+        size = asset["size"]
+        if type(size) is not int or size <= 0:
+            raise ValueError(f"{name}: missing or invalid size from GitHub")
+        digest = asset.get("digest")
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError(f"{name}: missing or invalid SHA-256 from GitHub")
+        java = int(gradle_property(properties, "java_version", default_java))
+        loader_version = gradle_property(properties, "loader_version" if loader == "fabric" else "neoforge_version")
         fabric_api = gradle_property(properties, "fabric_api_version") if loader == "fabric" else None
-        artifacts.append(ReleaseJar(
-            asset["name"], loader, minecraft, version, java, asset["size"], asset.get("digest"), fabric_api,
-        ))
+        artifacts[name] = ReleaseJar(name, loader, minecraft, version, java, loader_version, fabric_api, size, digest)
+
     if not artifacts:
         raise ValueError("Attach the Portalix release JARs before publishing the GitHub release")
     return artifacts
+
+
+def validate_release_jars(tag, artifacts):
+    with tempfile.TemporaryDirectory() as directory:
+        command = ["gh", "release", "download", "--repo", setting("GITHUB_REPOSITORY"), "--dir", directory]
+        for name in artifacts:
+            command.extend(("--pattern", name))
+        result = subprocess.run(command + ["--", tag], capture_output=True, text=True, encoding="utf-8")
+        if result.returncode:
+            raise ValueError(f"Could not download the GitHub release JARs: {result.stderr.strip()}")
+        for artifact in artifacts.values():
+            artifact.validate(Path(directory) / artifact.name)
 
 
 def request_json(url, headers=(), form=()):
@@ -161,14 +210,18 @@ def publish_curseforge(artifact, path, changelog, channel):
             raise ValueError(f"Expected one CurseForge {category} tag named {name!r}, found {len(matches)}. Catalog: {options}")
         version_ids.append(matches[0])
 
-    upload(f"{CURSEFORGE}/projects/{CURSEFORGE_PROJECT_ID}/upload-file", headers, path, "metadata", {
+    metadata = {
         "displayName": artifact.name,
         "changelog": changelog,
         "changelogType": "markdown",
         "releaseType": channel,
         "isMarkedForManualRelease": False,
         "gameVersions": version_ids,
-    })
+    }
+    if artifact.fabric_api:
+        metadata["relations"] = {"projects": [{"slug": "fabric-api", "type": "requiredDependency"}]}
+
+    upload(f"{CURSEFORGE}/projects/{CURSEFORGE_PROJECT_ID}/upload-file", headers, path, "metadata", metadata)
 
 
 def publish_modrinth(artifact, path, changelog, channel):
@@ -237,22 +290,25 @@ def release_info():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("plan", "curseforge", "modrinth"))
-    parser.add_argument("path", type=Path)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("plan")
+    for platform in ("curseforge", "modrinth"):
+        upload_parser = subparsers.add_parser(platform)
+        upload_parser.add_argument("path", type=Path)
+        upload_parser.add_argument("--expected-digest", required=True)
     args = parser.parse_args()
 
-    release = release_info()
     source = Path(os.environ.get("RELEASE_SOURCE", ROOT))
+    release = release_info()
     artifacts = release_jars(release, source)
     if args.command == "plan":
-        for artifact in artifacts:
-            artifact.validate(args.path / artifact.name)
-        print(json.dumps([artifact.name for artifact in artifacts]))
+        validate_release_jars(release["tag_name"], artifacts)
+        print(json.dumps([{"name": artifact.name, "digest": artifact.digest} for artifact in artifacts.values()]))
         return
 
-    artifact = next((jar for jar in artifacts if jar.name == args.path.name), None)
-    if artifact is None:
-        raise ValueError(f"{args.path.name} is not one of the release JARs")
+    artifact = artifacts.get(args.path.name)
+    if artifact is None or artifact.digest != args.expected_digest:
+        raise ValueError(f"{args.path.name}: the GitHub release asset changed after preparation")
     artifact.validate(args.path)
     changelog = release["body"] or ""
     channel = "beta" if release["prerelease"] else "release"
