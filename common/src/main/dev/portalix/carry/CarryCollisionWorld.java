@@ -11,7 +11,7 @@ public interface CarryCollisionWorld {
 
   CarryCollisionSweep.Result sweep(Vec3 center, Vec3 desired);
 
-  default boolean crossesPortal(Vec3 center, Vec3 desired) {
+  default boolean touchesPortal(Vec3 center, Vec3 desired) {
     return false;
   }
 }

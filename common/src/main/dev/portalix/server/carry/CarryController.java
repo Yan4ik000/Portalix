@@ -259,7 +259,7 @@ public final class CarryController {
         continue;
       }
       var hull = entity.getBoundingBox();
-      Vec3 desired = CarryAnchor.routeHoldPosition(player, route, hull);
+      var desired = CarryAnchor.holdTarget(player).goal(route, hull);
       var movement = hold.motion.step(hold.collisions, hull.getCenter(),
           desired, GunFireTiming.TICK_SECONDS);
       var completed = CarryMovement.apply(player, entity, movement,

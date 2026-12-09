@@ -32,10 +32,11 @@ final class PortalHullSweep {
         normals.addAll(swept.contactNormals());
         break;
       }
-      var crossing =
-          PortalAperture.crossing(link.entrance().endpoint(), hull.getCenter(), remaining);
-      Vec3 wanted = crossing.isPresent() ? remaining.scale(crossing.get().fraction()) : remaining;
-      var scene = PortalCollisionWorld.query(entity, link, hull.expandTowards(wanted));
+      var entrance = link.entrance().endpoint();
+      var scene = PortalCollisionWorld.query(entity, link, hull.expandTowards(remaining));
+      var crossing = scene.crossing(List.of(hull), remaining, entrance)
+          .map(PortalCollisionWorld.Passage::crossing);
+      Vec3 wanted = crossing.isPresent() ? remaining.subtract(crossing.get().remaining()) : remaining;
       List<Vec3> path = scene.path(hull, wanted);
       Vec3 moved = path.getLast().subtract(hull.getCenter());
       for (Vec3 point : path.subList(1, path.size()))
@@ -47,9 +48,9 @@ final class PortalHullSweep {
                   | (Math.abs(moved.z - wanted.z) > 1e-8 ? 4 : 0)));
       hull = hull.move(moved);
       if (crossing.isEmpty()
-          || Math.abs(PortalAperture.signedDistance(link.entrance().endpoint(), hull.getCenter()))
+          || Math.abs(PortalAperture.signedDistance(entrance, hull.getCenter()))
               > 1e-7
-          || !PortalAperture.contains(link.entrance().endpoint(), hull.getCenter())) break;
+          || !PortalAperture.containsPassage(entrance, hull.getCenter())) break;
       if (crossing.get().fraction() > 1e-9) zeroProgress.clear();
       else if (!zeroProgress.add(link)) break;
       Vec3 arrival = link.transform().point(hull.getCenter());
@@ -60,7 +61,9 @@ final class PortalHullSweep {
                   .normal()
                   .scale(PortalAperture.signedDistance(link.exit().endpoint(), arrival)));
       AABB nextHull = hull.move(arrival.subtract(hull.getCenter()));
-      if (PortalCollisionWorld.query(entity, link.inverse(), nextHull).intersects(nextHull)) break;
+      var fitted = PortalAperture.fitHull(link.exit().endpoint(), nextHull, arrival);
+      if (fitted.isEmpty() || fitted.get().distanceToSqr(arrival) > 1e-12
+          || PortalCollisionWorld.query(entity, link.inverse(), nextHull).intersects(nextHull)) break;
       if (nodes.size() + 2 > CarryMotionPath.MAX_POINTS) break;
       nodes.add(new CarryMotionPath.Node(arrival, link));
       hull = nextHull;

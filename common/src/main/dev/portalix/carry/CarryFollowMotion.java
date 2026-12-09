@@ -32,7 +32,7 @@ public final class CarryFollowMotion {
   }
 
   public CarryMotionPath step(
-      CarryCollisionWorld collisions, Vec3 current, Vec3 desired, double seconds) {
+      CarryCollisionWorld collisions, Vec3 current, CarryAnchor.Goal desired, double seconds) {
     if (seconds <= 0.0) return CarryMotionPath.stationary(current);
     Vec3 target = path.steeringTarget(collisions, current, desired);
     boolean nextDetouring = path.hasDetour();

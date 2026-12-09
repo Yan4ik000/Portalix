@@ -3,6 +3,7 @@ package dev.portalix.test;
 import static dev.portalix.test.ServerRegressionSuite.check;
 import static dev.portalix.test.ServerRegressionSuite.near;
 
+import dev.portalix.compat.java.ScopedValue;
 import dev.portalix.api.CarryPermission;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.carry.CarryAnchor;
@@ -27,6 +28,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 final class CarryRegression implements ServerRegressionSuite.Scenario {
@@ -76,7 +78,7 @@ final class CarryRegression implements ServerRegressionSuite.Scenario {
           && CarryBindings.holderId(target) == world.player.getId()
           && CarryBindings.heldEntityId(world.level, world.player.getId()) == target.getId(),
           "Grab did not establish both ownership directions");
-      var anchor = CarryAnchor.routeHoldPosition(world.player, List.of(), target.getBoundingBox());
+      var anchor = CarryAnchor.holdTarget(world.player).goal(List.of(), target.getBoundingBox()).point();
       target.setPos(anchor.subtract(0, target.getBbHeight() / 2, 0));
       var movements = ((EntityCollisionAccessor) target).portalix$movementRecords();
       int before = movements.size();
@@ -139,21 +141,48 @@ final class CarryRegression implements ServerRegressionSuite.Scenario {
     String scenario = actorIndex == 0 ? "item" : "animal";
     UUID owner = world.player.getUUID();
     Vec3 destination = exit.center().add(.75, 0, 0);
-    if (stage == 0) {
-      check(controller.isHolding(owner), scenario + " server carry simulation lost ownership");
-      if (now - preparedAt < 24) return false;
+    if (stage < 3) {
+      check(controller.isHolding(owner), scenario + " lost carry ownership near the rim");
+      check(target.isAlive() && !target.isInWall(), scenario + " was pulled into the wall");
+      if (stage > 0) {
+        var obstacle = new AABB(BlockPos.containing(entrance.center().add(1, -1, -.5))).expandTowards(0, 1, 0);
+        check(!target.getBoundingBox().deflate(1e-6).intersects(obstacle),
+            scenario + " passed through the obstacle beside the opening");
+      }
+      if (stage == 1) {
+        var local = entrance.center().add(2.125, 0, -.625);
+        if (now - preparedAt < 60) return false;
+        near(target.getBoundingBox().getCenter(), local, 1e-5,
+            scenario + " could not return around the block beside the portal");
+        world.player.setPos(entrance.center().subtract(0, world.player.getEyeHeight(), 1.375));
+        world.player.setOldPosAndRot();
+        stage = 2;
+        preparedAt = now;
+        return false;
+      }
+      if (now - preparedAt < 30) return false;
       near(target.getBoundingBox().getCenter(), destination, 1e-6,
           scenario + " server carry simulation did not follow the holder through the portal");
       near(target.getDeltaMovement(), Vec3.ZERO, 1e-8,
           scenario + " native held tick moved the target after its portal crossing");
+      if (stage == 0) {
+        var side = BlockPos.containing(entrance.center().add(1, -1, -.5));
+        world.block(side, Blocks.STONE.defaultBlockState());
+        world.block(side.above(), Blocks.STONE.defaultBlockState());
+        world.player.setPos(entrance.center().add(2.125, -world.player.getEyeHeight(), -2.75));
+        world.player.setOldPosAndRot();
+        stage = 1;
+        preparedAt = now;
+        return false;
+      }
       world.player.snapTo(entrance.center().x, entrance.center().y - world.player.getEyeHeight(),
           entrance.center().z - 1.125, 0, 0);
       world.player.setOldPosAndRot();
-      stage = 1;
+      stage = 3;
       return false;
     }
     Vec3 followed = destination.add(.25, 0, 0);
-    if (stage == 1) {
+    if (stage == 3) {
       check(controller.isHolding(owner) && controller.targetUuid(owner).equals(target.getUUID())
           && CarryBindings.holderId(target) == world.player.getId()
           && CarryBindings.heldEntityId(world.level, world.player.getId()) == target.getId(),
@@ -161,7 +190,7 @@ final class CarryRegression implements ServerRegressionSuite.Scenario {
       near(target.getBoundingBox().getCenter(), followed, 1e-6,
           scenario + " subsequent server carry simulation did not follow the holder");
       PortalClosureResolver.updateLinks(world.level, List.of());
-      stage = 2;
+      stage = 4;
       return false;
     }
     check(!controller.isHolding(owner) && CarryBindings.holderId(target) == -1
@@ -240,7 +269,7 @@ final class CarryRegression implements ServerRegressionSuite.Scenario {
     try {
       controller.toggleGrab(player);
       check(controller.targetId(player.getUUID()) == pig.getId(), "Could not grab the mob before entering the web");
-      var anchor = CarryAnchor.routeHoldPosition(player, List.of(), pig.getBoundingBox());
+      var anchor = CarryAnchor.holdTarget(player).goal(List.of(), pig.getBoundingBox()).point();
       pig.setPos(anchor.subtract(0, pig.getBbHeight() / 2, 0));
       controller.tick(world.level.getServer());
       world.block(BlockPos.containing(anchor), Blocks.COBWEB.defaultBlockState());

@@ -16,6 +16,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 public final class CarryAnchor {
   public static final double MAX_HOLDER_DISTANCE = 5.0;
@@ -45,10 +46,6 @@ public final class CarryAnchor {
     return links;
   }
 
-  public static Vec3 routeHoldPosition(Player player, List<PortalLink> route, AABB hull) {
-    return holdTarget(player).position(route, hull);
-  }
-
   public static HoldTarget holdTarget(Player player) {
     var eye = PortalEyePose.sample(player);
     Vec3 desired = playerHoldPosition(eye);
@@ -62,21 +59,32 @@ public final class CarryAnchor {
     return new HoldTarget(desired, PortalRoutes.simplify(travel));
   }
 
+  public record Goal(Vec3 point, @Nullable PortalLink crossing) {}
+
   public record HoldTarget(Vec3 desired, List<PortalLink> travel) {
-    public Vec3 position(List<PortalLink> route, AABB hull) {
+    public Goal goal(List<PortalLink> route, AABB hull) {
       Vec3 local = desired;
       for (var link : route) local = link.transform().point(local);
-      if (route.isEmpty() && travel.isEmpty()) return local;
+      if (route.isEmpty() && travel.isEmpty()) return new Goal(local, null);
       var path = new ArrayList<PortalLink>(route.size() + travel.size());
       for (var link : route.reversed()) path.add(link.inverse());
       path.addAll(travel);
       var simplified = PortalRoutes.simplify(path);
-      if (simplified.isEmpty()) return local;
-      var entrance = simplified.getFirst().entrance().endpoint();
+      if (simplified.isEmpty()) return new Goal(local, null);
+      var link = simplified.getFirst();
+      var entrance = link.entrance().endpoint();
+      var exit = link.exit().endpoint();
+      var transform = link.transform();
       Vec3 seam = PortalAperture.shortestPathPoint(entrance, hull.getCenter(), local);
-      return PortalAperture.fitHull(entrance, hull, seam)
-          .map(point -> point.subtract(entrance.normal().scale(SWEEP_MARGIN)))
-          .orElse(local);
+      // The carried body stays upright when the portal rotates its trajectory.
+      var fitted = PortalAperture.fitHull(entrance, hull, seam)
+          .flatMap(point -> PortalAperture.fitHull(exit, hull, transform.point(point)))
+          .map(transform::inversePoint);
+      if (fitted.isEmpty()) {
+        double depth = PortalAperture.supportRadius(hull, entrance.normal());
+        return new Goal(seam.add(entrance.normal().scale(depth + SWEEP_MARGIN)), null);
+      }
+      return new Goal(fitted.get().subtract(entrance.normal().scale(SWEEP_MARGIN)), link);
     }
   }
 

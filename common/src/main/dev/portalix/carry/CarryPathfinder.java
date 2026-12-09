@@ -1,5 +1,6 @@
 package dev.portalix.carry;
 
+import dev.portalix.portal.geometry.PortalAperture;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -56,16 +57,27 @@ final class CarryPathfinder {
     if (!route.isEmpty() && route.getFirst().equals(point)) route.removeFirst();
   }
 
-  Vec3 steeringTarget(CarryCollisionWorld collisions, Vec3 current, Vec3 desired) {
+  Vec3 steeringTarget(CarryCollisionWorld collisions, Vec3 current, CarryAnchor.Goal target) {
     followingRoute = false;
-    activeGoal = desired;
-    if (collisions.crossesPortal(current, desired)) {
-      planner = null;
-      route.clear();
-      region = null;
-      return desired;
-    }
+    Vec3 desired = target.point();
     AABB bounds = collisions.bounds();
+    var link = target.crossing();
+    if (link != null || collisions.touchesPortal(current, desired)) {
+      var swept = collisions.sweep(current, desired).path();
+      var crossings = swept.crossings(1);
+      if ((link == null ? crossings.isEmpty() : crossings.size() == 1 && link.equals(crossings.getFirst()))
+          && swept.end().distanceToSqr(swept.point(desired)) < 1e-12) {
+        clear();
+        return desired;
+      }
+      if (link != null) {
+        // Route around solid blocks to a point where the whole body is in front of the opening.
+        var entrance = link.entrance().endpoint();
+        double depth = PortalAperture.supportRadius(bounds, entrance.normal()) + CarryAnchor.SWEEP_MARGIN;
+        desired = desired.add(entrance.normal().scale(depth - PortalAperture.signedDistance(entrance, desired)));
+      }
+    }
+    activeGoal = desired;
     double reach =
         Math.max(
             CarryAnchor.DISTANCE,

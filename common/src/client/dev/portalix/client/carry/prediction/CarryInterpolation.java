@@ -70,7 +70,7 @@ final class CarryInterpolation {
   }
 
   private void crossed(PortalLink link) {
-    if (!inputFrame.isEmpty() && PortalRoutes.sameIdentity(inputFrame.getLast(), link.inverse()))
+    if (!inputFrame.isEmpty() && PortalRoutes.areInverse(inputFrame.getLast(), link))
       inputFrame.removeLast();
     else inputFrame.add(link);
   }

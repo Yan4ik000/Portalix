@@ -130,7 +130,7 @@ final class CarryHoldPrediction {
     var route = new ArrayList<>(input.route);
     route.addAll(frame);
     AABB hull = collisions.bounds();
-    Vec3 desired = input.target.position(PortalRoutes.simplify(route), hull.move(position.subtract(hull.getCenter())));
+    var desired = input.target.goal(PortalRoutes.simplify(route), hull.move(position.subtract(hull.getCenter())));
     var path = motion.step(collisions, position, desired, GunFireTiming.TICK_SECONDS);
     steps.put(tick, new Step(input, path, frame, motion.trackedTarget(path.end()), start, interval));
   }

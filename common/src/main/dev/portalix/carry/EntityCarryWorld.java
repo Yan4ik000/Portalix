@@ -45,7 +45,7 @@ public record EntityCarryWorld(Entity entity) implements CarryCollisionWorld {
   }
 
   @Override
-  public boolean crossesPortal(Vec3 center, Vec3 desired) {
+  public boolean touchesPortal(Vec3 center, Vec3 desired) {
     AABB bounds = bounds();
     return PortalEntityCollisions.intersectingPortal(
             entity, bounds.move(center.subtract(bounds.getCenter())), desired.subtract(center))
