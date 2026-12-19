@@ -58,10 +58,17 @@ public final class PortalTopology {
   }
 
   public static List<PortalLink> intersecting(Level level, AABB bounds) {
+    return intersecting(level, bounds, Vec3.ZERO);
+  }
+
+  public static List<PortalLink> intersecting(Level level, AABB bounds, Vec3 movement) {
     double margin = PortalAperture.MAX_APERTURE_EXTENT;
     return entrances(
-        level, bounds.minX - margin, bounds.minZ - margin,
-        bounds.maxX + margin, bounds.maxZ + margin);
+        level,
+        bounds.minX + Math.min(0, movement.x) - margin,
+        bounds.minZ + Math.min(0, movement.z) - margin,
+        bounds.maxX + Math.max(0, movement.x) + margin,
+        bounds.maxZ + Math.max(0, movement.z) + margin);
   }
 
   public static PortalLink find(Level level, long entrance, long generation) {
@@ -121,13 +128,20 @@ public final class PortalTopology {
     PortalTopology portalix$links();
   }
 
-  private static final class EntranceIndex {
+  static final class EntranceIndex {
     private final List<PortalLink> links;
+    private final List<List<PortalLink>> singles;
     private final int[] byX;
     private final int[] byZ;
 
     EntranceIndex(List<PortalLink> links) {
       this.links = links;
+      singles = new ArrayList<>(links.size());
+      for (var link : links) singles.add(List.of(link));
+      if (links.size() <= 2) {
+        byX = byZ = IntArrays.EMPTY_ARRAY;
+        return;
+      }
       byX = new int[links.size()];
       byZ = new int[links.size()];
       for (int i = 0; i < links.size(); i++) byX[i] = byZ[i] = i;
@@ -137,27 +151,52 @@ public final class PortalTopology {
 
     List<PortalLink> query(double minX, double minZ, double maxX, double maxZ) {
       if (links.isEmpty()) return links;
+      if (links.size() == 1) return inside(center(0), minX, minZ, maxX, maxZ) ? links : List.of();
+      // Most worlds have a single pair. Its four possible results are immutable
+      // and already in traversal order, including when both centers coincide.
+      if (links.size() == 2) {
+        boolean first = inside(center(0), minX, minZ, maxX, maxZ);
+        boolean second = inside(center(1), minX, minZ, maxX, maxZ);
+        if (first == second) return first ? links : List.of();
+        return singles.get(first ? 0 : 1);
+      }
       int startX = bound(byX, minX, true, false);
       int endX = bound(byX, maxX, true, true);
+      if (startX >= endX) return List.of();
       int startZ = bound(byZ, minZ, false, false);
       int endZ = bound(byZ, maxZ, false, true);
       int countX = endX - startX, countZ = endZ - startZ;
-      if (countX <= 0 || countZ <= 0) return List.of();
+      if (countZ <= 0) return List.of();
       if (countX == links.size() && countZ == links.size()) return links;
       boolean x = countX <= countZ;
       int[] axis = x ? byX : byZ;
       int end = x ? endX : endZ;
-      var selected = new IntArrayList();
+      int first = -1;
+      IntArrayList selected = null;
       for (int i = x ? startX : startZ; i < end; i++) {
         int index = axis[i];
         Vec3 center = center(index);
-        if (x ? center.z >= minZ && center.z <= maxZ : center.x >= minX && center.x <= maxX)
-          selected.add(index);
+        if (x ? center.z < minZ || center.z > maxZ : center.x < minX || center.x > maxX)
+          continue;
+        if (first < 0) {
+          first = index;
+          continue;
+        }
+        if (selected == null) {
+          selected = new IntArrayList();
+          selected.add(first);
+        }
+        selected.add(index);
       }
+      if (selected == null) return first < 0 ? List.of() : singles.get(first);
       selected.sort(null);
       var result = new ArrayList<PortalLink>(selected.size());
       for (int i = 0; i < selected.size(); i++) result.add(links.get(selected.getInt(i)));
       return result;
+    }
+
+    private static boolean inside(Vec3 p, double minX, double minZ, double maxX, double maxZ) {
+      return p.x >= minX && p.x <= maxX && p.z >= minZ && p.z <= maxZ;
     }
 
     private int bound(int[] axis, double value, boolean x, boolean inclusive) {
