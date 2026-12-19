@@ -15,12 +15,12 @@ final class ParticleRecording {
   public ParticleRecording(InputStream source) throws IOException {
     try (DataInputStream in = new DataInputStream(new GZIPInputStream(source))) {
       if (in.readInt() != 1346850865) {
-        throw new IOException("Invalid Source particle recording");
+        throw new IOException("Invalid particle recording");
       }
 
       int count = in.readInt();
       if (count < 2 || count > 36000) {
-        throw new IOException("Invalid Source frame count");
+        throw new IOException("Invalid particle frame count");
       }
 
       this.frames = new ArrayList<>(count);
@@ -28,12 +28,12 @@ final class ParticleRecording {
       for (int f = 0; f < count; f++) {
         float time = in.readFloat();
         if (!Float.isFinite(time) || time < 0.0F || f > 0 && time <= this.frames.getLast().time()) {
-          throw new IOException("Nonmonotonic Source frame time");
+          throw new IOException("Nonmonotonic particle frame time");
         }
 
         int tracks = in.readInt();
         if (tracks < 0 || tracks > 128) {
-          throw new IOException("Invalid Source track count");
+          throw new IOException("Invalid particle track count");
         }
 
         List<Track> list = new ArrayList<>();
@@ -42,7 +42,7 @@ final class ParticleRecording {
           String name = in.readUTF();
           int particles = in.readInt();
           if (particles < 0 || particles > 5000) {
-            throw new IOException("Invalid Source particle count");
+            throw new IOException("Invalid particle count");
           }
 
           List<Particle> values = new ArrayList<>();
@@ -69,12 +69,12 @@ final class ParticleRecording {
                   w[0], w[1], w[2], w[3], radius, red, green, blue, alpha, rotation, age
                 }) {
               if (!Float.isFinite(value)) {
-                throw new IOException("Nonfinite Source attribute");
+                throw new IOException("Nonfinite particle attribute");
               }
             }
 
             if (Math.abs(w[0] + w[1] + w[2] + w[3] - 1.0F) > 0.01F || radius < 0.0F) {
-              throw new IOException("Invalid Source particle coordinates");
+              throw new IOException("Invalid particle coordinates");
             }
 
             values.add(
@@ -88,7 +88,7 @@ final class ParticleRecording {
       }
 
       if (in.read() != -1) {
-        throw new IOException("Trailing Source recording data");
+        throw new IOException("Trailing particle recording data");
       }
 
       this.duration = this.frames.getLast().time();

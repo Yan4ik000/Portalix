@@ -22,6 +22,8 @@ final class PortalNoiseField {
   private PortalNoiseField() {}
 
   static float sample(float x, float y, float z) {
+    // Adding 2^15 (32768) places the 8.8 fixed-point value in the lowest 16 mantissa bits.
+    // Callers are expected to stay well within [-32768, 32768).
     int bx = Float.floatToRawIntBits(x + 32768.0F) & 65535;
     int by = Float.floatToRawIntBits(y + 32768.0F) & 65535;
     int bz = Float.floatToRawIntBits(z + 32768.0F) & 65535;

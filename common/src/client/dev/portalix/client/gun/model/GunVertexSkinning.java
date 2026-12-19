@@ -1,23 +1,62 @@
 package dev.portalix.client.gun.model;
 
+import java.util.Arrays;
+import java.util.HashMap;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 
 final class GunVertexSkinning {
-  static final Matrix4fc SOURCE_TO_MODEL =
+  static final Matrix4fc AXIS_TO_MODEL =
       new Matrix4f(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
 
-  private GunVertexSkinning() {}
+  private final float[] source;
+  private final int[] firstCorner;
+
+  GunVertexSkinning(float[] source) {
+    this.source = source;
+    firstCorner = new int[source.length / 14];
+    // The renderer needs triangle order even when adjacent faces share a weighted vertex.
+    // Include UVs, normals and all bone weights so seams remain independent.
+    var corners = new HashMap<Vertex, Integer>();
+    for (int i = 0; i < firstCorner.length; i++) {
+      Integer first = corners.putIfAbsent(new Vertex(source, i * 14), i);
+      firstCorner[i] = first == null ? i : first;
+    }
+  }
+
+  private record Vertex(float[] data, int offset) {
+    @Override public int hashCode() {
+      int hash = 1;
+      for (int i = offset; i < offset + 14; i++)
+        hash = 31 * hash + Float.floatToIntBits(data[i]);
+      return hash;
+    }
+
+    @Override public boolean equals(Object other) {
+      return other instanceof Vertex v
+          && Arrays.equals(data, offset, offset + 14, v.data, v.offset, v.offset + 14);
+    }
+  }
+
+  void skin(Matrix4f[] matrices, float[] result) {
+    skin(source, matrices, result, firstCorner);
+  }
 
   static void skin(float[] source, Matrix4f[] matrices, float[] result) {
+    skin(source, matrices, result, null);
+  }
+
+  private static void skin(float[] source, Matrix4f[] matrices, float[] result, int[] firstCorner) {
     Vector3f position = new Vector3f();
     Vector3f normal = new Vector3f();
     Vector3f p = new Vector3f();
     Vector3f n = new Vector3f();
-    int i = 0;
-
-    for (int o = 0; i < source.length; o += 8) {
+    for (int i = 0, o = 0; i < source.length; i += 14, o += 8) {
+      if (firstCorner != null && firstCorner[o / 8] != o / 8) {
+        System.arraycopy(result, firstCorner[o / 8] * 8, result, o, 8);
+        continue;
+      }
       position.zero();
       normal.zero();
 
@@ -56,7 +95,6 @@ final class GunVertexSkinning {
       result[o + 5] = normal.y;
       result[o + 6] = source[i + 6];
       result[o + 7] = source[i + 7];
-      i += 14;
     }
   }
 }

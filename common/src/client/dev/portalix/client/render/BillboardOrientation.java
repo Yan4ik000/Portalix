@@ -42,6 +42,24 @@ public final class BillboardOrientation {
     up.set(right).cross(normal).normalize();
     this.viewToModel.transformDirection(right).mul(this.unitScale);
     this.viewToModel.transformDirection(up).mul(this.unitScale);
+    this.viewToModel.transformDirection(normal).mul(this.unitScale);
+  }
+
+  // Keep the glow on the beam axis. Camera-facing cards intersect the end of the barrel
+  // at different depths, leaving moving stripes across the glass.
+  public void along(Vector3f center, Vector3f axis, Vector3f right, Vector3f up) {
+    modelToView.transformPosition(center, right);
+    modelToView.transformDirection(axis, up);
+    float distance = right.length();
+    right.cross(up);
+    float width = right.length();
+    if (width <= 1.0E-4F * distance * up.length()) {
+      at(center, right, up, new Vector3f());
+      return;
+    }
+    // Compensate for foreshortening so both axes have the same projected radius.
+    viewToModel.transformDirection(right).mul(unitScale / width);
+    viewToModel.transformDirection(up).mul(unitScale * distance / width);
   }
 
   public record Basis(Vector3f right, Vector3f up) {}

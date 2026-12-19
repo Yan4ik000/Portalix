@@ -1,9 +1,9 @@
 package dev.portalix.client.render;
 
 public enum ShotParticleMaterial {
-  PROJECTILE(1, false),
+  FIBER(1, false),
   MUZZLE(15, true),
-  PORTAL_IMPACT(1, true),
+  GLOW(1, true),
   MISSED_IMPACT(3, true);
 
   final int overbright;

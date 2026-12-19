@@ -20,7 +20,7 @@ final class ParticleRecordingPlayer {
 
   public ParticleRecordingPlayer(ParticleRecording source, Set<String> ropes, float loopStart) {
     if (!(Float.isFinite(loopStart) && loopStart >= 0.0F && loopStart < source.duration())) {
-      throw new IllegalArgumentException("Invalid Source recording loop start");
+      throw new IllegalArgumentException("Invalid recording loop start");
     }
     this.loopStart = loopStart;
     Map<Long, Float> births = new HashMap<>();
