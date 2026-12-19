@@ -25,36 +25,49 @@ public final class ChunkViewUnion {
         int extent = widths[Math.abs(dz)];
         if (extent < 0) continue;
         rows.computeIfAbsent(z + dz, ignored -> new LongArrayList())
-            .add(ChunkPositions.pack(x - extent, x + extent));
+            .add(packInterval(x - extent, x + extent));
       }
     }
     int count = 0;
     for (var row : rows.int2ObjectEntrySet()) {
       var intervals = row.getValue();
-      intervals.sort((a, b) -> Integer.compare(ChunkPos.getX(a), ChunkPos.getX(b)));
-      int start = ChunkPos.getX(intervals.getLong(0));
-      int end = ChunkPos.getZ(intervals.getLong(0));
+      intervals.sort((a, b) -> Integer.compare(intervalStart(a), intervalStart(b)));
+      int start = intervalStart(intervals.getLong(0));
+      int end = intervalEnd(intervals.getLong(0));
       int merged = 0;
       for (int i = 1; i < intervals.size(); i++) {
         long next = intervals.getLong(i);
-        int left = ChunkPos.getX(next), right = ChunkPos.getZ(next);
+        int left = intervalStart(next), right = intervalEnd(next);
         if (left <= end + 1) end = Math.max(end, right);
         else {
-          intervals.set(merged++, ChunkPositions.pack(start, end));
+          intervals.set(merged++, packInterval(start, end));
           count += end - start + 1;
           start = left;
           end = right;
         }
       }
-      intervals.set(merged++, ChunkPositions.pack(start, end));
+      intervals.set(merged++, packInterval(start, end));
       count += end - start + 1;
       intervals.size(merged);
     }
     var chunks = new LongOpenHashSet(count);
     for (var row : rows.int2ObjectEntrySet())
       for (long interval : row.getValue())
-        addRow(chunks, row.getIntKey(), ChunkPos.getX(interval), ChunkPos.getZ(interval));
+        addRow(chunks, row.getIntKey(), intervalStart(interval), intervalEnd(interval));
     return chunks;
+  }
+
+  // Reuses ChunkPos two-int long packing to store horizontal [startX, endX] spans without allocation.
+  private static long packInterval(int startX, int endX) {
+    return ChunkPositions.pack(startX, endX);
+  }
+
+  private static int intervalStart(long interval) {
+    return ChunkPos.getX(interval);
+  }
+
+  private static int intervalEnd(long interval) {
+    return ChunkPos.getZ(interval);
   }
 
   private static int[] rowWidths(int radius) {

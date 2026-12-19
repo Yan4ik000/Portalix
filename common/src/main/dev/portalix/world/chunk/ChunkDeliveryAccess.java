@@ -5,6 +5,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 public interface ChunkDeliveryAccess {
+  static void stopCollectingUpdates(ServerLevel level, long chunk) {
+    for (var player : level.players()) {
+      var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
+      if (delivery.portalix$delivered(level, chunk)) delivery.portalix$invalidate(player, chunk);
+    }
+  }
+
   void portalix$enterLevel(ServerPlayer player);
 
   void portalix$leaveLevel(ServerPlayer player);

@@ -8,36 +8,40 @@ import java.util.function.LongUnaryOperator;
 public final class ChunkSendQueue {
   private ChunkSendQueue() {}
 
+  /**
+   * Selects up to {@code count} ready chunks with the smallest {@code priority} rank,
+   * breaking ties deterministically by packed chunk coordinate.
+   */
   public static long[] nearest(
-      LongSet pending, int count, LongUnaryOperator distance, LongPredicate ready) {
+      LongSet pending, int count, LongUnaryOperator priority, LongPredicate ready) {
     int capacity = Math.min(count, pending.size());
     if (capacity <= 0) return new long[0];
     long[] chunks = new long[capacity];
-    long[] distances = new long[capacity];
+    long[] ranks = new long[capacity];
     int size = 0;
     for (long chunk : pending) {
-      long rank = distance.applyAsLong(chunk);
-      if (size == capacity && compare(rank, chunk, distances[0], chunks[0]) >= 0) continue;
+      long rank = priority.applyAsLong(chunk);
+      if (size == capacity && compare(rank, chunk, ranks[0], chunks[0]) >= 0) continue;
       if (!ready.test(chunk)) continue;
       if (size < capacity) {
         int index = size++;
         while (index > 0) {
           int parent = (index - 1) >>> 1;
-          if (compare(rank, chunk, distances[parent], chunks[parent]) <= 0) break;
+          if (compare(rank, chunk, ranks[parent], chunks[parent]) <= 0) break;
           chunks[index] = chunks[parent];
-          distances[index] = distances[parent];
+          ranks[index] = ranks[parent];
           index = parent;
         }
         chunks[index] = chunk;
-        distances[index] = rank;
+        ranks[index] = rank;
       } else {
-        replaceRoot(chunks, distances, size, chunk, rank);
+        replaceRoot(chunks, ranks, size, chunk, rank);
       }
     }
     for (int end = size - 1; end > 0; end--) {
-      long chunk = chunks[end], rank = distances[end];
+      long chunk = chunks[end], rank = ranks[end];
       chunks[end] = chunks[0];
-      replaceRoot(chunks, distances, end, chunk, rank);
+      replaceRoot(chunks, ranks, end, chunk, rank);
     }
     return size == chunks.length ? chunks : Arrays.copyOf(chunks, size);
   }

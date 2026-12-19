@@ -7,6 +7,18 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
 import java.util.function.LongUnaryOperator;
 
+/**
+ * Tracks chunk delivery lifecycle for a single player and level.
+ *
+ * <p>Each delivered column sits in one of four effective states:
+ * <ul>
+ *   <li>{@link #delivered(long)}: present on the client and not invalidated for refresh.</li>
+ *   <li>{@link #subscribed(long)}: present on the client and not queued for retirement.</li>
+ *   <li>{@link #watching(long)}: both delivered and subscribed (safe for live updates).</li>
+ *   <li>{@link #presentColumns()}: raw set of columns the client currently holds, including
+ *       invalidated and retiring columns.</li>
+ * </ul>
+ */
 public final class ChunkDeliveryQueue {
   private final LongOpenHashSet delivered = new LongOpenHashSet();
   private final LongSet present = LongSets.unmodifiable(delivered);

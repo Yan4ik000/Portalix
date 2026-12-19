@@ -13,32 +13,30 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(targets = "net.minecraft.server.level.DistanceManager$FixedPlayerDistanceChunkTracker")
 abstract class PortalPlayerDistanceTrackerMixin extends ChunkTracker
     implements LoadingObserverTracker {
-  @Unique private Long2IntMap portalix$observers = Long2IntMaps.EMPTY_MAP;
   @Unique private Long2IntMap portalix$delayed = Long2IntMaps.EMPTY_MAP;
 
   private PortalPlayerDistanceTrackerMixin() {
+    // Required superclass stub matching FixedPlayerDistanceChunkTracker's levelCount/buckets.
     super(34, 16, 256);
   }
 
   @Override
   public void update(long position, int level, boolean decreasing) {
+    // Level 0 marks a chunk as a loading source; inject delayed portal sources only when vanilla has none.
     if (level == 0) level = portalix$delayed.getOrDefault(position, 0);
-    super.update(position, Math.min(level, portalix$observers.getOrDefault(position, Integer.MAX_VALUE)), decreasing);
+    super.update(position, level, decreasing);
   }
 
   @ModifyReturnValue(method = "getLevelFromSource", at = @At("RETURN"))
   private int portalix$loadingSource(int original, long position) {
-    if (original == 0) original = portalix$delayed.getOrDefault(position, 0);
-    return Math.min(original, portalix$observers.getOrDefault(position, Integer.MAX_VALUE));
+    return original == 0 ? portalix$delayed.getOrDefault(position, 0) : original;
   }
 
   @Override
-  public void portalix$observeLoading(Long2IntMap positions, Long2IntMap delayedSources) {
-    if (positions == portalix$observers && delayedSources == portalix$delayed) return;
+  public void portalix$delayedSources(Long2IntMap delayedSources) {
+    if (delayedSources == portalix$delayed) return;
     var changed = new LongOpenHashSet();
-    portalix$collectChanges(portalix$observers, positions, changed);
     portalix$collectChanges(portalix$delayed, delayedSources, changed);
-    portalix$observers = positions;
     portalix$delayed = delayedSources;
     for (long key : changed) update(key, getLevelFromSource(key), false);
   }
