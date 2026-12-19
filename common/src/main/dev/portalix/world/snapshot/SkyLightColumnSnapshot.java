@@ -1,6 +1,7 @@
 package dev.portalix.world.snapshot;
 
-import it.unimi.dsi.fastutil.HashCommon;
+import static dev.portalix.world.snapshot.LightSectionSnapshot.branchHash;
+
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -94,12 +95,12 @@ public final class SkyLightColumnSnapshot {
   }
 
   public int get(long column) {
-    var leaf = leaf(HashCommon.mix(column));
+    var leaf = leaf(branchHash(column));
     return leaf == null ? defaultValue : leaf.columns.getOrDefault(column, defaultValue);
   }
 
   public int put(long column, int top) {
-    long hash = HashCommon.mix(column);
+    long hash = branchHash(column);
     var leaf = leaf(hash);
     int previous = leaf == null ? defaultValue : leaf.columns.getOrDefault(column, defaultValue);
     if (leaf == null || !leaf.columns.containsKey(column) || previous != top)
@@ -108,7 +109,7 @@ public final class SkyLightColumnSnapshot {
   }
 
   public int remove(long column) {
-    long hash = HashCommon.mix(column);
+    long hash = branchHash(column);
     var leaf = leaf(hash);
     if (leaf == null || !leaf.columns.containsKey(column)) return defaultValue;
     int previous = leaf.columns.get(column);
@@ -138,7 +139,7 @@ public final class SkyLightColumnSnapshot {
               update(
                   node,
                   entry.getLongKey(),
-                  HashCommon.mix(entry.getLongKey()),
+                  branchHash(entry.getLongKey()),
                   shift,
                   entry.getIntValue(),
                   false);

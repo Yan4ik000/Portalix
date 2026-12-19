@@ -24,7 +24,8 @@ abstract class PortalLightSectionsMixin implements LightSectionStorageAccess {
   @Inject(method = "<init>", at = @At("RETURN"))
   private void portalix$storage(Long2ObjectOpenHashMap<DataLayer> initial, CallbackInfo ci) {
     portalix$sections = new LightSectionSnapshot(initial);
-
+    // Replace the inherited map with an empty placeholder so vanilla/other mods still see a
+    // non-null field without keeping a duplicate copy of every DataLayer in memory.
     map = new Long2ObjectOpenHashMap<>(0);
   }
 
