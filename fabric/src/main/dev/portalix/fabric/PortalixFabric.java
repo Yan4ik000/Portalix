@@ -26,8 +26,14 @@ public final class PortalixFabric implements ModInitializer {
     ServerLifecycleEvents.SERVER_STOPPING.register(PortalServerEvents::stopping);
     ServerLifecycleEvents.SERVER_STOPPED.register(PortalServerEvents::stopped);
     ServerTickEvents.END_SERVER_TICK.register(PortalServerEvents::tick);
+    // Fabric can notify us on a Netty thread. Releasing chunk tickets must run on the server.
     ServerPlayConnectionEvents.DISCONNECT.register(
-        (handler, server) -> PortalServerEvents.disconnected(handler.player));
+        (handler, server) -> server.execute(() -> {
+          var player = handler.player;
+          var current = server.getPlayerList().getPlayer(player.getUUID());
+          if (current != null && current != player) return;
+          PortalServerEvents.disconnected(player);
+        }));
     ServerEntityEvents.ENTITY_UNLOAD.register(PortalServerEvents::entityRemoved);
     EntityTrackingEvents.START_TRACKING.register(PortalServerEvents::trackingStarted);
     EntityTrackingEvents.STOP_TRACKING.register(PortalServerEvents::trackingStopped);

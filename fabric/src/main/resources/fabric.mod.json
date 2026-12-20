@@ -46,6 +46,7 @@
   },
   "breaks": {
     "sodium": ["<${sodium_min_version}"],
-    "iris": ["<${iris_min_version}"]
+    "iris": ["<${iris_min_version}"],
+    "polydium": ["<1.4.46"]
   }
 }

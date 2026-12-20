@@ -15,16 +15,17 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class PortalChunkLoadEventMixin {
   @WrapOperation(method = "replaceWithPacketData", at = @At(value = "INVOKE",
       target = "Lnet/minecraft/client/multiplayer/ClientChunkCache$Storage;replace(ILnet/minecraft/world/level/chunk/LevelChunk;)V"))
-  private void portalix$firstLoad(ClientChunkCache.Storage storage, int index, LevelChunk chunk,
-      Operation<Void> original, @Share("firstLoad") LocalBooleanRef firstLoad) {
+  private void portalix$markSlotReplaced(ClientChunkCache.Storage storage, int index, LevelChunk chunk,
+      Operation<Void> original, @Share("replacedSlot") LocalBooleanRef replacedSlot) {
     original.call(storage, index, chunk);
-    firstLoad.set(true);
+    replacedSlot.set(true);
   }
 
   @WrapOperation(method = "replaceWithPacketData", at = @At(value = "INVOKE", remap = false,
       target = "Lnet/neoforged/bus/api/IEventBus;post(Lnet/neoforged/bus/api/Event;)Lnet/neoforged/bus/api/Event;"))
   private Event portalix$loadEvent(IEventBus bus, Event event,
-      Operation<Event> original, @Share("firstLoad") LocalBooleanRef firstLoad) {
-    return firstLoad.get() ? original.call(bus, event) : event;
+      Operation<Event> original, @Share("replacedSlot") LocalBooleanRef replacedSlot) {
+    // Only emit ChunkEvent.Load when a new chunk replaced a slot; skip data updates on existing chunks.
+    return replacedSlot.get() ? original.call(bus, event) : event;
   }
 }
