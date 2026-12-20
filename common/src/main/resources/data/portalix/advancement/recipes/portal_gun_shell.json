@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "${recipe_unlock_condition}": "portalix:portalix_shell"
+        "${recipe_unlock_condition}": "portalix:portal_gun_shell"
       }
     },
     "has_ingredient_0": {
@@ -48,7 +48,7 @@
   ],
   "rewards": {
     "recipes": [
-      "portalix:portalix_shell"
+      "portalix:portal_gun_shell"
     ]
   }
 }

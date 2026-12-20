@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "${recipe_unlock_condition}": "portalix:portalix"
+        "${recipe_unlock_condition}": "portalix:green_portal_gun"
       }
     },
     "has_ingredient_0": {
@@ -12,7 +12,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:cooling_unit"
+            "items": "portalix:portal_gun"
           }
         ]
       }
@@ -22,7 +22,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:portal_core"
+            "items": "portalix:control_board"
           }
         ]
       }
@@ -32,7 +32,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:miniature_black_hole"
+            "items": "minecraft:lime_dye"
           }
         ]
       }
@@ -42,17 +42,7 @@
       "conditions": {
         "items": [
           {
-            "items": "portalix:portal_gun_shell"
-          }
-        ]
-      }
-    },
-    "has_ingredient_4": {
-      "trigger": "minecraft:inventory_changed",
-      "conditions": {
-        "items": [
-          {
-            "items": "portalix:control_board"
+            "items": "minecraft:green_dye"
           }
         ]
       }
@@ -64,13 +54,12 @@
       "has_ingredient_0",
       "has_ingredient_1",
       "has_ingredient_2",
-      "has_ingredient_3",
-      "has_ingredient_4"
+      "has_ingredient_3"
     ]
   ],
   "rewards": {
     "recipes": [
-      "portalix:portalix"
+      "portalix:green_portal_gun"
     ]
   }
 }

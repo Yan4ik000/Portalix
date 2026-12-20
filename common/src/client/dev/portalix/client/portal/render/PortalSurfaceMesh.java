@@ -2,7 +2,9 @@ package dev.portalix.client.portal.render;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.client.particle.PortalParticleEffect;
 import dev.portalix.client.particle.PortalParticleMesh;
+import dev.portalix.item.PortalGunVariant;
 import dev.portalix.portal.geometry.PortalAperture;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,9 +19,9 @@ public final class PortalSurfaceMesh {
 
   public static final float WIDTH = 1;
   public static final float HEIGHT = 2;
-  public static final float SOURCE_X = WIDTH / 64;
-  public static final float SOURCE_Y = HEIGHT / 112;
-  public static final float NORMAL_OFFSET = .25F * SOURCE_X;
+  public static final float GRID_STEP_X = WIDTH / 64;
+  public static final float GRID_STEP_Y = HEIGHT / 112;
+  public static final float NORMAL_OFFSET = .25F * GRID_STEP_X;
 
   private static final Vector4fc[] PLANES = {
       new Vector4f(0, 0, 0, 1),
@@ -37,6 +39,21 @@ public final class PortalSurfaceMesh {
 
   PortalSurfaceMesh() {}
 
+  public static void warmup(PortalEndpoint portal, Matrix4fc projection) {
+    var surface = new PortalSurfaceMesh();
+    var basis = surface.basis(portal);
+    var mesh = surface.mesh(portal, Vec3.ZERO, projection);
+    var region = PortalScreenRegion.project(mesh, projection, 256, 256);
+    region.openingRefraction(mesh, projection, basis, .5F, 256, 256);
+    var effect = new PortalParticleEffect(portal, PortalGunVariant.STANDARD, false, 0, 0, 0);
+    effect.prepare(PortalOpeningAnimation.OPEN_SECONDS, portal.right(), portal.up(), 1);
+    surface.visibleParticles(effect.geometry(), projection, basis, portal.center(), 1);
+    var reverse = new PortalParticleEffect(portal, PortalGunVariant.STANDARD, true, 1, 0, 0);
+    reverse.prepare(PortalOpeningAnimation.OPEN_SECONDS, portal.right(), portal.up(), 1);
+    reverse.close(PortalOpeningAnimation.OPEN_SECONDS);
+    reverse.prepare(PortalOpeningAnimation.OPEN_SECONDS + .1, portal.right(), portal.up(), 1);
+  }
+
   public record Vertex(Vec3 point, float u, float v) {}
 
   Matrix4fc basis(PortalEndpoint portal) {
@@ -49,16 +66,21 @@ public final class PortalSurfaceMesh {
 
   static Vector4f surfaceColor(PortalEndpoint portal, Vec3 camera, int rgb) {
     double clearance = camera.subtract(portal.center()).dot(portal.normal());
-    // Bias along the viewing ray to stay in front of the wall at grazing angles.
-    float depthScale = (float) Math.max(.5, 1 - NORMAL_OFFSET / clearance);
+    // The shader limits the rim and the much smaller terrain offset independently.
+    float depthScale = (float) (1 - NORMAL_OFFSET / Math.max(clearance, PortalAperture.PLANE_EPSILON));
     return new Vector4f(
         (rgb >> 16 & 255) / 255.0F, (rgb >> 8 & 255) / 255.0F, (rgb & 255) / 255.0F, depthScale);
   }
 
+  /**
+   * Packs parameters for {@code portal.vsh}/{@code portal.fsh} into the texture matrix:
+   * columns 0-1 hold scaled right/up axes, column 2 holds {@code sceneUv} (or identity
+   * when absent), and bottom row 3 holds {@code (hasSceneUv, tintedRim, zeroToOneDepth, UV_SCALE)}.
+   */
   static Matrix4f surfaceTextureTransform(
       Matrix4fc basis, Vector4fc sceneUv, boolean tintedRim, boolean zeroToOneDepth) {
     return new Matrix4f(basis)
-        .scale(SOURCE_X, SOURCE_Y, SOURCE_X)
+        .scale(GRID_STEP_X, GRID_STEP_Y, GRID_STEP_X)
         .setColumn(2, sceneUv == null ? new Vector4f(1, 1, 0, 0) : sceneUv)
         .m30(sceneUv == null ? 0 : 1)
         .m31(tintedRim ? 1 : 0)
@@ -83,12 +105,19 @@ public final class PortalSurfaceMesh {
     return visible;
   }
 
+  /**
+   * Packs parameters for {@code portal_particle.vsh}/{@code portal_particle.fsh} into the
+   * texture matrix: columns 0-2 hold the portal basis, bottom row 3 holds
+   * {@code (zeroToOneDepth, UV_SCALE, rimMode)}, and column 3 holds {@code (plane, apertureScale)}.
+   */
   static Matrix4f particleTextureTransform(
-      Matrix4fc basis, Vec3 plane, float opening, boolean active, boolean zeroToOneDepth) {
+      Matrix4fc basis, Vec3 plane, float opening, boolean active, boolean tintedRim, boolean zeroToOneDepth) {
+    // The depth test treats either active color source as an open aperture.
+    float rim = !active ? 0 : tintedRim ? 1 : 2;
     return new Matrix4f(basis)
         .m03(zeroToOneDepth ? 1 : 0)
         .m13(UV_SCALE)
-        .m23(active ? 1 : 0)
+        .m23(rim)
         .setColumn(3, new Vector4f(
             (float) plane.x, (float) plane.y, (float) plane.z,
             PortalOpeningAnimation.apertureScale(opening)));

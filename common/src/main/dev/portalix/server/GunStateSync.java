@@ -1,7 +1,7 @@
 package dev.portalix.server;
 
 import dev.portalix.PortalixMod;
-import dev.portalix.item.PortalixIdentity;
+import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.server.carry.CarryController;
 import dev.portalix.server.portal.GunPortalRegistry;
 import java.util.HashMap;
@@ -14,8 +14,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 final class GunStateSync {
+  private static final int SYNC_COOLDOWN_TICKS = 20;
   private final Map<UUID, Set<UUID>> trackedOwners = new HashMap<>();
-  private final StateSyncScheduler stateSync = new StateSyncScheduler(20);
+  private final StateSyncScheduler stateSync = new StateSyncScheduler(SYNC_COOLDOWN_TICKS);
   private final Map<UUID, UUID> equippedGuns = new HashMap<>();
   private final CarryController carryController;
   private final GunPortalRegistry portalRegistry;
@@ -79,11 +80,11 @@ final class GunStateSync {
         });
   }
 
-  void synchronizeEquipment(MinecraftServer server, Set<UUID> changedPortals) {
+  void synchronizeEquipment(MinecraftServer server, Set<UUID> changedGuns) {
     for (ServerPlayer player : server.getPlayerList().getPlayers()) {
       UUID gun =
           PortalixMod.isHoldingPortalix(player)
-              ? PortalixIdentity.ensure(player.getMainHandItem())
+              ? PortalGunIdentity.ensure(player.getMainHandItem())
               : null;
       UUID previous =
           gun == null
@@ -92,7 +93,7 @@ final class GunStateSync {
       if (!Objects.equals(previous, gun)) {
         broadcaster.sendState(player);
         portalRegistry.synchronize(player);
-      } else if (gun != null && changedPortals.contains(gun)) {
+      } else if (gun != null && changedGuns.contains(gun)) {
         broadcaster.sendState(player);
         portalRegistry.observePortal(player, gun);
       }

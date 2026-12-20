@@ -24,9 +24,9 @@ final class GunUpgrade {
     if (base.isEmpty()) return ItemStack.EMPTY;
     var result = transmute.apply(base);
     if (!result.isEmpty()) {
-      var identity = PortalixIdentity.get(base);
-      if (identity != null) result.set(PortalixIdentity.ID.get(), identity);
-      else result.remove(PortalixIdentity.ID.get());
+      var identity = PortalGunIdentity.get(base);
+      if (identity != null) result.set(PortalGunIdentity.ID.get(), identity);
+      else result.remove(PortalGunIdentity.ID.get());
     }
     return result;
   }

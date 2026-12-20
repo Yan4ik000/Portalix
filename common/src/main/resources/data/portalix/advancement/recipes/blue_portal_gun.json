@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "${recipe_unlock_condition}": "portalix:blue_portalix"
+        "${recipe_unlock_condition}": "portalix:blue_portal_gun"
       }
     },
     "has_ingredient_0": {
@@ -59,7 +59,7 @@
   ],
   "rewards": {
     "recipes": [
-      "portalix:blue_portalix"
+      "portalix:blue_portal_gun"
     ]
   }
 }

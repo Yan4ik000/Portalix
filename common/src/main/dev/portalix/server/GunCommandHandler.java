@@ -1,11 +1,12 @@
 package dev.portalix.server;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.gun.GunFireTiming;
 import dev.portalix.gun.GunMoisture;
 import dev.portalix.gun.GunMuzzle;
 import dev.portalix.gun.GunPermissions;
-import dev.portalix.item.PortalixIdentity;
+import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.gun.GunEventKind;
 import dev.portalix.portal.camera.PortalEyePose;
@@ -51,9 +52,10 @@ final class GunCommandHandler {
     if (!PortalixMod.isHoldingPortalix(player)) return;
     var stack = player.getMainHandItem();
     var muzzle = GunMuzzle.position(player, PortalEyePose.sample(player));
-    if (GunMoisture.update(stack, BlockPortalPlacement.inWater(player.level(), muzzle), player.level().getGameTime())
+    var level = ServerLevels.of(player);
+    if (GunMoisture.update(stack, BlockPortalPlacement.inWater(level, muzzle), level.getGameTime())
         && GunPermissions.canUse(player) && access.allows(player)) {
-      reset(player, PortalixIdentity.ensure(stack), true);
+      reset(player, PortalGunIdentity.ensure(stack), true);
     }
   }
 
@@ -64,7 +66,7 @@ final class GunCommandHandler {
       return;
     }
     if (!GunPermissions.canUse(player)) return;
-    long tick = player.level().getServer().getTickCount();
+    long tick = ServerLevels.of(player).getServer().getTickCount();
     UUID owner = player.getUUID();
     if (!access.allows(player)) {
       Long previousDenial = lastDenialTick.get(owner);
@@ -82,13 +84,17 @@ final class GunCommandHandler {
     boolean immediate = command == GunCommand.RELEASE || command == GunCommand.RESET;
     if (!immediate) {
       Long previous = cooldown.get(owner);
-      if (previous != null && tick - previous < GunFireTiming.ACTION_COOLDOWN_TICKS) return;
+      if (previous != null && tick - previous < GunFireTiming.ACTION_COOLDOWN_TICKS) {
+        // Commands spaced apart on the client can reach the server together.
+        if (carryController.isHolding(owner)) broadcaster.sendSnapshot(player, player);
+        return;
+      }
       cooldown.put(owner, tick);
     }
     if (!immediate) updateMoisture(player);
     var stack = player.getMainHandItem();
     long since = GunMoisture.dryingSince(stack);
-    if (GunMoisture.blocked(since, player.level().getGameTime())) {
+    if (GunMoisture.blocked(since, ServerLevels.of(player).getGameTime())) {
       if (command.firing()) broadcaster.sendEvent(player,
           GunEventKind.fire(command == GunCommand.FIRE_ORANGE));
       else if (command == GunCommand.TOGGLE_GRAB && since != GunMoisture.SUBMERGED)
@@ -98,7 +104,7 @@ final class GunCommandHandler {
     switch (command) {
       case TOGGLE_GRAB -> carryController.toggleGrab(player);
       case RELEASE -> carryController.requestRelease(player, false);
-      case RESET -> reset(player, PortalixIdentity.ensure(stack), false);
+      case RESET -> reset(player, PortalGunIdentity.ensure(stack), false);
       case FIRE_BLUE, FIRE_ORANGE -> {
         if (carryController.isHolding(owner))
           carryController.requestRelease(player, command == GunCommand.FIRE_BLUE);

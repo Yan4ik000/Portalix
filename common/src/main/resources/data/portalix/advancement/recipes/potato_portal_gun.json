@@ -4,7 +4,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "${recipe_unlock_condition}": "portalix:potato_portalix"
+        "${recipe_unlock_condition}": "portalix:potato_portal_gun"
       }
     },
     "has_ingredient_0": {
@@ -37,7 +37,7 @@
   ],
   "rewards": {
     "recipes": [
-      "portalix:potato_portalix"
+      "portalix:potato_portal_gun"
     ]
   }
 }

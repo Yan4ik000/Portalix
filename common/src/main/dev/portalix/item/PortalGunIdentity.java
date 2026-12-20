@@ -9,7 +9,7 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.ItemStack;
 
-public final class PortalixIdentity {
+public final class PortalGunIdentity {
   public static final Supplier<DataComponentType<UUID>> ID =
       RegistryPlatform.INSTANCE.register(
           Registries.DATA_COMPONENT_TYPE,
@@ -19,7 +19,7 @@ public final class PortalixIdentity {
               .networkSynchronized(UUIDUtil.STREAM_CODEC)
               .build());
 
-  private PortalixIdentity() {}
+  private PortalGunIdentity() {}
 
   public static UUID get(ItemStack stack) {
     return PortalixMod.isPortalix(stack) ? stack.get(ID.get()) : null;

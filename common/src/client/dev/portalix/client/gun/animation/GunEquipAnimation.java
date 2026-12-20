@@ -1,7 +1,7 @@
 package dev.portalix.client.gun.animation;
 
 import dev.portalix.PortalixMod;
-import dev.portalix.item.PortalixIdentity;
+import dev.portalix.item.PortalGunIdentity;
 import java.util.Objects;
 import net.minecraft.world.item.ItemStack;
 
@@ -43,8 +43,8 @@ public final class GunEquipAnimation {
 
   private boolean matches(ItemStack selected, int selectedSlot) {
     if (slot != selectedSlot || displayed.getItem() != selected.getItem()) return false;
-    var previous = PortalixIdentity.get(displayed);
-    var current = PortalixIdentity.get(selected);
+    var previous = PortalGunIdentity.get(displayed);
+    var current = PortalGunIdentity.get(selected);
     return previous == null || current == null || Objects.equals(previous, current);
   }
 }

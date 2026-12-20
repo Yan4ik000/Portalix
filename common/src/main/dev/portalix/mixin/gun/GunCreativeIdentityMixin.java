@@ -2,7 +2,7 @@ package dev.portalix.mixin.gun;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import dev.portalix.item.PortalixIdentity;
+import dev.portalix.item.PortalGunIdentity;
 import java.util.UUID;
 import net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,14 +27,14 @@ abstract class GunCreativeIdentityMixin {
   private ItemStack portalix$creativeIdentity(
       ServerboundSetCreativeModeSlotPacket packet, Operation<ItemStack> original) {
     ItemStack stack = original.call(packet);
-    UUID id = PortalixIdentity.get(stack);
+    UUID id = PortalGunIdentity.get(stack);
     if (id == null) return stack;
     for (int slot = 0; slot < player.inventoryMenu.slots.size(); slot++) {
       if (slot != packet.slotNum()
-          && id.equals(PortalixIdentity.get(player.inventoryMenu.getSlot(slot).getItem()))) {
+          && id.equals(PortalGunIdentity.get(player.inventoryMenu.getSlot(slot).getItem()))) {
         stack = stack.copy();
-        stack.remove(PortalixIdentity.ID.get());
-        PortalixIdentity.ensure(stack);
+        stack.remove(PortalGunIdentity.ID.get());
+        PortalGunIdentity.ensure(stack);
         break;
       }
     }
