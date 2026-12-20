@@ -21,8 +21,9 @@ dependencies {
 
 apply from: rootProject.file('gradle/render-compat.gradle')
 
+sourceSets.test.compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+
 tasks.matching { it.name in ['jar', 'remapJar'] }.configureEach {
     enabled = false
 }
-
-apply from: rootProject.file('gradle/testing/client-tests.gradle')

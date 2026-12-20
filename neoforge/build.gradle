@@ -1,8 +1,6 @@
+import groovy.json.JsonSlurper
+import java.util.zip.ZipFile
 import net.neoforged.nfrtgradle.NeoFormRuntimeTask
-
-buildscript {
-    dependencies { classpath 'dev.portalix.build:test-infrastructure:1' }
-}
 
 plugins {
     id 'net.neoforged.moddev'
@@ -35,7 +33,8 @@ configurations {
 neoForge {
     version = rootProject.neoforge_version
     addModdingDependenciesTo(sourceSets.client)
-    accessTransformers.from(rootProject.minecraftSourceFile('neoforge/main/resources/META-INF/accesstransformer.cfg'))
+    // Replace automatic resource discovery so a previous text-link build cannot add a second copy.
+    accessTransformers.files.setFrom(rootProject.minecraftSourceFile('neoforge/main/resources/META-INF/accesstransformer.cfg'))
     mods {
         portalix {
             sourceSet sourceSets.main
@@ -55,6 +54,36 @@ dependencies {
     clientCompileOnly "maven.modrinth:asyncparticles:${rootProject.asyncparticles_version}"
 }
 
+class SodiumCompileArchive {
+    private static final String METADATA = 'META-INF/jarjar/metadata.json'
+
+    static Map single(Collection<File> archives) {
+        List<Map> matches = []
+        archives.each { archive ->
+            new ZipFile(archive).withCloseable { zip ->
+                def metadata = zip.getEntry(METADATA)
+                if (metadata == null) return
+                def jars = zip.getInputStream(metadata).withCloseable { new JsonSlurper().parse(it, 'UTF-8').jars }
+                if (!(jars instanceof List)) {
+                    throw new GradleException("Invalid JarJar metadata in ${archive}")
+                }
+                jars.findAll { it.identifier == [group: 'net.caffeinemc', artifact: 'neoforge'] }.each {
+                    def path = it.path
+                    if (!(path instanceof String) || !path.endsWith('.jar') ||
+                        zip.stream().filter { entry -> !entry.directory && entry.name == path }.count() != 1) {
+                        throw new GradleException("JarJar entry ${path} in ${archive} must name exactly one nested JAR")
+                    }
+                    matches.add([archive: archive, path: path])
+                }
+            }
+        }
+        if (matches.size() != 1) {
+            throw new GradleException("Expected exactly one net.caffeinemc:neoforge declaration in Sodium compile artifacts ${archives}; found ${matches.size()}: ${matches}")
+        }
+        matches.first()
+    }
+}
+
 ext.extractSodiumCompileJar = { String name, Configuration archives, String library ->
     def extraction = tasks.register(name, Sync) {
         from {
@@ -69,7 +98,12 @@ ext.extractSodiumCompileJar = { String name, Configuration archives, String libr
 }
 
 dependencies {
-    clientCompileOnly extractSodiumCompileJar('extractSodiumCompileJar', configurations.sodiumCompileArtifact, 'sodium')
+    if (rootProject.sodium_compat_version.startsWith('0.6.')) {
+        // Sodium 0.6 ships renderer classes in the outer JAR and only its service in JarJar.
+        clientCompileOnly configurations.sodiumCompileArtifact.asFileTree
+    } else {
+        clientCompileOnly extractSodiumCompileJar('extractSodiumCompileJar', configurations.sodiumCompileArtifact, 'sodium')
+    }
 }
 
 tasks.named('jar') {
@@ -77,23 +111,5 @@ tasks.named('jar') {
 }
 
 apply from: rootProject.file('gradle/render-compat.gradle')
-
-apply from: rootProject.file('gradle/testing/client-tests.gradle')
-neoForge.addModdingDependenciesTo(sourceSets.clientTest)
-tasks.named('clientTest', Test) {
-    def forgeTest = tasks.named('test', Test).get()
-    dependsOn 'prepareNeoForgeTestFiles'
-    workingDir layout.buildDirectory.dir('run/client-test')
-    doFirst { workingDir.mkdirs() }
-    jvmArgs(forgeTest.jvmArgs)
-    systemProperties(forgeTest.systemProperties)
-    // ModDevGradle's unit-test launcher registers only the default test source set.
-    def modFolders = files(sourceSets.main.output, sourceSets.client.output, sourceSets.clientTest.output)
-        .collect { "portalix%%${it.absolutePath}" }
-    systemProperty('fml.modFolders', modFolders.join(File.pathSeparator))
-}
-apply from: rootProject.file('gradle/testing/neoforge-regression.gradle')
-apply from: rootProject.file('gradle/testing/release-contracts.gradle')
-apply from: rootProject.file('gradle/testing/packaged-regression.gradle')
-
+apply from: rootProject.file('gradle/game-tests.gradle')
 apply from: rootProject.file('gradle/signing.gradle')

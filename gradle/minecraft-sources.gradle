@@ -1,0 +1,151 @@
+import java.nio.file.Files
+import java.nio.file.Path
+
+def version = minecraftSourcesDir.toPath()
+// All links (OS symlinks and Git text-pointer links) mapped to their target file.
+def resolvedLinks = [:]
+// Subset written as plain relative-path text files when core.symlinks=false.
+def pointerLinks = [:]
+
+// With core.symlinks=false Git writes the target path as the entire file.
+def textTarget = { Path path ->
+    if (Files.size(path) > 4096) return null
+    // Resources can be binary, so don't require a valid text encoding.
+    def content = new String(Files.readAllBytes(path), 'UTF-8')
+    content.startsWith('../') ? content : null
+}
+def linkTarget = { Path path ->
+    Files.isSymbolicLink(path) ? Files.readSymbolicLink(path).toString().replace('\\', '/') : textTarget(path)
+}
+def linkOwner = { String current, String name ->
+    def path = version.parent.resolve(current).resolve(name)
+    def target = linkTarget(path)
+    if (target == null) return null
+    def owner = supportedMinecraftVersions.takeWhile { it != current }.find { candidate ->
+        def file = version.parent.resolve(candidate).resolve(name)
+        path.parent.relativize(file).toString().replace('\\', '/') == target
+    }
+    def original = owner ? version.parent.resolve(owner).resolve(name) : null
+    if (!owner || Files.isSymbolicLink(original) || !Files.isRegularFile(original) || textTarget(original) != null) {
+        throw new GradleException("Expected a direct relative link to the same file in an earlier version: ${path} -> ${target}")
+    }
+    owner
+}
+
+Files.walk(version).withCloseable { paths ->
+    paths.forEach { path ->
+        if (Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+        def name = version.relativize(path).toString().replace('\\', '/')
+        if (name.contains('/')) {
+            def shared = new File(rootDir, name.replaceFirst('/', '/src/'))
+            if (shared.isFile()) throw new GradleException("Duplicate source: ${shared} and ${path}")
+        }
+
+        def owner = linkOwner(minecraft_version, name)
+        if (owner == null) return
+        def original = version.parent.resolve(owner).resolve(name).toFile()
+        resolvedLinks[name] = original
+        if (!Files.isSymbolicLink(path)) pointerLinks[name] = original
+    }
+}
+
+ext.minecraftSourceFile = { String path -> pointerLinks[path] ?: version.resolve(path).toFile() }
+
+// Keep the checkout intact. Only the files explicitly named by Git links come from outside this version.
+def resolved = layout.buildDirectory.dir('resolved-sources')
+def prepare
+if (pointerLinks) {
+    prepare = tasks.register('resolveMinecraftSources', Sync) {
+        into resolved
+        from(minecraftSourcesDir) { exclude pointerLinks.keySet() }
+        pointerLinks.each { name, original ->
+            from(original) { into new File(name).parent ?: '.' }
+        }
+    }
+}
+
+def versioned = { String path ->
+    prepare == null ? version.resolve(path).toFile() : prepare.map { new File(it.destinationDir, path) }
+}
+ext.addMinecraftSources = { SourceSet sourceSet, String path ->
+    def local = path.replace('/src/', '/')
+    sourceSet.java.srcDirs(file(path), versioned(local))
+    sourceSet.java.exclude('resources/**')
+    sourceSet.resources.srcDirs(file("${path}/resources"), versioned("${local}/resources"))
+}
+
+tasks.register('sourceOrigins') {
+    group = 'help'
+    description = 'Lists loader inputs. Use -PsourceFile to compare versions or add -PmcVersion to inspect one.'
+    def requestedFile = providers.gradleProperty('sourceFile')
+    def compareVersions = requestedFile.getOrElse('') && !providers.gradleProperty('mcVersion').isPresent()
+    if (prepare != null && !compareVersions) dependsOn prepare
+    def loaders = [project(':fabric'), project(':neoforge')]
+    doLast {
+        def query = requestedFile.getOrElse('').replace('\\', '/')
+        if (compareVersions) {
+            def origins = new TreeMap<String, List>().withDefault { [] }
+            def fileName = query.substring(query.lastIndexOf('/') + 1)
+            def inspect = { File directory, String candidate ->
+                fileTree(directory).visit { entry ->
+                    if (entry.directory || entry.name != fileName) return
+                    def path = relativePath(entry.file).replace('\\', '/')
+                    if (path != query && !path.endsWith('/' + query)) return
+                    if (candidate == null) {
+                        origins[path] << 'all versions'
+                    } else {
+                        def owner = linkOwner(candidate, entry.path)
+                        origins[entry.path] << (owner ? "$candidate -> $owner" : "$candidate [original]")
+                    }
+                }
+            }
+            subprojects.each { inspect(it.file('src'), null) }
+            supportedMinecraftVersions.each { inspect(version.parent.resolve(it).toFile(), it) }
+            if (!origins) throw new GradleException("No source matches '${query}' in any Minecraft version.")
+            origins.each { name, rows ->
+                logger.lifecycle(name)
+                rows.each { logger.lifecycle("    $it") }
+            }
+            return
+        }
+        def base = prepare == null ? version : resolved.get().asFile.toPath()
+        def matches = []
+        def users = { String name, Path original ->
+            supportedMinecraftVersions.findAll { candidate ->
+                def file = version.parent.resolve(candidate).resolve(name)
+                if (file == original) return true
+                if (!Files.isRegularFile(file)) return false
+                def target = linkTarget(file)
+                target && file.parent.resolve(target).normalize() == original
+            }
+        }
+        def record = { String scope, File file, String relative ->
+            def path = file.toPath()
+            def name = path.startsWith(base) ? base.relativize(path).toString().replace('\\', '/') : null
+            def origin = name ? "versions/${minecraft_version}/${name}".toString() : relativePath(file).replace('\\', '/')
+            if (query && !(query in [file.name, relative, origin, name])) return
+            def target = resolvedLinks[name]
+            if (target) origin += ' -> ' + relativePath(target).replace('\\', '/')
+            if (query) {
+                def versions = name ? users(name, target?.toPath() ?: version.resolve(name)) : supportedMinecraftVersions
+                origin += " [${versions.join(', ')}]"
+            }
+            matches.add("${scope}: ${origin}")
+        }
+        ['client-mixins.json', 'client-mixins-base.json', 'compat-mixins.json', 'gradle.properties'].each { name ->
+            def file = base.resolve(name).toFile()
+            if (file.isFile()) record('configuration', file, name)
+        }
+        loaders.each { loader ->
+            loader.sourceSets.each { sourceSet ->
+                [java: sourceSet.java, resources: sourceSet.resources].each { kind, sources ->
+                    sources.asFileTree.visit { entry ->
+                        if (!entry.directory) record("${loader.name}/${sourceSet.name}/${kind}", entry.file, entry.path)
+                    }
+                }
+            }
+        }
+        if (!matches) throw new GradleException("No source matches '${query}' for Minecraft ${minecraft_version}.")
+        matches.sort().each { logger.lifecycle(it) }
+    }
+}

@@ -1,4 +1,4 @@
-# Gradle outputs and caches in all modules and included builds
+# Gradle outputs and caches in all modules
 .gradle/
 build/
 *.class

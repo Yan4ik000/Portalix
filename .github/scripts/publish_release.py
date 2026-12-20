@@ -40,6 +40,7 @@ class ReleaseJar:
     java: int
     loader_version: str
     fabric_api: str | None
+    fabric_api_min: str | None
     size: int
     digest: str
 
@@ -61,7 +62,7 @@ class ReleaseJar:
                     and depends["minecraft"] == self.minecraft
                     and depends["java"] == f">={self.java}"
                     and depends["fabricloader"] == f">={self.loader_version}"
-                    and depends["fabric-api"] == f">={self.fabric_api.split('+', 1)[0]}"
+                    and depends["fabric-api"] == f">={self.fabric_api_min}"
                 )
             else:
                 metadata = tomllib.loads(read_manifest(jar, "META-INF/neoforge.mods.toml").decode("utf-8"))
@@ -132,9 +133,15 @@ def release_jars(release, source):
         if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             raise ValueError(f"{name}: missing or invalid SHA-256 from GitHub")
         java = int(gradle_property(properties, "java_version", default_java))
-        loader_version = gradle_property(properties, "loader_version" if loader == "fabric" else "neoforge_version")
+        loader_key = "loader_min_version" if loader == "fabric" else "neoforge_min_version"
+        loader_version = gradle_property(properties, loader_key, None)
+        if loader_version is None:
+            loader_version = gradle_property(properties, "loader_version" if loader == "fabric" else "neoforge_version")
         fabric_api = gradle_property(properties, "fabric_api_version") if loader == "fabric" else None
-        artifacts[name] = ReleaseJar(name, loader, minecraft, version, java, loader_version, fabric_api, size, digest)
+        fabric_api_min = None
+        if loader == "fabric":
+            fabric_api_min = gradle_property(properties, "fabric_api_min_version", fabric_api.split("+", 1)[0])
+        artifacts[name] = ReleaseJar(name, loader, minecraft, version, java, loader_version, fabric_api, fabric_api_min, size, digest)
 
     if not artifacts:
         raise ValueError("Attach the Portalix release JARs before publishing the GitHub release")

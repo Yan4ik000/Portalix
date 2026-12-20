@@ -1,0 +1,118 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+rootProject.addMinecraftSources(sourceSets.test, 'common/src/test')
+sourceSets.test.compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+
+// The launcher builds an isolated development copy. No game test class is present in a normal build.
+def selected = providers.gradleProperty('gameTestLoader').orNull
+if (selected != project.name) return
+tasks.withType(Jar).configureEach {
+    doFirst { throw new GradleException('Cannot package a game test client. Build without -PgameTestLoader.') }
+}
+
+rootProject.addMinecraftSources(sourceSets.client, 'common/src/gameTest')
+rootProject.addMinecraftSources(sourceSets.client, "${project.name}/src/gameTest")
+def mixins = sourceSets.client.resources.matching { include 'portalix.*.mixins.json' }
+tasks.named('processResources') {
+    inputs.files(mixins).withPathSensitivity(PathSensitivity.RELATIVE)
+    doLast {
+        def configs = mixins.files.findAll { it.parentFile.parentFile.name == 'gameTest' }*.name.sort()
+        if (!configs.contains('portalix.gametest.mixins.json')) throw new GradleException('Missing game test entry point')
+        if (selected == 'fabric') {
+            def metadata = new File(destinationDir, 'fabric.mod.json')
+            def json = new JsonSlurper().parse(metadata)
+            json.mixins.addAll(configs.collect { [config: it, environment: 'client'] })
+            metadata.setText(JsonOutput.prettyPrint(JsonOutput.toJson(json)), 'UTF-8')
+        } else {
+            def metadata = new File(destinationDir, 'META-INF/neoforge.mods.toml')
+            configs.each { metadata.append("\n[[mixins]]\nconfig=\"${it}\"\n", 'UTF-8') }
+        }
+    }
+}
+
+def game = layout.buildDirectory.dir('game').get().asFile
+def renderer = providers.gradleProperty('renderer').getOrElse('vanilla')
+def backend = providers.gradleProperty('backend').getOrElse('opengl')
+def oit = providers.gradleProperty('oit').orNull
+def mc = rootProject.minecraft_version
+def modern = mc in ['26.2','26.3']
+if (!(renderer in ['vanilla','sodium','iris']) || !(backend in ['opengl','vulkan']) ||
+    backend == 'vulkan' && (!modern || mc == '26.2' && renderer == 'iris')) {
+    throw new GradleException("Unsupported profile ${mc} / ${renderer} / ${backend}")
+}
+if (oit != null && (mc != '26.3' || !(oit in ['on', 'off']) || renderer == 'iris' && oit == 'on')) {
+    throw new GradleException("Unsupported OIT setting ${oit} for ${mc} / ${renderer}")
+}
+def profile = "${renderer}-${backend}" + (oit == null ? '' : "-oit-${oit}")
+def fabric = project.name == 'fabric'
+def runtime = fabric && rootProject.remappedMinecraft ? 'modClientRuntimeOnly' : 'runtimeOnly'
+if (renderer != 'vanilla') {
+    def sodiumGameTest = rootProject.findProperty('sodium_game_test_version')
+    def sodium = sodiumGameTest ? "mc${mc}-${sodiumGameTest}-${selected}"
+        : (fabric ? rootProject.sodium_version : rootProject.sodium_neoforge_version)
+    dependencies.add(runtime, "maven.modrinth:sodium:${sodium}")
+}
+if (renderer == 'iris') {
+    def nativeIris = rootProject.findProperty('iris_native_version')
+    def iris = nativeIris ? "${nativeIris}-${selected}"
+        : (fabric ? rootProject.iris_version : rootProject.iris_neoforge_version)
+    def coordinate = "maven.modrinth:iris:${iris}"
+    dependencies.add(runtime, coordinate)
+    if (fabric && rootProject.remappedMinecraft) {
+        // Loom strips nested JARs when remapping the mod. Use the shader parser libraries
+        // shipped by this exact Iris release. Fabric API is already on the classpath.
+        def distribution = configurations.detachedConfiguration(dependencies.create(coordinate))
+        def parserLibraries = layout.buildDirectory.dir('iris-parser')
+        def extract = tasks.register('extractGameTestIrisLibraries', Sync) {
+            from({ zipTree(distribution.singleFile) }) {
+                include 'META-INF/jars/*.jar'
+                exclude 'META-INF/jars/fabric-*.jar'
+            }
+            into parserLibraries
+        }
+        dependencies.add('clientRuntimeOnly', fileTree(parserLibraries) { include '**/*.jar' }.builtBy(extract))
+    }
+}
+def extra = providers.gradleProperty('gameTestMods').orNull
+if (extra) {
+    if (!file(extra).isDirectory()) throw new GradleException("Missing custom mod directory ${extra}")
+    dependencies.add(runtime, fileTree(extra) { include '*.jar' })
+}
+
+def gameTests = providers.gradleProperty('gameTests').getOrElse('')
+def report = gameTests == 'benchmark' ? 'benchmark' : 'game-tests'
+def arguments = ['--width', '1824', '--height', '1026']
+if (modern) arguments.addAll(['--graphicsBackend', backend.toUpperCase(Locale.ROOT)])
+if (fabric) {
+    loom.runs.client {
+        runDir game.absolutePath
+        programArgs(*arguments)
+    }
+} else {
+    neoForge.runs.create('client') {
+        client()
+        sourceSet = project.sourceSets.client
+        gameDirectory = game
+        programArguments.addAll(arguments)
+    }
+}
+tasks.named('runClient', JavaExec) {
+    jvmArgs '-XX:+UseZGC'
+    maxHeapSize = gameTests == 'benchmark' ? '6G' : (renderer == 'iris' ? '4G' : '3G')
+    workingDir game
+    systemProperty 'portalix.renderer', renderer
+    systemProperty 'portalix.backend', backend
+    if (oit != null) systemProperty 'portalix.oit', oit
+    systemProperty 'portalix.loader', selected
+    systemProperty 'portalix.mc', mc
+    systemProperty 'portalix.gameTests', gameTests
+    systemProperty 'portalix.guns', providers.gradleProperty('guns').getOrElse('standard')
+    systemProperty 'portalix.benchmarkRadius', providers.gradleProperty('benchmarkRadius').getOrElse('12')
+    systemProperty 'portalix.portalDistance', providers.gradleProperty('portalDistance').getOrElse('128')
+    systemProperty 'portalix.output', rootProject.layout.buildDirectory.dir("reports/${report}/${selected}/${profile}").get().asFile
+    doFirst {
+        if (!gameTests || !new File(game, '.portalix-run').isFile()) throw new GradleException('Use run_game_tests.py to prepare the isolated client')
+    }
+}

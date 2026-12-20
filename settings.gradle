@@ -14,7 +14,8 @@ def minecraftVersion = providers.gradleProperty('mcVersion').orElse(providers.gr
 def versionDirectories = new File(settingsDir, 'versions').listFiles().findAll { directory ->
     directory.isDirectory() && new File(directory, 'gradle.properties').isFile()
 }
-def supportedVersions = versionDirectories*.name.sort()
+// Compare numeric components in release order (e.g. 26.2 precedes 26.10).
+def supportedVersions = versionDirectories*.name.sort { it.replaceAll(/\d+/) { n -> n.padLeft(10, '0') } }
 def versionDirectory = versionDirectories.find { it.name == minecraftVersion }
 if (versionDirectory == null) {
     throw new GradleException("Unsupported Minecraft version '${minecraftVersion}'. Set -PmcVersion to one of: ${supportedVersions.join(', ')}")
@@ -37,5 +38,4 @@ gradle.rootProject { project ->
 }
 
 rootProject.name = 'Portalix'
-includeBuild('gradle/testing') { name = 'test-infrastructure' }
 include 'common', 'fabric', 'neoforge'

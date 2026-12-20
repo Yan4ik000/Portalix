@@ -1,16 +1,5 @@
 import java.util.jar.Manifest
-import net.fabricmc.loom.task.RemapJarTask
-import net.fabricmc.loom.task.prod.AbstractProductionRunTask
-import net.fabricmc.loom.task.prod.ClientProductionRunTask
-import net.fabricmc.loom.task.prod.ServerProductionRunTask
 import net.fabricmc.loom.util.ZipReprocessorUtil
-
-abstract class RegressionClientRun extends ClientProductionRunTask {
-    // Keep Gradle from treating the prepared options as stale task outputs.
-    @Override
-    @Internal
-    abstract DirectoryProperty getRunDir()
-}
 
 apply plugin: rootProject.fabricLoomPlugin
 
@@ -67,16 +56,5 @@ tasks.named(releaseArchiveTask, org.gradle.jvm.tasks.Jar) {
 }
 
 apply from: rootProject.file('gradle/render-compat.gradle')
-
-apply from: rootProject.file('gradle/testing/client-tests.gradle')
-apply from: rootProject.file('gradle/testing/fabric-regression.gradle')
-if (rootProject.remappedMinecraft && rootProject.regressionPackaged) {
-    ext.fabricProductionTasks = [remapJar: RemapJarTask, run: AbstractProductionRunTask,
-        client: RegressionClientRun, server: ServerProductionRunTask]
-    apply from: rootProject.file('gradle/testing/fabric-production-regression.gradle')
-}
-apply from: rootProject.file('gradle/testing/fabric-gametest.gradle')
-apply from: rootProject.file('gradle/testing/release-contracts.gradle')
-apply from: rootProject.file('gradle/testing/packaged-regression.gradle')
-
+apply from: rootProject.file('gradle/game-tests.gradle')
 apply from: rootProject.file('gradle/signing.gradle')
