@@ -10,7 +10,7 @@ import org.joml.Vector3d;
 public final class PortalCameraReorientation {
   private final boolean preserveForward;
   private final Quaterniond commandView = new Quaterniond();
-  // Source applies this transient rotation only when displaying the command view.
+  // Apply this transient rotation only when displaying the command view.
   private final Quaterniond correction = new Quaterniond();
   private final Vector3d referenceUp = new Vector3d(0, 1, 0);
   private final Vector3d axis = new Vector3d(0, 0, 1);

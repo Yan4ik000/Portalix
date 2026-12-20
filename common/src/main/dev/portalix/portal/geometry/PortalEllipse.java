@@ -4,6 +4,12 @@ import dev.portalix.api.PortalEndpoint;
 import java.util.Optional;
 import net.minecraft.world.phys.Vec3;
 
+/**
+ * Normalized elliptical aperture in the portal plane with optional radial {@code margin}.
+ *
+ * <p>Local coordinates pack {@code (right, 0, up)} into {@code (x, y, z)} so {@link #metric(Vec3)}
+ * equals the <em>squared</em> normalized radius ({@code <= 1} inside the ellipse).
+ */
 public record PortalEllipse(PortalEndpoint portal, double margin) {
   private Vec3 coordinates(Vec3 point) {
     Vec3 relative = point.subtract(portal.center());

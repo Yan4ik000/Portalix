@@ -1,5 +1,6 @@
 package dev.portalix.client.portal.camera;
 
+import dev.portalix.client.compat.minecraft.MinecraftCamera;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
@@ -28,7 +29,7 @@ public final class PortalCameraEnvironment {
 
   public static boolean applies(Player player) {
     var camera = MinecraftRenderAccess.camera(Minecraft.getInstance());
-    if (camera.entity() != player) return false;
+    if (MinecraftCamera.entity(camera) != player) return false;
     if (PortalCameraController.active()) return true;
     var bounds = player.getBoundingBox().inflate(PortalAperture.RIM_THICKNESS);
     return PortalTopology.links(player.level()).stream()
@@ -36,11 +37,11 @@ public final class PortalCameraEnvironment {
             link ->
                 PortalEntityMovement.canTraverse(player, link)
                     && (PortalAperture.touches(link.entrance().endpoint(), bounds)
-                        || insideOpening(link, camera.position())));
+                        || insideOpening(link, MinecraftCamera.position(camera))));
   }
 
   public static List<PortalLink> samplingLinks(Camera camera) {
-    if (!(camera.entity() instanceof Player player) || !applies(player)) return List.of();
+    if (!(MinecraftCamera.entity(camera) instanceof Player player) || !applies(player)) return List.of();
     return PortalTopology.links(player.level()).stream()
         .filter(candidate -> PortalEntityMovement.canTraverse(player, candidate))
         .toList();
@@ -56,7 +57,7 @@ public final class PortalCameraEnvironment {
   public static BlockingBlock blockingBlock(Player player, ViewBlocking viewBlocking) {
     if (player.noPhysics) return null;
     var camera = MinecraftRenderAccess.camera(Minecraft.getInstance());
-    Vec3 eye = camera.position();
+    Vec3 eye = MinecraftCamera.position(camera);
     BlockPos block = BlockPos.containing(eye);
     BlockState state = player.level().getBlockState(block);
     if (state.getRenderShape() == RenderShape.INVISIBLE
@@ -96,7 +97,7 @@ public final class PortalCameraEnvironment {
   }
 
   public static boolean eyeInFluid(Player player, TagKey<Fluid> tag) {
-    return inFluidAt(player.level(), MinecraftRenderAccess.camera(Minecraft.getInstance()).position(), tag);
+    return inFluidAt(player.level(), MinecraftCamera.position(Minecraft.getInstance()), tag);
   }
 
   public static boolean inFluidAt(BlockGetter level, Vec3 eye, TagKey<Fluid> tag) {

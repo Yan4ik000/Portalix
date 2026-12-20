@@ -17,8 +17,9 @@ public final class GunAnimator {
   private final float[] neutral;
   private final float[] pose;
   private final float[] layerPose;
-  private final Quaternionf qa = new Quaternionf();
-  private final Quaternionf qb = new Quaternionf();
+  private final Quaternionf firstRotation = new Quaternionf();
+  private final Quaternionf secondRotation = new Quaternionf();
+  // Negative sentinel keeps releaseAge() large before the first release since time starts at 0.
   private static final double INACTIVE_RELEASE_TIME = -100.0;
   private double time;
   private double lastSampleTime;
@@ -98,8 +99,8 @@ public final class GunAnimator {
     return energized;
   }
 
-  public void synchronizePortals(int activeMask, boolean color) {
-    orange = color;
+  public void synchronizePortals(int activeMask, boolean orange) {
+    this.orange = orange;
     energized = (activeMask & 3) != 0;
   }
 
@@ -203,11 +204,11 @@ public final class GunAnimator {
     posture.sample(at, pose);
     if (carry.active(at)) {
       carry.sample(at, layerPose);
-      GunAnimationSet.additive(pose, neutral, layerPose, qa, qb);
+      GunAnimationSet.additive(pose, neutral, layerPose, firstRotation, secondRotation);
     }
     if (action.active(at)) {
       action.sample(at, layerPose);
-      GunAnimationSet.additive(pose, neutral, layerPose, qa, qb);
+      GunAnimationSet.additive(pose, neutral, layerPose, firstRotation, secondRotation);
     }
     return pose;
   }

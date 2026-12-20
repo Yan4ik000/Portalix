@@ -42,13 +42,13 @@ public record PortalScreenRegion(int x, int y, int width, int height) {
       minW = Math.min(clip.w, minW);
     }
 
-    var tangent = projection.transform(basis.getColumn(0, new Vector4f()).mul(PortalSurfaceMesh.SOURCE_X));
-    var bitangent = projection.transform(basis.getColumn(1, new Vector4f()).mul(PortalSurfaceMesh.SOURCE_Y));
+    var tangent = projection.transform(basis.getColumn(0, new Vector4f()).mul(PortalSurfaceMesh.GRID_STEP_X));
+    var bitangent = projection.transform(basis.getColumn(1, new Vector4f()).mul(PortalSurfaceMesh.GRID_STEP_Y));
     double tangentW = minW + tangent.w - 1.0e-5;
     double bitangentW = minW + bitangent.w - 1.0e-5;
     if (tangentW <= 0 || bitangentW <= 0) return full(width, height);
 
-    // sourcePortalRefraction weights each projected tangent difference by at most
+    // portalRefraction weights each projected tangent difference by at most
     // 32 times the aperture scale. For a visible NDC coordinate s in [-1, 1],
     // displacement by a homogeneous vector t changes it by (t.xy - s * t.w) / (w + t.w).
     double scale = 16.0 * PortalOpeningAnimation.apertureScale(opening);

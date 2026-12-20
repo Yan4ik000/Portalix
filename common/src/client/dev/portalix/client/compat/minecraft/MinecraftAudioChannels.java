@@ -21,7 +21,7 @@ public final class MinecraftAudioChannels {
 
   public static void update(Camera camera,
       Map<SoundInstance, ChannelAccess.ChannelHandle> channels, ChannelAccess access) {
-    PortalAudioRouter.updateListener(camera.position());
+    PortalAudioRouter.updateListener(MinecraftCamera.position(camera));
     var updates = PortalAudioRouter.updates(channels.keySet(), MinecraftSoundOcclusion.prepare());
     if (updates.isEmpty()) return;
     access.executeOnChannels(playing -> playing.forEach(channel -> {

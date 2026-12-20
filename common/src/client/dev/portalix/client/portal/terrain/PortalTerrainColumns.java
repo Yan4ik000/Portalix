@@ -1,10 +1,10 @@
 package dev.portalix.client.portal.terrain;
 
-import dev.portalix.client.world.RetainedChunkAccess;
+import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
-import dev.portalix.compat.minecraft.ChunkPositions;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 public final class PortalTerrainColumns {
@@ -18,7 +18,7 @@ public final class PortalTerrainColumns {
   }
 
   public static PortalTerrainColumns current() {
-    return ((RetainedChunkAccess) Minecraft.getInstance().level.getChunkSource()).portalix$terrainColumns();
+    return ((MinecraftPortalChunks.Access) Minecraft.getInstance().level.getChunkSource()).portalix$chunks().columns();
   }
 
   public boolean isMissingAt(SectionPos center) {

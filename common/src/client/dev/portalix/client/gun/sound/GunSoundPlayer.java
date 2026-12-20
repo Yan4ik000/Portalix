@@ -23,7 +23,7 @@ public final class GunSoundPlayer {
 
   private final Map<Integer, CarryLoopSound> holds = new HashMap<>();
   private final List<CarryLoopSound> fading = new ArrayList<>();
-  private final SoundVoiceLimiter responses;
+  private final SoundVoiceLimiter oneShots;
   private SoundInstance activation;
   private long lastSoundTick = -1;
   private int lastActivation = INITIAL_ACTIVATION_TICK;
@@ -35,48 +35,48 @@ public final class GunSoundPlayer {
     this.client = client;
     this.target = target;
     this.holdTicks = holdTicks;
-    this.responses = new SoundVoiceLimiter(client);
+    this.oneShots = new SoundVoiceLimiter(client);
   }
 
-  public void onGunEvent(int player, GunEventKind kind) {
-    if (client.level == null || !(client.level.getEntity(player) instanceof Player owner)) return;
+  public void onGunEvent(int playerId, GunEventKind kind) {
+    if (client.level == null || !(client.level.getEntity(playerId) instanceof Player owner)) return;
     switch (kind) {
-      case FIRE_BLUE -> play(player, GunSounds.FIRE_BLUE);
-      case FIRE_ORANGE -> play(player, GunSounds.FIRE_ORANGE);
-      case GRAB_FAILED -> play(player, GunSounds.GRAB_FAILED);
+      case FIRE_BLUE -> play(playerId, GunSounds.FIRE_BLUE);
+      case FIRE_ORANGE -> play(playerId, GunSounds.FIRE_ORANGE);
+      case GRAB_FAILED -> play(playerId, GunSounds.GRAB_FAILED);
       case GRABBED -> {
-        stopHoldImmediate(player);
-        if (!GunPermissions.canCarry(owner) || target.applyAsInt(player) < 0) return;
+        stopHoldImmediate(playerId);
+        if (!GunPermissions.canCarry(owner) || target.applyAsInt(playerId) < 0) return;
         CarryLoopSound loop = new CarryLoopSound(client, owner);
-        holds.put(player, loop);
+        holds.put(playerId, loop);
         client.getSoundManager().play(loop);
       }
       case THROWN, RELEASED -> {
-        stopHold(player);
-        play(player, GunSounds.RELEASE);
+        stopHold(playerId);
+        play(playerId, GunSounds.RELEASE);
       }
       case WATER_RESET, WATER_RESET_WITH_RELEASE -> {
-        stopHoldImmediate(player);
-        if (kind == GunEventKind.WATER_RESET_WITH_RELEASE) play(player, GunSounds.RELEASE);
-        play(player, GunSounds.FIZZLE);
+        stopHoldImmediate(playerId);
+        if (kind == GunEventKind.WATER_RESET_WITH_RELEASE) play(playerId, GunSounds.RELEASE);
+        play(playerId, GunSounds.FIZZLE);
       }
       case RESET -> {
-        if (holds.containsKey(player)) play(player, GunSounds.RELEASE);
-        stopHold(player);
-        play(player, GunSounds.FIZZLE);
+        if (holds.containsKey(playerId)) play(playerId, GunSounds.RELEASE);
+        stopHold(playerId);
+        play(playerId, GunSounds.FIZZLE);
       }
       default -> {}
     }
   }
 
-  private SoundInstance play(int player, GunSounds sound) {
-    Entity entity = client.level == null ? null : client.level.getEntity(player);
-    return entity == null ? null : responses.play(sound, entity, entity.getEyePosition());
+  private SoundInstance play(int playerId, GunSounds sound) {
+    Entity entity = client.level == null ? null : client.level.getEntity(playerId);
+    return entity == null ? null : oneShots.play(sound, entity, entity.getEyePosition());
   }
 
   public void playInvalidSurface(Vec3 position) {
-    if (responses.play(GunSounds.INVALID_SURFACE, null, position) != null)
-      responses.play(GunSounds.INVALID, null, position);
+    if (oneShots.play(GunSounds.INVALID_SURFACE, null, position) != null)
+      oneShots.play(GunSounds.INVALID, null, position);
   }
 
   public void onEquipped() {
@@ -91,35 +91,35 @@ public final class GunSoundPlayer {
     }
   }
 
-  public void onUnequipped(int player) {
-    if (this.holds.containsKey(player)) this.play(player, GunSounds.RELEASE);
-    this.stopHold(player);
+  public void onUnequipped(int playerId) {
+    if (this.holds.containsKey(playerId)) this.play(playerId, GunSounds.RELEASE);
+    this.stopHold(playerId);
     Minecraft mc = this.client;
-    responses.stopEmitter(player);
+    oneShots.stopEmitter(playerId);
 
-    if (mc.player != null && player == mc.player.getId() && this.activation != null) {
+    if (mc.player != null && playerId == mc.player.getId() && this.activation != null) {
       mc.getSoundManager().stop(this.activation);
       this.activation = null;
     }
   }
 
-  private void stopHold(int player) {
-    CarryLoopSound loop = this.holds.remove(player);
+  private void stopHold(int playerId) {
+    CarryLoopSound loop = this.holds.remove(playerId);
     if (loop != null) {
       loop.finish();
       this.fading.add(loop);
     }
   }
 
-  private void stopHoldImmediate(int player) {
-    CarryLoopSound loop = this.holds.remove(player);
+  private void stopHoldImmediate(int playerId) {
+    CarryLoopSound loop = this.holds.remove(playerId);
     if (loop != null) {
       loop.abort();
       this.client.getSoundManager().stop(loop);
     }
     this.fading.removeIf(
         sound -> {
-          if (sound.owner().getId() == player) {
+          if (sound.owner().getId() == playerId) {
             sound.abort();
             this.client.getSoundManager().stop(sound);
             return true;
@@ -129,7 +129,7 @@ public final class GunSoundPlayer {
   }
 
   public void clear() {
-    responses.clear();
+    oneShots.clear();
     for (CarryLoopSound loop : holds.values()) {
       loop.abort();
       client.getSoundManager().stop(loop);
@@ -142,20 +142,21 @@ public final class GunSoundPlayer {
     fading.clear();
     if (activation != null) client.getSoundManager().stop(activation);
     activation = null;
+    lastSoundTick = -1;
     lastActivation = INITIAL_ACTIVATION_TICK;
   }
 
-  public void synchronizeHold(int player) {
-    Entity entity = client.level == null ? null : client.level.getEntity(player);
-    CarryLoopSound old = holds.get(player);
+  public void synchronizeHold(int playerId) {
+    Entity entity = client.level == null ? null : client.level.getEntity(playerId);
+    CarryLoopSound old = holds.get(playerId);
     if (!(entity instanceof Player owner)
         || !GunPermissions.canCarry(owner)
-        || target.applyAsInt(player) < 0) {
-      stopHold(player);
+        || target.applyAsInt(playerId) < 0) {
+      stopHold(playerId);
       return;
     }
     if (old != null && old.owner() != owner) {
-      stopHoldImmediate(player);
+      stopHoldImmediate(playerId);
       old = null;
     }
     if (old == null || old.isStopped() || !client.getSoundManager().isActive(old)) {
@@ -163,14 +164,14 @@ public final class GunSoundPlayer {
         old.abort();
         client.getSoundManager().stop(old);
       }
-      CarryLoopSound loop = new CarryLoopSound(client, owner, true, holdTicks.applyAsInt(player));
-      holds.put(player, loop);
+      CarryLoopSound loop = new CarryLoopSound(client, owner, true, holdTicks.applyAsInt(playerId));
+      holds.put(playerId, loop);
       client.getSoundManager().play(loop);
     }
   }
 
   public void tick() {
-    responses.tick();
+    oneShots.tick();
     fading.removeIf(sound -> sound.isStopped() || !client.getSoundManager().isActive(sound));
     var iterator = holds.entrySet().iterator();
     while (iterator.hasNext()) {

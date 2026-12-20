@@ -5,7 +5,13 @@ import dev.portalix.network.portal.ProjectilePortalMovePayload;
 import dev.portalix.network.portal.ProjectileStatePayload;
 import dev.portalix.server.EntityObservers;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -14,6 +20,14 @@ public final class ProjectileStateSync {
   private static Consumer<Entity> clientPrediction = entity -> {};
 
   private ProjectileStateSync() {}
+
+  static Packet<ClientGamePacketListener> initialMovement(Entity entity, ClientboundMoveEntityPacket move) {
+    // The tracker repeats the spawn position before the first physics tick. The client
+    // may already have applied gravity and drag by the time that position arrives.
+    if (entity instanceof Projectile && entity.tickCount == 0 && move.hasPosition())
+      return new ClientboundBundlePacket(List.of(move, new ClientboundSetEntityMotionPacket(entity)));
+    return move;
+  }
 
   public static void requestSnapshot(ServerPlayer player, ProjectilePortalMovePayload request) {
     var entity = player.level().getEntity(request.entityId());

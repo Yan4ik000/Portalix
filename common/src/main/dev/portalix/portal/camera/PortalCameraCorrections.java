@@ -6,6 +6,8 @@ import java.util.List;
 import net.minecraft.world.phys.Vec3;
 
 public final class PortalCameraCorrections {
+  // A sound from an entity tick worker can sample another player's camera during a
+  // crossing. Protect the sample lists and their interpolation anchors as one unit.
   private static final List<Discontinuity> NO_CHANGES = List.of();
   private static final List<PositionSample> NO_POSITIONS = List.of();
   private List<Discontinuity> changes = NO_CHANGES;
@@ -23,11 +25,11 @@ public final class PortalCameraCorrections {
     changes.add(index, new Discontinuity(time, link, eyeShift));
   }
 
-  public void shifted(double time, Vec3 eyeShift) {
+  public synchronized void shifted(double time, Vec3 eyeShift) {
     crossed(time, null, eyeShift);
   }
 
-  public void crossed(
+  public synchronized void crossed(
       int tick,
       double time,
       PortalLink link,
@@ -65,29 +67,33 @@ public final class PortalCameraCorrections {
     crossed(time, link, eyeShift);
   }
 
-  public double lastCrossingTime() {
+  public synchronized double lastCrossingTime() {
     return positions.getLast().time();
   }
 
-  public Vec3 position(Vec3 previous, Vec3 current, int tick, float partial) {
+  public synchronized Vec3 position(Vec3 previous, Vec3 current, int tick, float partial) {
     return interpolate(previous, current, tick, partial, Anchor.FEET);
   }
 
-  public Vec3 renderPosition(Vec3 previous, Vec3 current, int tick, float partial) {
+  public synchronized Vec3 renderPosition(Vec3 previous, Vec3 current, int tick, float partial) {
     return interpolate(
         renderTick == tick ? previousRenderFeet : previous, current, tick, partial, Anchor.RENDER_FEET);
   }
 
-  public boolean hasRenderPosition(int tick) {
+  public synchronized boolean hasRenderPosition(int tick) {
     return renderTick == tick || hasPosition(tick);
   }
 
-  public Vec3 center(Vec3 previous, Vec3 current, int tick, float partial) {
+  public synchronized int ticksSinceCrossing(int tick) {
+    return renderTick == Integer.MIN_VALUE ? 0 : tick - renderTick;
+  }
+
+  public synchronized Vec3 center(Vec3 previous, Vec3 current, int tick, float partial) {
     boolean crossing = hasPosition(tick);
     return interpolate(crossing ? previousCenter : previous, current, tick, partial, Anchor.CENTER);
   }
 
-  public boolean hasPosition(int tick) {
+  public synchronized boolean hasPosition(int tick) {
     return !positions.isEmpty()
         && positions.getLast().time() >= tick - 1
         && positions.getFirst().time() <= tick;
@@ -120,7 +126,7 @@ public final class PortalCameraCorrections {
     return startTime == tick ? start : start.lerp(current, (time - startTime) / (tick - startTime));
   }
 
-  public void discardThrough(double oldestSampleTime) {
+  public synchronized void discardThrough(double oldestSampleTime) {
     for (var change : changes) {
       if (change.time() > oldestSampleTime) break;
       baseCorrection = decay(baseCorrection, change.time() - baseTime);
@@ -139,7 +145,7 @@ public final class PortalCameraCorrections {
     }
   }
 
-  public void clear() {
+  public synchronized void clear() {
     if (!changes.isEmpty()) changes.clear();
     if (!positions.isEmpty()) positions.clear();
     previousCenter = null;
@@ -149,7 +155,7 @@ public final class PortalCameraCorrections {
     baseTime = 0;
   }
 
-  public Vec3 eyeCorrection(double sampleTime) {
+  public synchronized Vec3 eyeCorrection(double sampleTime) {
     Vec3 correction = baseCorrection;
     double time = baseTime;
     for (var change : changes) {
@@ -166,7 +172,7 @@ public final class PortalCameraCorrections {
     return correction.scale(Math.exp(-3.465735912322998 * Math.max(0, ticks) / 20));
   }
 
-  public List<PortalLink> rewind(double sampleTime) {
+  public synchronized List<PortalLink> rewind(double sampleTime) {
     if (changes.isEmpty() || changes.getLast().time() <= sampleTime) return List.of();
     var path = new ArrayList<PortalLink>();
     for (int i = changes.size() - 1; i >= 0; i--) {

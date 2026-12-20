@@ -10,7 +10,7 @@ import org.joml.Vector4f;
 final class PortalScreenVisibility {
   static final Bounds SCREEN = new Bounds(-1, -1, 1, 1);
 
-  // One pair of clip buffers per plan. Only the immutable bounds escape to a view.
+  // The render thread reuses both polygons. Only the immutable bounds escape to a view.
   private Polygon polygon = new Polygon();
   private Polygon scratch = new Polygon();
   private final Vector4f plane = new Vector4f();
@@ -36,14 +36,14 @@ final class PortalScreenVisibility {
     polygon.size = 0;
     var rightAxis = portalRight.scale(portal.width() / 2);
     var upAxis = portal.up().scale(portal.height() / 2);
+    var center = portal.center();
     for (int i = 0; i < 4; i++) {
-      var corner =
-          portal
-              .center()
-              .add(i == 0 || i == 3 ? rightAxis.reverse() : rightAxis)
-              .add(i < 2 ? upAxis.reverse() : upAxis)
-              .subtract(cameraPosition);
-      polygon.next().set((float) corner.x, (float) corner.y, (float) corner.z, 1);
+      int side = i == 0 || i == 3 ? -1 : 1;
+      int top = i < 2 ? -1 : 1;
+      polygon.next().set(
+          (float) (center.x + side * rightAxis.x + top * upAxis.x - cameraPosition.x),
+          (float) (center.y + side * rightAxis.y + top * upAxis.y - cameraPosition.y),
+          (float) (center.z + side * rightAxis.z + top * upAxis.z - cameraPosition.z), 1);
     }
     if (exitPlane != null) {
       var relativePlane = exitPlane.relativeTo(cameraPosition);

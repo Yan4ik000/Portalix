@@ -8,6 +8,19 @@ import net.minecraft.world.phys.Vec3;
 public final class PortalBallistics {
   private PortalBallistics() {}
 
+  public static double fallDistance(
+      double distance, Vec3 entryUpAtExit, Vec3 exitVelocity, double gravity) {
+    double alignment = Math.clamp(entryUpAtExit.y, 0, 1);
+    double carried = distance * alignment;
+    if (alignment == 1 || exitVelocity.y >= 0 || gravity <= 0) return carried;
+
+    // Vanilla counts blocks fallen. Only the new downward energy needs an equivalent
+    // drop height, since the incoming fall is already accounted for in distance.
+    double retainedSpeed = Math.max(0, -exitVelocity.dot(entryUpAtExit)) * alignment;
+    double added = exitVelocity.y * exitVelocity.y - retainedSpeed * retainedSpeed;
+    return carried + Math.max(0, added) / (2 * gravity);
+  }
+
   public static Vec3 velocity(Vec3 tickVelocity, double gravity, double time) {
     return tickVelocity.add(0, gravity * (.5 - time), 0);
   }

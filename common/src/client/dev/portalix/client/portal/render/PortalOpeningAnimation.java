@@ -19,6 +19,11 @@ public final class PortalOpeningAnimation {
     linkedAt = time;
   }
 
+  public void finishLink(double time) {
+    linked = true;
+    linkedAt = time - LINK_SECONDS;
+  }
+
   public float openingProgress(double time) {
     return (float) Math.clamp((time - born) / OPEN_SECONDS, 0, 1);
   }

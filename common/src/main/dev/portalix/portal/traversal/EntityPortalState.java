@@ -21,7 +21,6 @@ public final class EntityPortalState {
   boolean segmentMoving;
   int poseStarted;
   PortalItemRotation.Tilt itemTilt;
-  boolean measuringPose;
   boolean authoritative;
   Vec3 replayVelocity;
   PortalLink collisionLink;
