@@ -2,6 +2,9 @@
   "message.portalix.protocol.incompatible": "Сетевые протоколы Portalix несовместимы. Установите одинаковую версию Portalix на клиенте и сервере.",
   "message.portalix.access.denied": "На этом сервере у вас нет права пользоваться портальной пушкой.",
   "message.portalix.update.available": "Portalix: доступно обновление мода. Текущая версия: %1$s. Новая версия: %2$s",
+  "commands.portalix.limits": "Лимиты порталов в чанках: свои %s, чужие %s. Глубина вложенности: %s.",
+  "commands.portalix.limits.unavailable": "Лимиты порталов доступны только на выделенном сервере.",
+  "commands.portalix.limits.save_failed": "Не удалось сохранить лимиты порталов. Подробности в журнале сервера.",
   "commands.portalix.access.unavailable": "Настройки доступа к портальной пушке недоступны.",
   "commands.portalix.access.save_failed": "Не удалось сохранить настройки доступа к портальной пушке. Подробности в журнале сервера.",
   "commands.portalix.access.not_trusted": "Этого игрока нет в белом списке портальной пушки.",
@@ -45,6 +48,7 @@
   "options.portalix.own_portal_distance": "Обзор через свои порталы (чанки)",
   "options.portalix.other_portal_distance": "Обзор через чужие порталы (чанки)",
   "options.portalix.preview_limit": "Предел обзора в чанках • Свои %s / Чужие %s",
+  "options.portalix.server_limits": "Сервер • Свои %s / Чужие %s / Вложенность %s",
   "options.portalix.recursion_depth": "Глубина вложенных порталов",
   "options.portalix.portal_ambient_sound": "Постоянный шум порталов",
   "options.portalix.save_error": "Не удалось сохранить файл настроек Portalix."

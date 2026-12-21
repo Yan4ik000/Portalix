@@ -17,6 +17,7 @@ import dev.portalix.client.portal.PortalViewReadiness;
 import dev.portalix.client.portal.audio.PortalAudioRouter;
 import dev.portalix.client.portal.camera.PortalCameraController;
 import dev.portalix.client.portal.scene.PortalSceneManager;
+import dev.portalix.compat.minecraft.InventoryAccess;
 import dev.portalix.gun.GunPermissions;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.gun.GunCommandPayload;
@@ -38,6 +39,7 @@ final class PortalClientSession implements AutoCloseable {
   final ClientLevel level;
   final LocalPlayer player;
   final ClientCarryController carryController;
+  float lastFramePartial;
   private final CarryOwnerState carryState;
   final GunAnimator localAnimation;
   final GunShotEffects shots;
@@ -47,7 +49,9 @@ final class PortalClientSession implements AutoCloseable {
   final GunEquipAnimation equipAnimation;
   private final RemoteGunAnimations remoteAnimations;
   private boolean needsStateSync = true;
+  private boolean gunWarmed;
   private PortalViewSettingsPayload activeViewSettings;
+  private PortalViewLimits limits = PortalViewLimits.UNRESTRICTED;
 
   PortalClientSession(ClientLevel level, LocalPlayer player) {
     this.level = level;
@@ -92,6 +96,8 @@ final class PortalClientSession implements AutoCloseable {
             ? localAnimation
             : remoteAnimations.synchronize(snapshot.playerId(), snapshot.owner());
     carryState.apply(snapshot);
+    if (isLocalPlayer(snapshot.playerId()) && snapshot.targetId() >= 0)
+      carryController.confirmHold(snapshot.targetId(), snapshot.target());
     animation.synchronizeHold(snapshot.holdTicks());
     animation.synchronizePortals(snapshot.activeMask(), snapshot.orange());
     sounds.synchronizeHold(snapshot.playerId());
@@ -105,10 +111,20 @@ final class PortalClientSession implements AutoCloseable {
     needsStateSync = true;
   }
 
+  PortalViewLimits limits() {
+    return limits;
+  }
+
+  void applyLimits(PortalViewLimits limits) {
+    if (limits.equals(this.limits)) return;
+    this.limits = limits;
+    PortalSceneManager.invalidateTerrainPreparation();
+  }
+
   int previewRadius(PortalLink view, int limit) {
-    if (activeViewSettings == null) return PortalViewLimits.preview(limit);
-    int requested = portals.ownsEntrance(view) ? activeViewSettings.ownRadius() : activeViewSettings.otherRadius();
-    return PortalViewLimits.preview(limit, requested);
+    var settings = activeViewSettings == null ? PortalViewSettingsPayload.DEFAULT : activeViewSettings;
+    return portals.ownsEntrance(view)
+        ? limits.ownPreview(limit, settings.ownRadius()) : limits.otherPreview(limit, settings.otherRadius());
   }
 
   private void synchronizeViewSettings() {
@@ -141,16 +157,21 @@ final class PortalClientSession implements AutoCloseable {
       this.shots.tick();
       this.portals.tick();
       PortalViewReadiness.tick(mc);
+      lastFramePartial = 0;
       this.carryController.tick();
       this.sounds.tick();
       if (remoteAnimations.tick()) requestStateSync();
     }
 
     boolean holding = GunPermissions.canUse(mc.player);
+    if (holding && !gunWarmed) {
+      gunWarmed = true;
+      PortalixClient.prepareGunUse();
+    }
     var transition =
         this.equipAnimation.tick(
             holding ? mc.player.getMainHandItem() : ItemStack.EMPTY,
-            mc.player == null ? -1 : mc.player.getInventory().getSelectedSlot());
+            mc.player == null ? -1 : InventoryAccess.selectedSlot(mc.player));
     if (transition == GunAnimationClip.DRAW) this.sounds.onEquipped();
     if (transition == GunAnimationClip.HOLSTER) {
       if (mc.player != null) {

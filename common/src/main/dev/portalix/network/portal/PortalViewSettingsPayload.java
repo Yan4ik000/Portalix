@@ -8,6 +8,8 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public record PortalViewSettingsPayload(int ownRadius, int otherRadius) implements CustomPacketPayload {
+  public static final PortalViewSettingsPayload DEFAULT =
+      new PortalViewSettingsPayload(PortalViewLimits.DEFAULT_PREVIEW_RADIUS, PortalViewLimits.DEFAULT_PREVIEW_RADIUS);
   public static final int LEGACY_MIN_RADIUS = 4;
   private static final int LEGACY_MAX_RADIUS = 64;
   public static final Type<PortalViewSettingsPayload> TYPE =

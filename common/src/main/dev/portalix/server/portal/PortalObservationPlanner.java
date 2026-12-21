@@ -36,7 +36,7 @@ final class PortalObservationPlanner {
 
   static Geometry plan(Vec3 eye, Vec3 velocity, int radius, ToIntFunction<PortalLink> portalRadius,
       BiFunction<Vec3, Integer, List<PortalLink>> entrances, Viewpoint view,
-      List<List<PortalLinkId>> requested, Function<PortalLinkId, PortalLink> resolve) {
+      List<List<PortalLinkId>> requested, int maxViewPath, Function<PortalLinkId, PortalLink> resolve) {
     var plan = new Plan(radius, portalRadius);
     var candidates = new ArrayList<ObservationCandidate>();
     var body = new Observer(eye, velocity, null, 0);
@@ -58,10 +58,13 @@ final class PortalObservationPlanner {
         var approach = view.approach;
         plan.observe(new Observer(approach.eye, Vec3.ZERO, null, 0), approach.link, true);
       }
-      for (var route : requested) plan.demand(view, route, resolve);
+      for (var route : requested) {
+        if (route.size() <= maxViewPath) plan.demand(view, route, resolve);
+      }
     }
-    for (int depth = 0; depth < PREFETCH_DEPTH && plan.canPrefetch() && !candidates.isEmpty(); depth++) {
-      var next = depth + 1 < PREFETCH_DEPTH ? new LinkedHashSet<Observer>() : null;
+    int prefetchDepth = Math.min(PREFETCH_DEPTH, maxViewPath);
+    for (int depth = 0; depth < prefetchDepth && plan.canPrefetch() && !candidates.isEmpty(); depth++) {
+      var next = depth + 1 < prefetchDepth ? new LinkedHashSet<Observer>() : null;
       for (var candidate : candidates) {
         if (!plan.canPrefetch()) break;
         if (plan.centers.size() >= PREFETCH_REGIONS && !plan.centers.containsKey(

@@ -11,6 +11,7 @@ import dev.portalix.network.gun.PortalImpactPayload;
 import dev.portalix.network.portal.PortalOwnedStatePayload;
 import dev.portalix.network.portal.PortalPickupPayload;
 import dev.portalix.network.portal.PortalStatePayload;
+import dev.portalix.network.portal.PortalViewLimitsPayload;
 import java.util.function.BiConsumer;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
@@ -39,10 +40,16 @@ final class ClientPayloadHandlers {
     registerReceiver(registration,
         PortalOwnedStatePayload.TYPE,
         (session, state) -> session.portals.applySnapshot(state));
+    registerReceiver(registration, PortalViewLimitsPayload.TYPE,
+        (session, payload) -> session.applyLimits(payload.limits()));
     registerReceiver(registration, GunStatePayload.TYPE, PortalClientSession::applySnapshot);
     registerReceiver(registration, GunEventPayload.TYPE, PortalClientSession::receiveEvent);
     registration.register(PortalPickupPayload.TYPE,
-        (pickup, client) -> client.getConnection().handleTakeItemEntity(new PortalPickupParticle.Event(pickup)));
+        (pickup, client) -> {
+          var connection = client.getConnection();
+          if (connection != null)
+            connection.handleTakeItemEntity(new PortalPickupParticle.Event(pickup));
+        });
   }
 
   private static <T extends CustomPacketPayload> void registerReceiver(

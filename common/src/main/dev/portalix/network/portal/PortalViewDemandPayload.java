@@ -10,6 +10,10 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
+/**
+ * Base portal view-demand payload. Used standalone only by legacy clients; current clients
+ * send batched {@link PortalViewBatchPayload} packets wrapping {@link PortalCameraViewDemandPayload}.
+ */
 public record PortalViewDemandPayload(List<PortalLinkId> cameraFrame, List<List<PortalLinkId>> routes)
     implements CustomPacketPayload {
   public static final int LEGACY_MAX_ROUTES = 8;

@@ -8,6 +8,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
+/** Current paginated view-demand payload sent by clients (splits large route lists across packets). */
 public record PortalViewBatchPayload(PortalCameraViewDemandPayload demand, boolean first, boolean last)
     implements CustomPacketPayload {
   // 128 four-link routes plus both camera paths fit in 32 KiB even at 46 bytes per link.

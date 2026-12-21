@@ -2,6 +2,9 @@
   "message.portalix.protocol.incompatible": "Мережеві протоколи Portalix несумісні. Установіть однакову версію Portalix на клієнті й сервері.",
   "message.portalix.access.denied": "На цьому сервері ви не маєте права користуватися портальною гарматою.",
   "message.portalix.update.available": "Portalix: доступне оновлення мода. Поточна версія: %1$s. Нова версія: %2$s",
+  "commands.portalix.limits": "Ліміти порталів у чанках: свої %s, чужі %s. Глибина вкладеності: %s.",
+  "commands.portalix.limits.unavailable": "Ліміти порталів доступні лише на виділеному сервері.",
+  "commands.portalix.limits.save_failed": "Не вдалося зберегти ліміти порталів. Подробиці в журналі сервера.",
   "commands.portalix.access.unavailable": "Налаштування доступу до портальної гармати недоступні.",
   "commands.portalix.access.save_failed": "Не вдалося зберегти налаштування доступу до портальної гармати. Перевірте журнал сервера.",
   "commands.portalix.access.not_trusted": "Цього гравця немає в білому списку портальної гармати.",
@@ -45,6 +48,7 @@
   "options.portalix.own_portal_distance": "Дальність огляду крізь свої портали (чанки)",
   "options.portalix.other_portal_distance": "Дальність огляду крізь чужі портали (чанки)",
   "options.portalix.preview_limit": "Межа огляду в чанках • Свої %s / Чужі %s",
+  "options.portalix.server_limits": "Сервер • Свої %s / Чужі %s / Вкладеність %s",
   "options.portalix.recursion_depth": "Глибина вкладених порталів",
   "options.portalix.portal_ambient_sound": "Постійний шум порталів",
   "options.portalix.save_error": "Не вдалося зберегти файл налаштувань Portalix."

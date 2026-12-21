@@ -2,6 +2,9 @@
   "message.portalix.protocol.incompatible": "Les protocoles réseau de Portalix sont incompatibles. Utilisez la même version de Portalix sur le client et le serveur.",
   "message.portalix.access.denied": "Vous ne pouvez pas utiliser le pistolet à portails sur ce serveur.",
   "message.portalix.update.available": "Portalix : Une mise à jour du mod est disponible. Version actuelle : %1$s. Nouvelle version : %2$s",
+  "commands.portalix.limits": "Limites en chunks : vos portails %s, autres %s. Niveaux imbriqués : %s.",
+  "commands.portalix.limits.unavailable": "Les limites de portail nécessitent un serveur dédié.",
+  "commands.portalix.limits.save_failed": "Impossible d’enregistrer les limites de portail. Consultez le journal du serveur.",
   "commands.portalix.access.unavailable": "Les paramètres d’accès au pistolet à portails sont indisponibles.",
   "commands.portalix.access.save_failed": "Impossible d’enregistrer les paramètres d’accès au pistolet à portails. Consultez le journal du serveur.",
   "commands.portalix.access.not_trusted": "Ce joueur ne figure pas sur la liste des joueurs autorisés à utiliser le pistolet à portails.",
@@ -45,6 +48,7 @@
   "options.portalix.own_portal_distance": "Distance de vue par vos portails (chunks)",
   "options.portalix.other_portal_distance": "Distance de vue par les portails des autres (chunks)",
   "options.portalix.preview_limit": "Limite en chunks • Vos portails %s / Autres %s",
+  "options.portalix.server_limits": "Serveur • Les vôtres %s / Autres %s / Niveaux %s",
   "options.portalix.recursion_depth": "Profondeur des portails imbriqués",
   "options.portalix.portal_ambient_sound": "Son continu des portails",
   "options.portalix.save_error": "Impossible d’enregistrer le fichier de paramètres de Portalix."

@@ -2,6 +2,9 @@
   "message.portalix.protocol.incompatible": "Portalix ağ protokolleri uyumsuz. İstemcide ve sunucuda aynı Portalix sürümünü kullan.",
   "message.portalix.access.denied": "Bu sunucuda portal silahını kullanamazsın.",
   "message.portalix.update.available": "Portalix: Mod için bir güncelleme var. Mevcut sürüm: %1$s. Yeni sürüm: %2$s",
+  "commands.portalix.limits": "Yığın cinsinden sınırlar: senin portalların %s, diğerlerininkiler %s. İç içe geçme derinliği: %s.",
+  "commands.portalix.limits.unavailable": "Portal sınırları yalnızca özel sunucularda kullanılabilir.",
+  "commands.portalix.limits.save_failed": "Portal sınırları kaydedilemedi. Sunucu günlüğüne bakın.",
   "commands.portalix.access.unavailable": "Portal silahı erişim ayarları kullanılamıyor.",
   "commands.portalix.access.save_failed": "Portal silahı erişim ayarları kaydedilemedi. Sunucu günlüğüne bak.",
   "commands.portalix.access.not_trusted": "Bu oyuncu portal silahı izin listesinde yok.",
@@ -45,6 +48,7 @@
   "options.portalix.own_portal_distance": "Kendi portallarından görüş mesafesi (yığın)",
   "options.portalix.other_portal_distance": "Başkalarının portallarından görüş mesafesi (yığın)",
   "options.portalix.preview_limit": "Görüş sınırı (yığın) • Senin %s / Diğerleri %s",
+  "options.portalix.server_limits": "Sunucu • Senin %s / Diğerleri %s / Derinlik %s",
   "options.portalix.recursion_depth": "İç içe portal derinliği",
   "options.portalix.portal_ambient_sound": "Sürekli portal sesi",
   "options.portalix.save_error": "Portalix ayar dosyası kaydedilemedi."

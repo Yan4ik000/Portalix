@@ -36,6 +36,7 @@ public final class GunStateBroadcaster {
     }
   }
 
+  /** Sends a fresh state snapshot before the event so clients apply events against current state. */
   public void sendEvent(ServerPlayer player, GunEventKind kind) {
     Set<ServerPlayer> recipients = new HashSet<>(EntityObservers.tracking(player));
     recipients.add(player);

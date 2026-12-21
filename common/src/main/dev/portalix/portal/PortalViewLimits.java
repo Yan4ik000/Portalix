@@ -12,7 +12,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-public final class PortalViewLimits {
+public record PortalViewLimits(int maxOwnRadius, int maxOtherRadius, int maxRecursionDepth) {
   public static final int MIN_OWN_RADIUS = 4;
   public static final int MAX_OWN_RADIUS = 32;
   public static final int MIN_OTHER_RADIUS = 2;
@@ -24,6 +24,20 @@ public final class PortalViewLimits {
   public static final int MAX_VIEW_PATH = 1 + MAX_RECURSION_DEPTH;
   public static final int CAMERA_DEPTH = 64;
 
+  public static final PortalViewLimits UNRESTRICTED =
+      new PortalViewLimits(MAX_OWN_RADIUS, MAX_OTHER_RADIUS, MAX_RECURSION_DEPTH);
+
+  public PortalViewLimits {
+    if (maxOwnRadius < MIN_OWN_RADIUS || maxOwnRadius > MAX_OWN_RADIUS
+        || maxOtherRadius < MIN_OTHER_RADIUS || maxOtherRadius > MAX_OTHER_RADIUS
+        || maxRecursionDepth < 0 || maxRecursionDepth > MAX_RECURSION_DEPTH)
+      throw new IllegalArgumentException("Portal view limits out of range");
+  }
+
+  public int maxViewPath() {
+    return 1 + maxRecursionDepth;
+  }
+
   public static boolean canCross(List<PortalLink> frame, PortalLink link) {
     return frame.size() < CAMERA_DEPTH || PortalRoutes.areInverse(frame.getLast(), link);
   }
@@ -34,6 +48,14 @@ public final class PortalViewLimits {
 
   public static int preview(int primary, int requested) {
     return Math.min(primary, requested);
+  }
+
+  public int ownPreview(int primary, int requested) {
+    return preview(primary, Math.min(requested, maxOwnRadius));
+  }
+
+  public int otherPreview(int primary, int requested) {
+    return preview(primary, Math.min(requested, maxOtherRadius));
   }
 
   public static double approachSpeed(PortalEndpoint entrance, Vec3 velocity) {
@@ -105,6 +127,4 @@ public final class PortalViewLimits {
         SectionPos.posToSectionCoord(center.x), SectionPos.posToSectionCoord(center.z),
         radius, SectionPos.posToSectionCoord(point.x), SectionPos.posToSectionCoord(point.z));
   }
-
-  private PortalViewLimits() {}
 }

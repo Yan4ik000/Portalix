@@ -2,6 +2,9 @@
   "message.portalix.protocol.incompatible": "O protocolo de rede do Portalix é incompatível. Use a mesma versão do Portalix no cliente e no servidor.",
   "message.portalix.access.denied": "Você não pode usar a arma de portais neste servidor.",
   "message.portalix.update.available": "Portalix: Uma atualização do mod está disponível. Versão atual: %1$s. Nova versão: %2$s",
+  "commands.portalix.limits": "Limites em chunks: seus portais %s, de outros jogadores %s. Níveis aninhados: %s.",
+  "commands.portalix.limits.unavailable": "Os limites de portais exigem um servidor dedicado.",
+  "commands.portalix.limits.save_failed": "Não foi possível salvar os limites de portais. Consulte o registro do servidor.",
   "commands.portalix.access.unavailable": "As configurações de acesso à arma de portais estão indisponíveis.",
   "commands.portalix.access.save_failed": "Não foi possível salvar as configurações de acesso à arma de portais. Consulte o log do servidor.",
   "commands.portalix.access.not_trusted": "Esse jogador não está na lista de permissão da arma de portais.",
@@ -45,6 +48,7 @@
   "options.portalix.own_portal_distance": "Visão através dos seus portais (chunks)",
   "options.portalix.other_portal_distance": "Visão através dos portais de outros (chunks)",
   "options.portalix.preview_limit": "Limite em chunks • Seus %s / De outros %s",
+  "options.portalix.server_limits": "Servidor • Seus %s / De outros %s / Níveis %s",
   "options.portalix.recursion_depth": "Níveis de portais aninhados",
   "options.portalix.portal_ambient_sound": "Som contínuo dos portais",
   "options.portalix.save_error": "Não foi possível salvar o arquivo de configurações do Portalix."

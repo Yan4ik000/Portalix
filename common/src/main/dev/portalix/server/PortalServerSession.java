@@ -1,18 +1,22 @@
 package dev.portalix.server;
 
 import dev.portalix.api.PortalColor;
-import dev.portalix.item.PortalixIdentity;
+import dev.portalix.item.PortalGunIdentity;
+import dev.portalix.network.ModNetworking;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.gun.GunStatePayload;
 import dev.portalix.network.portal.PortalCameraViewDemandPayload;
 import dev.portalix.network.portal.PortalViewBatchPayload;
 import dev.portalix.network.portal.PortalViewDemandPayload;
+import dev.portalix.network.portal.PortalViewLimitsPayload;
 import dev.portalix.network.portal.PortalViewReadyPayload;
 import dev.portalix.network.portal.PortalViewSettingsPayload;
 import dev.portalix.portal.PortalLink;
+import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.server.carry.CarryController;
 import dev.portalix.server.portal.GunPortalRegistry;
 import dev.portalix.server.portal.PortalChunkTracker;
+import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
@@ -23,6 +27,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 public final class PortalServerSession {
   private final MinecraftServer server;
+  private final PortalixServerSettings settings;
   private final GunAccess access;
   private final CarryController carryController;
   private final GunPortalRegistry portalRegistry;
@@ -33,9 +38,10 @@ public final class PortalServerSession {
 
   public PortalServerSession(MinecraftServer server) {
     this.server = server;
-    access = new GunAccess(server.getWorldPath(LevelResource.ROOT));
+    settings = new PortalixServerSettings(server.getWorldPath(LevelResource.ROOT), server.isDedicatedServer());
+    access = new GunAccess(settings);
     portalRegistry = new GunPortalRegistry(server);
-    chunkTracker = new PortalChunkTracker(portalRegistry);
+    chunkTracker = new PortalChunkTracker(portalRegistry, limits());
     var broadcaster = new GunStateBroadcaster(this::snapshot);
     carryController = new CarryController(broadcaster, access::allows);
     shots = new PortalShotManager(portalRegistry, broadcaster, access);
@@ -43,12 +49,30 @@ public final class PortalServerSession {
     gunCommands = new GunCommandHandler(carryController, portalRegistry, shots, broadcaster, stateSync, access);
   }
 
-  GunAccess gunAccess(MinecraftServer server) {
-    return this.server == server ? access : null;
+  boolean belongsTo(MinecraftServer server) {
+    return this.server == server;
   }
 
-  void gunAccessChanged(MinecraftServer server) {
-    if (this.server != server) return;
+  GunAccess gunAccess() {
+    return access;
+  }
+
+  PortalViewLimits limits() {
+    return server.isDedicatedServer() ? settings.limits() : PortalViewLimits.UNRESTRICTED;
+  }
+
+  void setLimits(PortalViewLimits limits) throws IOException {
+    if (!server.isDedicatedServer() || !settings.setLimits(limits)) return;
+    chunkTracker.setLimits(limits);
+    for (var player : server.getPlayerList().getPlayers()) sendLimits(player);
+  }
+
+  private void sendLimits(ServerPlayer player) {
+    if (server.isDedicatedServer() && ModNetworking.canPlayerReceive(player, PortalViewLimitsPayload.TYPE))
+      ModNetworking.sendToPlayer(player, new PortalViewLimitsPayload(settings.limits()));
+  }
+
+  void gunAccessChanged() {
     for (var player : server.getPlayerList().getPlayers()) {
       if (!access.allows(player)) {
         shots.revoke(player.getUUID());
@@ -58,6 +82,9 @@ public final class PortalServerSession {
   }
 
   public void tick(MinecraftServer server) {
+    // Ordering matters: moisture checks may cancel pending shots and drop held entities,
+    // portalRegistry.tick() returns changed guns consumed by equipment synchronization,
+    // and chunk tracking updates before carry stepping reads portal routes.
     for (var player : server.getPlayerList().getPlayers()) gunCommands.updateMoisture(player);
     shots.tick(server);
     stateSync.flushPending(server);
@@ -108,6 +135,7 @@ public final class PortalServerSession {
 
   public void requestViewSettings(ServerPlayer player, PortalViewSettingsPayload payload) {
     chunkTracker.requestViewSettings(player, payload);
+    sendLimits(player);
   }
 
   public void requestViewBatch(ServerPlayer player, PortalViewBatchPayload payload) {
@@ -173,7 +201,7 @@ public final class PortalServerSession {
 
   private GunStatePayload snapshot(ServerPlayer owner) {
     UUID ownerId = owner.getUUID();
-    UUID gun = PortalixIdentity.get(owner.getMainHandItem());
+    UUID gun = PortalGunIdentity.get(owner.getMainHandItem());
     return new GunStatePayload(
         owner.getId(),
         ownerId,

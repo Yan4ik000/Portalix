@@ -2,6 +2,9 @@
   "message.portalix.protocol.incompatible": "Portalix 網路通訊協定不相容。請在用戶端和伺服器上使用相同版本的 Portalix。",
   "message.portalix.access.denied": "你無權在此伺服器上使用傳送門槍。",
   "message.portalix.update.available": "Portalix: 模組有可用更新。目前版本：%1$s。新版本：%2$s",
+  "commands.portalix.limits": "傳送門視距上限（區塊）：自己 %s，其他玩家 %s。巢狀層數上限：%s。",
+  "commands.portalix.limits.unavailable": "只能在專用伺服器上設定傳送門上限。",
+  "commands.portalix.limits.save_failed": "無法儲存傳送門上限。請查看伺服器記錄。",
   "commands.portalix.access.unavailable": "傳送門槍的使用權限設定無法使用。",
   "commands.portalix.access.save_failed": "無法儲存傳送門槍的使用權限設定。請查看伺服器日誌。",
   "commands.portalix.access.not_trusted": "該玩家不在傳送門槍的使用白名單中。",
@@ -45,6 +48,7 @@
   "options.portalix.own_portal_distance": "自己的傳送門視野距離（區塊）",
   "options.portalix.other_portal_distance": "其他玩家的傳送門視野距離（區塊）",
   "options.portalix.preview_limit": "視距上限（區塊） 自己 %s / 他人 %s",
+  "options.portalix.server_limits": "伺服器上限 • 自己 %s / 他人 %s / 巢狀層數 %s",
   "options.portalix.recursion_depth": "傳送門巢狀層數",
   "options.portalix.portal_ambient_sound": "傳送門持續音效",
   "options.portalix.save_error": "無法儲存 Portalix 設定檔。"

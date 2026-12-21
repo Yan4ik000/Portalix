@@ -30,12 +30,13 @@ public final class PortalServerEvents {
     GunAccessCommands.register(dispatcher);
   }
 
-  static GunAccess gunAccess(MinecraftServer server) {
-    return session == null ? null : session.gunAccess(server);
+  static PortalServerSession session(MinecraftServer server) {
+    return session != null && session.belongsTo(server) ? session : null;
   }
 
   static void gunAccessChanged(MinecraftServer server) {
-    if (session != null) session.gunAccessChanged(server);
+    var current = session(server);
+    if (current != null) current.gunAccessChanged();
   }
 
   public static void receiveGunCommand(ServerPlayer player, GunCommand command) {

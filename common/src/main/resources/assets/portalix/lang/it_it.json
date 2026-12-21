@@ -2,6 +2,9 @@
   "message.portalix.protocol.incompatible": "I protocolli di rete di Portalix sono incompatibili. Usa la stessa versione di Portalix sul client e sul server.",
   "message.portalix.access.denied": "Non puoi usare lo sparaportali su questo server.",
   "message.portalix.update.available": "Portalix: È disponibile un aggiornamento della mod. Versione attuale: %1$s. Nuova versione: %2$s",
+  "commands.portalix.limits": "Limiti in chunk: portali tuoi %s, altrui %s. Livelli annidati: %s.",
+  "commands.portalix.limits.unavailable": "I limiti dei portali richiedono un server dedicato.",
+  "commands.portalix.limits.save_failed": "Impossibile salvare i limiti dei portali. Consulta il registro del server.",
   "commands.portalix.access.unavailable": "Le impostazioni di accesso allo sparaportali non sono disponibili.",
   "commands.portalix.access.save_failed": "Impossibile salvare le impostazioni di accesso allo sparaportali. Consulta il registro del server.",
   "commands.portalix.access.not_trusted": "Questo giocatore non è nell’elenco di chi può usare lo sparaportali.",
@@ -45,6 +48,7 @@
   "options.portalix.own_portal_distance": "Distanza visiva dai propri portali (chunk)",
   "options.portalix.other_portal_distance": "Distanza visiva dai portali altrui (chunk)",
   "options.portalix.preview_limit": "Limite in chunk • Tuoi %s / Altrui %s",
+  "options.portalix.server_limits": "Server • Tuoi %s / Altri %s / Livelli %s",
   "options.portalix.recursion_depth": "Livelli dei portali annidati",
   "options.portalix.portal_ambient_sound": "Suono continuo dei portali",
   "options.portalix.save_error": "Impossibile salvare il file delle impostazioni di Portalix."

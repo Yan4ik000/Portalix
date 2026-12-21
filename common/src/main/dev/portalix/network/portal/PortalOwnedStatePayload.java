@@ -6,6 +6,11 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
+/**
+ * Current portal pair update wrapping {@link PortalStatePayload} with a per-observer ownership
+ * bitmask (blue = bit 0, orange = bit 1). Sent in place of bare {@link PortalStatePayload} when
+ * the client supports it.
+ */
 public record PortalOwnedStatePayload(PortalStatePayload state, int ownedMask) implements CustomPacketPayload {
   public static final Type<PortalOwnedStatePayload> TYPE =
       new Type<>(PortalixMod.id("portals_owned"));
@@ -20,7 +25,7 @@ public record PortalOwnedStatePayload(PortalStatePayload state, int ownedMask) i
   }
 
   @Override
-  public Type<? extends CustomPacketPayload> type() {
+  public Type<PortalOwnedStatePayload> type() {
     return TYPE;
   }
 }
