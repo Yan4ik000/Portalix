@@ -1,6 +1,4 @@
 {
-  "pcf_sha256": "214f4f85355748f8b2e482fba4f483ffe4e6d1b91e07652be295fde6e7a51dd7",
-  "binary_sha256": "1b22a5008c10c91215f5c66061ff24dd84e3afb626d60b9d74c600974536f66d",
   "systems": {
     "portal_projectile_fiber": {
       "max_particles": 128,
@@ -136,9 +134,9 @@
           ],
           "output field": 6,
           "output minimum": [
-            0.25,
-            0.25,
-            0.25
+            0.0,
+            0.0,
+            0.0
           ],
           "output maximum": [
             1.0,
@@ -231,9 +229,9 @@
           ],
           "output field": 6,
           "output minimum": [
-            0.25,
-            0.25,
-            0.25
+            0.0,
+            0.0,
+            0.0
           ],
           "output maximum": [
             1.0,

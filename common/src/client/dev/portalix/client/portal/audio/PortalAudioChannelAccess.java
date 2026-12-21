@@ -1,6 +1,6 @@
 package dev.portalix.client.portal.audio;
 
-import dev.portalix.client.gun.sound.SourcePositionalSound;
+import dev.portalix.client.gun.sound.PositionalGunSound;
 
 public interface PortalAudioChannelAccess {
   PortalSoundVoice portalix$audioVoice();
@@ -11,5 +11,5 @@ public interface PortalAudioChannelAccess {
 
   void portalix$cancelPlayback();
 
-  void portalix$bindSound(SourcePositionalSound sound);
+  void portalix$bindSound(PositionalGunSound sound);
 }

@@ -3,7 +3,7 @@ package dev.portalix.client.mixin.audio;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.audio.Channel;
-import dev.portalix.client.gun.sound.SourcePositionalSound;
+import dev.portalix.client.gun.sound.PositionalGunSound;
 import dev.portalix.client.portal.audio.PortalAudioChannelAccess;
 import dev.portalix.client.portal.audio.PortalSoundVoice;
 import net.minecraft.world.phys.Vec3;
@@ -21,7 +21,7 @@ abstract class PortalAudioChannelMixin implements PortalAudioChannelAccess {
   @Shadow @Final private int source;
   @Unique private PortalSoundVoice portalix$voice;
   @Unique private boolean portalix$cancelled;
-  @Unique private SourcePositionalSound portalix$sound;
+  @Unique private PositionalGunSound portalix$sound;
 
   @Override
   public PortalSoundVoice portalix$audioVoice() {
@@ -44,7 +44,7 @@ abstract class PortalAudioChannelMixin implements PortalAudioChannelAccess {
   }
 
   @Override
-  public void portalix$bindSound(SourcePositionalSound sound) {
+  public void portalix$bindSound(PositionalGunSound sound) {
     portalix$sound = sound;
   }
 

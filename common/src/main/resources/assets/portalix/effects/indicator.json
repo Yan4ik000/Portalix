@@ -22,7 +22,7 @@
   },
   "portalix_top_light_squiggles": {
     "max_particles": 32,
-    "material": "particle\\beam_generic_2_add.vmt",
+    "material": "particle\\beam_generic_2_add",
     "radius": 0.05000000074505806,
     "color": [
       255,
@@ -282,7 +282,7 @@
   },
   "portalix_top_light_ball": {
     "max_particles": 20,
-    "material": "particle\\particle_glow_05_add_15ob.vmt",
+    "material": "particle\\particle_glow_05_add_15ob",
     "radius": 5.0,
     "color": [
       255.0,
@@ -450,7 +450,7 @@
   },
   "portalix_top_light_ring": {
     "max_particles": 8,
-    "material": "particle\\particle_ring_pulled_add_oriented.vmt",
+    "material": "particle\\particle_ring_pulled_add_oriented",
     "radius": 5.0,
     "color": [
       255.0,
@@ -642,7 +642,7 @@
   },
   "portalix_core_glow": {
     "max_particles": 20,
-    "material": "particle\\particle_glow_05_add_15ob.vmt",
+    "material": "particle\\particle_glow_05_add_15ob",
     "radius": 5.0,
     "color": [
       137,
@@ -727,14 +727,14 @@
           1.0
         ],
         "speed_in_local_coordinate_system_min": [
-          0.0,
-          0.0,
-          -12.0
+          0.27777,
+          0.203915,
+          -11.995051
         ],
         "speed_in_local_coordinate_system_max": [
-          0.0,
-          0.0,
-          -12.0
+          0.27777,
+          0.203915,
+          -11.995051
         ],
         "functionName": "Position Within Sphere Random"
       },

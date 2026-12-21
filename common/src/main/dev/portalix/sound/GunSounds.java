@@ -61,14 +61,14 @@ public enum GunSounds {
   }
 
   public float volume(RandomSource random) {
-    return SourceSoundSettings.volume(this, random);
+    return GunSoundSettings.volume(this, random);
   }
 
   public float pitch(RandomSource random) {
-    return SourceSoundSettings.pitch(this, random);
+    return GunSoundSettings.pitch(this, random);
   }
 
   public int soundLevel() {
-    return SourceSoundSettings.soundLevel(this);
+    return GunSoundSettings.soundLevel(this);
   }
 }

@@ -4,7 +4,7 @@ import dev.portalix.sound.GunSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
 
-final class CarryLoopSound extends SourcePositionalSound {
+final class CarryLoopSound extends PositionalGunSound {
   // Loop marker in the original object_use_lp_01.wav, retained by the sound exporter.
   private static final double LOOP_START_TICKS = 192390 * 20.0 / 44100;
 

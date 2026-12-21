@@ -1,11 +1,11 @@
 package dev.portalix.client.particle;
 
 import static dev.portalix.client.particle.ParticleDefinitionReader.scalar;
-import static dev.portalix.client.particle.SourceParticleProgram.*;
+import static dev.portalix.client.particle.PortalParticleProgram.*;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import dev.portalix.item.PortalixVariant;
+import dev.portalix.item.PortalGunVariant;
 import dev.portalix.resource.ModAssetLoader;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,7 +14,7 @@ import java.util.Map;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-public final class SourceParticleSystem {
+public final class PortalParticleSystem {
   private static final Library SYSTEMS =
       new Library(ModAssetLoader.json("/assets/portalix/portals/runtime.json"));
   final List<Collection> collections = new ArrayList<>();
@@ -33,20 +33,21 @@ public final class SourceParticleSystem {
   static final float STEP = 1.0F / 60;
 
   public static void loadResources() {
-    SourceRandomTable.value(0);
+    ParticleRandomTable.value(0);
     PortalNoiseField.sample(0, 0, 0);
+    PortalShotParticleSystem.warmup();
   }
 
-  public SourceParticleSystem(PortalixVariant variant, boolean orange, long identity, double age) {
+  public PortalParticleSystem(PortalGunVariant variant, boolean orange, long identity, double age) {
     this(
         SYSTEMS,
         List.of(orange ? "portal_edge_reverse" : "portal_edge"),
-        SourceParticleColor.portalPalette(variant, orange),
+        ParticleColor.portalPalette(variant, orange),
         (int) (identity ^ (identity >>> 32)),
         age);
   }
 
-  SourceParticleSystem(Library systems, List<String> roots, Vector3f color, int seed, double age) {
+  PortalParticleSystem(Library systems, List<String> roots, Vector3f color, int seed, double age) {
     this.systems = systems;
     this.roots = List.copyOf(roots);
     this.color = new Vector3f(color);
@@ -82,12 +83,12 @@ public final class SourceParticleSystem {
     revision++;
   }
 
-  static SourceParticleSystem closing(PortalixVariant variant, boolean orange, long identity) {
+  static PortalParticleSystem closing(PortalGunVariant variant, boolean orange, long identity) {
     var system =
-        new SourceParticleSystem(
+        new PortalParticleSystem(
             SYSTEMS,
             List.of("portal_close"),
-            SourceParticleColor.portalPalette(variant, orange),
+            ParticleColor.portalPalette(variant, orange),
             (int) (identity ^ (identity >>> 32)),
             0);
     for (Collection collection : system.collections) collection.emit(0);
@@ -175,7 +176,7 @@ public final class SourceParticleSystem {
   static final class Library {
     record Child(String name, float delay) {}
 
-    record Definition(SourceParticleProgram program, List<Child> children) {}
+    record Definition(PortalParticleProgram program, List<Child> children) {}
 
     final Map<String, Definition> definitions;
 
@@ -194,10 +195,10 @@ public final class SourceParticleSystem {
                           entry.get("child").getAsString(),
                           entry.has("delay") ? scalar(entry, "delay") : 0));
                 }
-                SourceParticleProgram program =
+                PortalParticleProgram program =
                     definition.getAsJsonArray("renderers").isEmpty()
                         ? null
-                        : new SourceParticleProgram(definition);
+                        : new PortalParticleProgram(definition);
                 compiled.put(name, new Definition(program, List.copyOf(children)));
               });
       definitions = Map.copyOf(compiled);
@@ -205,9 +206,9 @@ public final class SourceParticleSystem {
   }
 
   static final class Collection {
-    final SourceParticleSystem simulation;
+    final PortalParticleSystem simulation;
     final String name;
-    final SourceParticleProgram program;
+    final PortalParticleProgram program;
     final List<Particle> particles = new ArrayList<>();
     final Vector3f acceleration = new Vector3f();
     final Vector3f nextPosition = new Vector3f();
@@ -234,7 +235,7 @@ public final class SourceParticleSystem {
     }
 
     Collection(
-        SourceParticleSystem simulation, String name, float birth, SourceParticleProgram program) {
+        PortalParticleSystem simulation, String name, float birth, PortalParticleProgram program) {
       this.simulation = simulation;
       this.name = name;
       this.birth = birth;
@@ -243,7 +244,7 @@ public final class SourceParticleSystem {
     }
 
     float random() {
-      return SourceRandomTable.value(simulation.seed + randomIndex++);
+      return ParticleRandomTable.value(simulation.seed + randomIndex++);
     }
 
     float range(float low, float high) {
@@ -251,7 +252,7 @@ public final class SourceParticleSystem {
     }
 
     float random(Particle particle, int offset) {
-      return SourceRandomTable.value(
+      return ParticleRandomTable.value(
           simulation.seed + ((simulation.seed + particle.id) & 4095) + offset);
     }
 

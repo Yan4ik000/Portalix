@@ -1,14 +1,18 @@
 package dev.portalix.client.particle;
 
-final class SourceParticleKinematics {
-  private SourceParticleKinematics() {}
+final class ParticleKinematics {
+  private ParticleKinematics() {}
 
   static float remap(float value, float low, float high, float outLow, float outHigh) {
     if (low == high) return value >= high ? outHigh : outLow;
     return outLow + (outHigh - outLow) * Math.clamp((value - low) / (high - low), 0.0F, 1.0F);
   }
 
-  static float sourceSine(float phase) {
+  /**
+   * Parabolic sine approximation taking {@code phase} in half-turns (period {@code 2.0},
+   * not radians).
+   */
+  static float approxSine(float phase) {
     float magnitude = Math.abs(phase);
     float wave = magnitude - 2.0F * (float) Math.floor(magnitude * 0.5F);
     boolean negative = wave >= 1.0F;
@@ -23,6 +27,7 @@ final class SourceParticleKinematics {
     return start + (end - start) * smooth;
   }
 
+  /** Scales velocity retention using a 30 Hz reference damping rate. */
   public static float momentumScale(float drag, float timestep, float previousTimestep) {
     float remaining = (float) (1.0 - Math.max(0.0F, drag));
     float exponent = (float) StrictMath.log(remaining);

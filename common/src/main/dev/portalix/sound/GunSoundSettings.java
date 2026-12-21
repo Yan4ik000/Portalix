@@ -7,17 +7,17 @@ import java.util.EnumMap;
 import java.util.Map;
 import net.minecraft.util.RandomSource;
 
-public final class SourceSoundSettings {
+public final class GunSoundSettings {
   private static final float MASTER_VOLUME = 0.2F;
   private static final Map<GunSounds, Setting> SETTINGS = load();
 
-  private SourceSoundSettings() {}
+  private GunSoundSettings() {}
 
   private static Map<GunSounds, Setting> load() {
     Map<String, Setting> loaded =
         new Gson()
             .fromJson(
-                ModAssetLoader.json("/assets/portalix/source_sound_settings.json"),
+                ModAssetLoader.json("/assets/portalix/gun_sound_settings.json"),
                 new TypeToken<Map<String, Setting>>() {});
     Map<GunSounds, Setting> settings = new EnumMap<>(GunSounds.class);
     for (GunSounds sound : GunSounds.values()) {
@@ -35,7 +35,7 @@ public final class SourceSoundSettings {
           || !Float.isFinite(setting.pitchMax())
           || setting.pitchMin() <= 0.0F
           || setting.pitchMin() > setting.pitchMax()) {
-        throw new IllegalStateException("Invalid Source sound setting " + sound.id());
+        throw new IllegalStateException("Invalid gun sound setting " + sound.id());
       }
       settings.put(sound, setting);
     }

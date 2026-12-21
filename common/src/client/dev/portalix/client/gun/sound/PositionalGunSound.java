@@ -9,7 +9,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
-public class SourcePositionalSound extends AbstractTickableSoundInstance {
+public class PositionalGunSound extends AbstractTickableSoundInstance {
   private final Minecraft client;
   private final Entity emitter;
   private final int soundLevel;
@@ -18,7 +18,7 @@ public class SourcePositionalSound extends AbstractTickableSoundInstance {
   private int ticks;
   private volatile boolean playbackStarted;
 
-  public SourcePositionalSound(
+  public PositionalGunSound(
       Minecraft client, GunSounds event, Entity emitter, Vec3 position, boolean loop) {
     super(
         event.sound(),

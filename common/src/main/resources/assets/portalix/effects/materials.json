@@ -1,48 +1,48 @@
 {
-  "particle/beam_generic_2_add.vmt": {
-    "texture": "portalix:textures/source_particles/particle/beam_generic_2.png",
+  "particle/beam_generic_2_add": {
+    "texture": "portalix:textures/effects/gun/particle/beam_generic_2.png",
     "overbright": 1.0,
     "noz": false,
     "sheet": {},
     "texture_height": 256
   },
-  "particle/particle_glow_05_add_15ob.vmt": {
+  "particle/particle_glow_05_add_15ob": {
     "texture": "portalix:textures/effects/particle_glow_05.png",
     "overbright": 15.0,
     "noz": false,
     "sheet": {},
     "texture_height": 256
   },
-  "particle/particle_glow_05_add_15ob_noz.vmt": {
+  "particle/particle_glow_05_add_15ob_noz": {
     "texture": "portalix:textures/effects/particle_glow_05.png",
     "overbright": 15.0,
     "noz": true,
     "sheet": {},
     "texture_height": 256
   },
-  "particle/particle_ring_pulled_add_oriented.vmt": {
-    "texture": "portalix:textures/source_particles/particle/particle_ring_pulled.png",
+  "particle/particle_ring_pulled_add_oriented": {
+    "texture": "portalix:textures/effects/gun/particle/particle_ring_pulled.png",
     "overbright": 2.0,
     "noz": false,
     "sheet": {},
     "texture_height": 512
   },
-  "particle/particle_ring_wave_5_add.vmt": {
-    "texture": "portalix:textures/source_particles/particle/particle_ring_wave_5.png",
+  "particle/particle_ring_wave_5_add": {
+    "texture": "portalix:textures/effects/gun/particle/particle_ring_wave_5.png",
     "overbright": 1.0,
     "noz": false,
     "sheet": {},
     "texture_height": 256
   },
-  "particle/particle_flares/aircraft_white.vmt": {
-    "texture": "portalix:textures/source_particles/particle/particle_flares/aircraft_white.png",
+  "particle/particle_flares/aircraft_white": {
+    "texture": "portalix:textures/effects/gun/particle/particle_flares/aircraft_white.png",
     "overbright": 1.0,
     "noz": true,
     "sheet": {},
     "texture_height": 256
   },
-  "particle/electrical_arc/electrical_arc.vmt": {
-    "texture": "portalix:textures/source_particles/particle/electrical_arc/electrical_arc.png",
+  "particle/electrical_arc/electrical_arc": {
+    "texture": "portalix:textures/effects/gun/particle/electrical_arc/electrical_arc.png",
     "overbright": 3.0,
     "noz": false,
     "sheet": {
@@ -109,8 +109,8 @@
     },
     "texture_height": 1024
   },
-  "particle/beam_generic_5_add.vmt": {
-    "texture": "portalix:textures/source_particles/particle/beam_generic_5.png",
+  "particle/beam_generic_5_add": {
+    "texture": "portalix:textures/effects/gun/particle/beam_generic_5.png",
     "overbright": 1.0,
     "noz": false,
     "sheet": {},

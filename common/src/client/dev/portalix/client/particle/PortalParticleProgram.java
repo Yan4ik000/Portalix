@@ -4,13 +4,13 @@ import static dev.portalix.client.particle.ParticleDefinitionReader.name;
 import static dev.portalix.client.particle.ParticleDefinitionReader.operators;
 import static dev.portalix.client.particle.ParticleDefinitionReader.scalar;
 import static dev.portalix.client.particle.ParticleDefinitionReader.vector;
-import static dev.portalix.client.particle.SourceParticleKinematics.remap;
-import static dev.portalix.client.particle.SourceParticleKinematics.sourceSine;
-import static dev.portalix.client.particle.SourceParticleSystem.STEP;
+import static dev.portalix.client.particle.ParticleKinematics.remap;
+import static dev.portalix.client.particle.ParticleKinematics.approxSine;
+import static dev.portalix.client.particle.PortalParticleSystem.STEP;
 
 import com.google.gson.JsonObject;
-import dev.portalix.client.particle.SourceParticleSystem.Collection;
-import dev.portalix.client.particle.SourceParticleSystem.Particle;
+import dev.portalix.client.particle.PortalParticleSystem.Collection;
+import dev.portalix.client.particle.PortalParticleSystem.Particle;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -20,7 +20,13 @@ import java.util.function.Consumer;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-final class SourceParticleProgram {
+/**
+ * Compiled particle simulation program for portal surface effects.
+ *
+ * <p>Operates in the portal-local Z-up coordinate frame (40 units per block horizontally/vertically
+ * in scaled asset space); world-space conversion happens later during vertex generation.
+ */
+final class PortalParticleProgram {
   interface ParticleOperator {
     void accept(Collection collection, Particle particle, int randomOffset);
   }
@@ -68,7 +74,7 @@ final class SourceParticleProgram {
   final Vector3f initialColor;
   final double lifetime;
 
-  SourceParticleProgram(JsonObject definition) {
+  PortalParticleProgram(JsonObject definition) {
     material = definition.get("material").getAsString().replace('\\', '/');
     renderer = compileRenderer(definition.getAsJsonArray("renderers").get(0).getAsJsonObject());
 
@@ -480,7 +486,7 @@ final class SourceParticleProgram {
         float rate = rateMin + (rateMax - rateMin) * collection.random(particle, offset + 1);
         particle.scalar(
             field,
-            particle.scalar(field) + rate * STEP * sourceSine(frequency * t * multiplier + phase),
+            particle.scalar(field) + rate * STEP * approxSine(frequency * t * multiplier + phase),
             false);
       };
     }
@@ -500,7 +506,7 @@ final class SourceParticleProgram {
                     * collection.random(particle, offset + frequencies[axis]);
         particle.position.setComponent(
             axis,
-            particle.position.get(axis) + rate * STEP * sourceSine(frequency * t * multiplier + phase));
+            particle.position.get(axis) + rate * STEP * approxSine(frequency * t * multiplier + phase));
       }
     };
   }
@@ -517,9 +523,9 @@ final class SourceParticleProgram {
           particle.alpha =
               particle.initialAlpha
                   * (life < inEnd
-                      ? SourceParticleKinematics.fade(life, inStart, inEnd, startAlpha, 1)
+                      ? ParticleKinematics.fade(life, inStart, inEnd, startAlpha, 1)
                       : life >= outStart
-                          ? SourceParticleKinematics.fade(life, outStart, outEnd, 1, endAlpha)
+                          ? ParticleKinematics.fade(life, outStart, outEnd, 1, endAlpha)
                           : 1);
           return life >= 1;
         };
@@ -553,14 +559,14 @@ final class SourceParticleProgram {
       case "Movement Basic" -> {
         Vector3f gravity = vector(operator, "gravity");
         float drag = scalar(operator, "drag");
-        float momentum = SourceParticleKinematics.momentumScale(drag, STEP, STEP);
+        float momentum = ParticleKinematics.momentumScale(drag, STEP, STEP);
         yield (collection, particle, randomOffset) -> {
           collection.acceleration.set(gravity);
           for (ParticleForce force : forces) force.add(collection, particle, collection.acceleration);
           for (int axis = 0; axis < 3; axis++)
             collection.nextPosition.setComponent(
                 axis,
-                SourceParticleKinematics.movement(
+                ParticleKinematics.movement(
                     particle.position.get(axis),
                     particle.previous.get(axis),
                     collection.acceleration.get(axis),
@@ -645,7 +651,7 @@ final class SourceParticleProgram {
                       * (float) Math.pow(collection.random(particle, randomOffset), exponent);
           float age = (collection.time - particle.born) / (proportional ? particle.life : 1);
           if (age < duration)
-            particle.alpha = particle.initialAlpha * SourceParticleKinematics.fade(age, 0, duration, 0, 1);
+            particle.alpha = particle.initialAlpha * ParticleKinematics.fade(age, 0, duration, 0, 1);
         };
       }
       case "Alpha Fade In Simple" -> {
@@ -654,7 +660,7 @@ final class SourceParticleProgram {
           float age = collection.time - particle.born, life = age / particle.life;
           float end = proportionalFadeInTime;
           if (life < end)
-            particle.alpha = particle.initialAlpha * SourceParticleKinematics.fade(life, 0, end, 0, 1);
+            particle.alpha = particle.initialAlpha * ParticleKinematics.fade(life, 0, end, 0, 1);
         };
       }
       case "Alpha Fade Out Simple" -> {
@@ -666,7 +672,7 @@ final class SourceParticleProgram {
             particle.alpha =
                 Math.min(
                     particle.alpha,
-                    particle.initialAlpha * SourceParticleKinematics.fade(life, start, 1, 1, 0));
+                    particle.initialAlpha * ParticleKinematics.fade(life, start, 1, 1, 0));
         };
       }
       case "Alpha Fade Out Random" -> {
@@ -681,7 +687,7 @@ final class SourceParticleProgram {
           float t = proportional01 != 0 ? life : age;
           if (t >= limit - duration)
             particle.alpha =
-                particle.initialAlpha * SourceParticleKinematics.fade(t, limit - duration, limit, 1, 0);
+                particle.initialAlpha * ParticleKinematics.fade(t, limit - duration, limit, 1, 0);
         };
       }
       case "Radius Scale" -> {
