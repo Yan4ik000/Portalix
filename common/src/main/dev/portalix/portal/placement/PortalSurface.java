@@ -1,6 +1,7 @@
 package dev.portalix.portal.placement;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.Vectors;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -23,7 +24,7 @@ public final class PortalSurface {
   }
 
   public static Vec3 vector(Direction direction) {
-    return Vec3.atLowerCornerOf(direction.getUnitVec3i());
+    return Vectors.unit(direction);
   }
 
   public static Vec3 up(Direction face, float yaw) {
@@ -34,15 +35,15 @@ public final class PortalSurface {
 
   public static Footprint placementFootprint(PortalEndpoint endpoint) {
     return new Footprint(
-        Direction.getApproximateNearest(endpoint.normal()),
+        Vectors.nearestDirection(endpoint.normal()),
         blocks(PortalRectangle.of(endpoint), endpoint.normal()));
   }
 
   static List<BlockPos> blocks(PortalRectangle rectangle, Vec3 normal) {
     Vec3 backing = rectangle.center().subtract(normal.scale(.5));
-    double x = rectangle.extent(Vec3.X_AXIS);
-    double y = rectangle.extent(Vec3.Y_AXIS);
-    double z = rectangle.extent(Vec3.Z_AXIS);
+    double x = rectangle.extent(Vectors.X_AXIS);
+    double y = rectangle.extent(Vectors.Y_AXIS);
+    double z = rectangle.extent(Vectors.Z_AXIS);
     List<BlockPos> result = new ArrayList<>();
     for (int ix = lower(backing.x, x); ix <= upper(backing.x, x); ix++) {
       for (int iy = lower(backing.y, y); iy <= upper(backing.y, y); iy++) {
@@ -64,7 +65,7 @@ public final class PortalSurface {
   }
 
   static PortalRectangle blockFace(BlockPos block, Vec3 normal) {
-    Vec3 up = Math.abs(normal.y) > .5 ? Vec3.Z_AXIS : Vec3.Y_AXIS;
+    Vec3 up = Math.abs(normal.y) > .5 ? Vectors.Z_AXIS : Vectors.Y_AXIS;
     return new PortalRectangle(
         Vec3.atCenterOf(block).add(normal.scale(.5)), up.cross(normal), up, .5, .5);
   }

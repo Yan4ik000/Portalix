@@ -3,21 +3,29 @@ package dev.portalix.portal.placement;
 import static dev.portalix.portal.placement.PortalSurface.EPSILON;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.Vectors;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 
+/**
+ * Nudges a requested portal placement away from overlapping portals and missing wall support
+ * while staying within {@link PortalSurface#MAX_BUMP_DISTANCE_SQUARED}.
+ */
 final class PortalPlacementSolver {
-  private static final double SOURCE_X = PortalSurface.WIDTH / 64;
-  private static final double SOURCE_Y = PortalSurface.HEIGHT / 112;
+  // Fine placement grid subdividing the standard 1x2 aperture into 64x112 discrete cells.
+  private static final int GRID_CELLS_X = 64;
+  private static final int GRID_CELLS_Y = 112;
+  private static final int MAX_ITERATIONS = 5;
+  private static final double GRID_STEP_X = PortalSurface.WIDTH / GRID_CELLS_X;
+  private static final double GRID_STEP_Y = PortalSurface.HEIGHT / GRID_CELLS_Y;
 
   private record Constraint(Vec3 normal, double distance) {
-    double missing(Vec3 point) {
+    double violation(Vec3 point) {
       return distance - normal.dot(point);
     }
   }
@@ -58,19 +66,20 @@ final class PortalPlacementSolver {
             .toList();
     PortalRectangle shape = PortalRectangle.of(desired);
     Vec3 center = separate(shape, portals);
-    for (int depth = 0; depth <= 5; depth++) {
+    for (int depth = 0; depth <= MAX_ITERATIONS; depth++) {
       if (center.distanceToSqr(desired.center()) > PortalSurface.MAX_BUMP_DISTANCE_SQUARED + EPSILON
-          || !supported(center, desired.normal(), surface)) return Optional.empty();
+          || !hasBackingBlock(center, desired.normal(), surface)) return Optional.empty();
       PortalRectangle rectangle = shape.at(center);
       List<Constraint> constraints = new ArrayList<>(4);
-      int blocked = 0;
+      int blockedCorners = 0;
 
       for (int y : new int[] {1, -1}) {
         for (int x : new int[] {1, -1}) {
+          // Test slightly inset from the outer corner first so grazing contacts register before edges clip.
           Vec3 corner =
               center
-                  .add(shape.right().scale(x * (shape.halfWidth() - 2 * SOURCE_X)))
-                  .add(shape.up().scale(y * (shape.halfHeight() - 2 * SOURCE_Y)));
+                  .add(shape.right().scale(x * (shape.halfWidth() - 2 * GRID_STEP_X)))
+                  .add(shape.up().scale(y * (shape.halfHeight() - 2 * GRID_STEP_Y)));
           var contact = trace(center, corner, desired.normal(), portals, surface);
 
           if (contact == null)
@@ -84,7 +93,7 @@ final class PortalPlacementSolver {
                     portals,
                     surface);
           if (contact != null) {
-            blocked++;
+            blockedCorners++;
             constraints.add(
                 new Constraint(
                     contact.normal(),
@@ -93,7 +102,7 @@ final class PortalPlacementSolver {
           }
         }
       }
-      if (blocked == 0) {
+      if (blockedCorners == 0) {
         if (PortalSurface.blocks(rectangle, desired.normal()).stream()
                 .anyMatch(p -> !surface.test(p))
             || portals.stream().anyMatch(rectangle::overlaps)) return Optional.empty();
@@ -106,10 +115,12 @@ final class PortalPlacementSolver {
                 desired.width(),
                 desired.height()));
       }
-      Vec3 shift = project(constraints);
+      Vec3 shift = minimumDisplacement(constraints);
       if (shift == null) {
-        if (blocked == 4) return Optional.empty();
+        if (blockedCorners == 4) return Optional.empty();
 
+        // Opposed contacts (e.g. a narrow alcove) cannot be resolved along either normal;
+        // try sliding sideways along the wall tangent toward the open side instead.
         Constraint opposed = null;
         for (int i = 0; i < constraints.size() && opposed == null; i++) {
           for (int j = i + 1; j < constraints.size(); j++) {
@@ -150,18 +161,17 @@ final class PortalPlacementSolver {
     Vec3 center = shape.center();
     for (PortalRectangle other : portals) {
       Vec3 delta = center.subtract(other.center());
-      float dx = (float) (delta.dot(shape.right()) / SOURCE_X);
-      float dy = (float) (delta.dot(shape.up()) / SOURCE_Y);
-      float distance = (float) Math.sqrt(dx * dx);
-      float direction = distance < 1 ? -1 : dx * (1 / (distance + Math.ulp(1F)));
+      float dx = (float) (delta.dot(shape.right()) / GRID_STEP_X);
+      float dy = (float) (delta.dot(shape.up()) / GRID_STEP_Y);
+      float distance = Math.abs(dx);
+      // Prefer shifting left when centers nearly align (within one grid cell).
+      float direction = distance < 1 ? -1 : Math.copySign(1.0F, dx);
       if (Math.abs(shape.up().dot(other.up())) > 1 - EPSILON) {
-
-        if (distance < 64 && Math.sqrt(dy * dy) < 112) {
-          float next = dx + direction * (64 - distance + 1);
-          center = center.add(shape.right().scale(next * SOURCE_X - delta.dot(shape.right())));
+        if (distance < GRID_CELLS_X && Math.abs(dy) < GRID_CELLS_Y) {
+          float next = dx + direction * (GRID_CELLS_X - distance + 1);
+          center = center.add(shape.right().scale(next * GRID_STEP_X - delta.dot(shape.right())));
         }
       } else if (shape.at(center).overlaps(other)) {
-
         Vec3 movement = shape.right().scale(Math.signum(direction));
         double exit = Double.POSITIVE_INFINITY;
         for (Vec3 axis : shape.axes(other)) {
@@ -171,13 +181,14 @@ final class PortalPlacementSolver {
           exit =
               Math.min(exit, (reach - Math.copySign(1, speed) * delta.dot(axis)) / Math.abs(speed));
         }
-        center = center.add(movement.scale(exit + SOURCE_X));
+        center = center.add(movement.scale(exit + GRID_STEP_X));
       }
     }
     return center;
   }
 
-  private static Vec3 project(List<Constraint> constraints) {
+  /** Finds the shortest displacement satisfying all contact half-space constraints, or null if infeasible. */
+  private static Vec3 minimumDisplacement(List<Constraint> constraints) {
     Vec3 best = null;
     for (int i = 0; i < constraints.size(); i++) {
       Constraint a = constraints.get(i);
@@ -200,10 +211,10 @@ final class PortalPlacementSolver {
   }
 
   private static boolean satisfies(Vec3 point, List<Constraint> constraints) {
-    return constraints.stream().allMatch(c -> c.missing(point) <= EPSILON);
+    return constraints.stream().allMatch(c -> c.violation(point) <= EPSILON);
   }
 
-  private static boolean supported(Vec3 center, Vec3 normal, Predicate<BlockPos> surface) {
+  private static boolean hasBackingBlock(Vec3 center, Vec3 normal, Predicate<BlockPos> surface) {
     Vec3 backing = center.subtract(normal.scale(.5));
 
     for (BlockPos block :
@@ -240,7 +251,7 @@ final class PortalPlacementSolver {
               .traceBoundary(
                   start,
                   end,
-                  outward -> surface.test(cell.relative(Direction.getApproximateNearest(outward))));
+                  outward -> surface.test(cell.relative(Vectors.nearestDirection(outward))));
       if (hit != null && (first == null || hit.fraction() < first.fraction())) first = hit;
     }
     for (PortalRectangle portal : portals) {

@@ -2,16 +2,18 @@ package dev.portalix.server;
 
 import dev.portalix.api.PortalColor;
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.gun.GunFireTiming;
 import dev.portalix.gun.GunMuzzle;
-import dev.portalix.item.PortalixIdentity;
-import dev.portalix.item.PortalixVariant;
+import dev.portalix.item.PortalGunIdentity;
+import dev.portalix.item.PortalGunVariant;
 import dev.portalix.network.ModNetworking;
 import dev.portalix.network.gun.GunEventKind;
 import dev.portalix.network.gun.GunShotPayload;
 import dev.portalix.network.gun.PortalImpactPayload;
 import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.placement.BlockPortalPlacement;
+import dev.portalix.portal.placement.PortalSurface;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.server.portal.GunPortalRegistry;
 import java.util.ArrayList;
@@ -56,7 +58,7 @@ final class PortalShotManager {
   void synchronize(ServerPlayer observer, boolean force) {
     for (var pending : pendingShots) {
       if (!revoked(pending)
-          && observer.level() == pending.level
+          && ServerLevels.of(observer) == pending.level
           && (observes(observer, pending.shot.start(), pending.range * pending.range)
               || observes(observer, pending.shot.end(), pending.range * pending.range))
           && ModNetworking.canPlayerReceive(observer, GunShotPayload.TYPE)) {
@@ -73,14 +75,14 @@ final class PortalShotManager {
   }
 
   void fire(ServerPlayer player, boolean orange) {
-    MinecraftServer server = player.level().getServer();
+    ServerLevel level = ServerLevels.of(player);
+    MinecraftServer server = level.getServer();
     int viewDistance =
         player.requestedViewDistance() > 0
             ? player.requestedViewDistance()
             : server.getPlayerList().getViewDistance();
     double maxRange = viewDistance * 16.0 * 0.9;
 
-    ServerLevel level = player.level();
     var pose = PortalEyePose.sample(player);
     Vec3 eye = pose.position();
     Vec3 look = pose.forward();
@@ -108,7 +110,7 @@ final class PortalShotManager {
             level.getGameTime(),
             travelTicks,
             sequence,
-            PortalixVariant.of(player.getMainHandItem()));
+            PortalGunVariant.of(player.getMainHandItem()));
 
     double trackingRangeSqr = maxRange * maxRange;
     Set<UUID> audience = new HashSet<>();
@@ -124,7 +126,7 @@ final class PortalShotManager {
         new PendingShot(
             server.getTickCount() + travelTicks,
             player.getUUID(),
-            PortalixIdentity.ensure(player.getMainHandItem()),
+            PortalGunIdentity.ensure(player.getMainHandItem()),
             level,
             color,
             player.getYRot(),
@@ -143,7 +145,7 @@ final class PortalShotManager {
       if (player == null
           || !player.isAlive()
           || player.isSpectator()
-          || player.level() != pending.level
+          || ServerLevels.of(player) != pending.level
           || !canResolve(player, pending)) {
         iterator.remove();
         continue;
@@ -174,7 +176,7 @@ final class PortalShotManager {
             pending.shot.start(),
             placement.map(PortalEndpoint::center).orElse(pending.hit.getLocation()),
             placement.map(PortalEndpoint::normal)
-                .orElseGet(() -> Vec3.atLowerCornerOf(pending.hit.getDirection().getUnitVec3i())),
+                .orElseGet(() -> PortalSurface.vector(pending.hit.getDirection())),
             pending.color == PortalColor.ORANGE,
             placed,
             pending.level.getGameTime(),
