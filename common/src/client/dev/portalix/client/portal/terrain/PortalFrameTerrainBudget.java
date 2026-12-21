@@ -1,5 +1,6 @@
 package dev.portalix.client.portal.terrain;
 
+import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -13,7 +14,9 @@ import net.minecraft.client.renderer.LevelRenderer;
 
 public final class PortalFrameTerrainBudget {
   private static long frame;
+  // Unallocated portion of this frame's preparation budget (nanoseconds).
   private static long availableNanos;
+  // Global remaining nanoseconds for this frame, which may go negative after an overrun.
   private static long remainingNanos;
   private static int unclaimedViews;
   private static boolean remoteWork;
@@ -29,10 +32,11 @@ public final class PortalFrameTerrainBudget {
     frame++;
     long duration = previousFrameAt == 0 ? client.getFrameTimeNs() : now - previousFrameAt;
     previousFrameAt = now;
-    duration = Math.clamp(duration, 1_000_100L, 100_000_000L);
+    // Clamp frame intervals to [1 ms, 100 ms] so stalls and micro-frames do not skew the EMA.
+    duration = Math.clamp(duration, 1_000_000L, 100_000_000L);
     averageFrameNanos = averageFrameNanos == 0 ? duration
         : averageFrameNanos + (long) ((duration - averageFrameNanos) * .05);
-    int fps = client.getFramerateLimitTracker().getFramerateLimit();
+    int fps = MinecraftRenderAccess.frameRateLimit(client);
     if (refreshRate > 0) fps = fps > 0 ? Math.min(fps, refreshRate) : refreshRate;
     // Like Sodium's upload allowance, preparation receives a tenth of the target frame.
     long targetNanos = fps > 0 && fps < Options.UNLIMITED_FRAMERATE_CUTOFF

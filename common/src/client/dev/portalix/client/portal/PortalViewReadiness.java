@@ -24,7 +24,7 @@ public final class PortalViewReadiness {
   private PortalViewReadiness() {}
 
   public static void register() {
-    PortalTraversalReadiness.setClientReadiness((entity, link) -> ready(link));
+    PortalTraversalReadiness.setClientReadiness((entity, link) -> checkAndNotifyReady(link));
   }
 
   public static void registerNetworking(ClientNetworking.Registration registration) {
@@ -35,7 +35,14 @@ public final class PortalViewReadiness {
     });
   }
 
-  public static boolean ready(PortalLink link) {
+  /**
+   * Returns whether {@code link} is confirmed ready for traversal.
+   *
+   * <p>If the exit core chunks are already loaded and not yet registered, this also records
+   * the link and notifies the server (sending {@link PortalViewStatusPayload} when supported,
+   * or the legacy {@link PortalViewReadyPayload} otherwise).
+   */
+  public static boolean checkAndNotifyReady(PortalLink link) {
     var level = Minecraft.getInstance().level;
     var registration = level == null ? null : notifyIfLoaded(level, link);
     return registration != null && registration.confirmed;

@@ -3,6 +3,7 @@ package dev.portalix.server.portal;
 import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.PortalViewTransition;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -20,71 +21,120 @@ final class PortalWarmTerrain {
   private final Long2ObjectOpenHashMap<Departure> columns = new Long2ObjectOpenHashMap<>();
   private final ArrayList<Departure> departures = new ArrayList<>();
 
+  private final LongConsumer acquire;
+  private final LongPredicate canRelease;
+  private final LongConsumer release;
+  private int capacity;
+
+  PortalWarmTerrain(LongConsumer acquire, LongPredicate canRelease, LongConsumer release) {
+    this.acquire = acquire;
+    this.canRelease = canRelease;
+    this.release = release;
+  }
+
   boolean contains(long column) {
     return columns.containsKey(column);
   }
 
-  void crossed(ChunkPos source, ChunkPos target, ChunkTrackingView primary, int limit,
+  void crossed(ChunkPos source, ChunkPos target, ChunkTrackingView primary, int viewDistanceLimit,
       int sourceRadius, int returnRadius, int arrivalRadius, long tick,
-      LongSet delivered, LongPredicate current, LongConsumer acquire) {
-    // On the first distant crossing, every acquired column belongs to the disjoint departure view.
-    boolean revisit = !columns.isEmpty() || source.getChessboardDistance(target) <= 2 * (limit + 1);
-    capture(source, primary, limit, sourceRadius, returnRadius, tick, delivered, current, acquire);
-    if (revisit && !source.equals(target) && !columns.isEmpty())
-      capture(target, ChunkTrackingView.EMPTY, limit, arrivalRadius, arrivalRadius, tick, columns.keySet(), current, acquire);
+      LongSet delivered, LongPredicate stillEligible) {
+    boolean revisit = !columns.isEmpty() || source.getChessboardDistance(target) <= 2 * (viewDistanceLimit + 1);
+    // Claim every current column before considering eviction. An older view cannot
+    // spend the space needed by the view that just became the return portal.
+    capture(source, primary, viewDistanceLimit, sourceRadius, returnRadius, tick, delivered, stillEligible);
+    int width = 2 * viewDistanceLimit + 3;
+    capacity = width * width;
+    if (revisit && !source.equals(target) && !columns.isEmpty()) {
+      // These columns bridge the delayed primary subscription at the destination.
+      capacity += capture(target, ChunkTrackingView.EMPTY, viewDistanceLimit, arrivalRadius, arrivalRadius,
+          tick, columns.keySet(), stillEligible);
+    }
+    departures.removeIf(old -> old.columns.isEmpty());
+    trimHistory(tick);
   }
 
-  private void capture(ChunkPos center, ChunkTrackingView primary, int limit, int sourceRadius, int previewRadius,
-      long tick, LongSet delivered, LongPredicate current, LongConsumer acquire) {
-    Departure departure = null;
-    for (var existing : departures)
-      if (existing.center.equals(center)) {
-        departure = existing;
-        break;
-      }
-    if (departure == null) departure = new Departure(center);
-    departure.tick = tick;
-    departure.radius = departure.remaining;
-    departure.previewRadius = previewRadius;
-    // A chain of crossings shares the capacity of one extra primary view.
-    int width = 2 * limit + 3;
+  private int capture(ChunkPos center, ChunkTrackingView primary, int viewDistanceLimit, int sourceRadius,
+      int previewRadius, long tick, LongSet delivered, LongPredicate stillEligible) {
+    var departure = new Departure(center, tick, previewRadius);
+    // The last published player view may be offset from the aperture. In a multi-hop
+    // move it may instead belong to a different region altogether.
+    boolean primaryHere = primary.contains(center);
     var keys = delivered.iterator();
     while (keys.hasNext()) {
       long key = keys.nextLong();
       int x = ChunkPos.getX(key), z = ChunkPos.getZ(key);
-      if (!ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), limit, x, z, true)) continue;
+      boolean tracked = primary.contains(x, z);
+      if (!(primaryHere && tracked)
+          && !ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), viewDistanceLimit, x, z, true))
+        continue;
       var previous = columns.get(key);
-      if (previous == null && (columns.size() >= width * width || !primary.contains(x, z)
-          && !ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), sourceRadius, x, z, true))) continue;
-      if (!current.test(key)) continue;
+      if (previous == null && !tracked
+          && !ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), sourceRadius, x, z, true))
+        continue;
+      if (!stillEligible.test(key)) continue;
       if (previous == null) acquire.accept(key);
-      else retiring.remove(key);
-      if (previous != departure) {
-        if (previous != null) previous.columns.remove(key);
-        columns.put(key, departure);
+      else {
+        retiring.remove(key);
+        previous.columns.remove(key);
       }
-      departure.columns.add(key);
-      while (!ChunkTrackingView.isWithinDistance(ChunkPositions.x(center), ChunkPositions.z(center), departure.radius, x, z, true))
-        departure.radius++;
+      pin(departure, key);
     }
-    departure.remaining = departure.radius;
-    if (!departure.columns.isEmpty() && !departures.contains(departure)) departures.add(departure);
-    departures.removeIf(old -> old.columns.isEmpty());
+    departure.remainingRadius = departure.radius;
+    if (!departure.columns.isEmpty()) departures.add(departure);
+    return departure.columns.size();
   }
 
-  void advance(long tick, int limit, LongPredicate canRelease, LongConsumer release) {
+  private void pin(Departure departure, long key) {
+    columns.put(key, departure);
+    departure.columns.add(key);
+    while (!ChunkTrackingView.isWithinDistance(ChunkPositions.x(departure.center), ChunkPositions.z(departure.center),
+        departure.radius, ChunkPos.getX(key), ChunkPos.getZ(key), true)) departure.radius++;
+  }
+
+  private void trimHistory(long tick) {
+    if (columns.size() <= capacity) return;
+    // A chain can briefly contain multiple views still inside their mandatory hold.
+    // Drain expired history first, oldest view first and from its outside in.
+    int excess = columns.size() - capacity - retiring.size();
+    if (excess > 0) {
+      var views = departures.iterator();
+      while (views.hasNext() && excess > 0) {
+        var old = views.next();
+        if (tick - old.tick < PortalViewTransition.LOAD_DELAY_TICKS) break;
+        if (old.columns.size() <= excess) {
+          excess -= old.columns.size();
+          retiring.addAll(old.columns);
+          old.columns.clear();
+          views.remove();
+        } else {
+          var outer = new LongArrayList(old.columns);
+          outer.sort((long a, long b) -> Integer.compare(old.distanceSquared(b), old.distanceSquared(a)));
+          for (int i = 0; i < excess; i++) {
+            long key = outer.getLong(i);
+            old.columns.remove(key);
+            retiring.add(key);
+          }
+          break;
+        }
+      }
+    }
+    drain(columns.size() - capacity);
+  }
+
+  void advance(long tick, int limit) {
     if (columns.isEmpty()) return;
     var views = departures.iterator();
     while (views.hasNext()) {
       var departure = views.next();
       long elapsed = tick - departure.tick;
+      if (elapsed < PortalViewTransition.LOAD_DELAY_TICKS) break;
       int preview = Math.min(departure.previewRadius, limit);
       int radius = Math.min(departure.radius, (int) Math.ceil(
           PortalViewTransition.retainedRadius(departure.radius, elapsed, preview, limit)));
-      if (elapsed >= PortalViewTransition.LOAD_DELAY_TICKS && radius <= preview)
-        radius = 0;
-      if (radius >= departure.remaining) continue;
-      departure.remaining = radius;
+      if (radius <= preview) radius = 0;
+      if (radius >= departure.remainingRadius) continue;
+      departure.remainingRadius = radius;
       var remaining = departure.columns.iterator();
       while (remaining.hasNext()) {
         long key = remaining.nextLong();
@@ -95,9 +145,14 @@ final class PortalWarmTerrain {
       }
       if (departure.columns.isEmpty()) views.remove();
     }
-    if (tick == lastRelease || retiring.isEmpty()) return;
+    if (tick == lastRelease) return;
     lastRelease = tick;
-    int budget = Math.min(RELEASES_PER_TICK, retiring.size());
+    if (columns.size() > capacity) trimHistory(tick);
+    else drain(RELEASES_PER_TICK);
+  }
+
+  private void drain(int budget) {
+    budget = Math.min(budget, retiring.size());
     for (int i = 0; i < budget; i++) {
       long key = retiring.removeFirstLong();
       if (!canRelease.test(key)) {
@@ -109,12 +164,12 @@ final class PortalWarmTerrain {
     }
   }
 
-  void clear(LongConsumer release) {
+  void clear(LongConsumer onRelease) {
     var keys = columns.keySet().iterator();
     while (keys.hasNext()) {
       long key = keys.nextLong();
       keys.remove();
-      release.accept(key);
+      onRelease.accept(key);
     }
     retiring.clear();
     departures.clear();
@@ -122,14 +177,22 @@ final class PortalWarmTerrain {
 
   private static final class Departure {
     final ChunkPos center;
-    long tick;
+    final long tick;
     final LongOpenHashSet columns = new LongOpenHashSet();
+    final int previewRadius;
     int radius;
-    int remaining;
-    int previewRadius;
+    int remainingRadius;
 
-    Departure(ChunkPos center) {
+    Departure(ChunkPos center, long tick, int previewRadius) {
       this.center = center;
+      this.tick = tick;
+      this.previewRadius = previewRadius;
+    }
+
+    int distanceSquared(long key) {
+      int x = ChunkPos.getX(key) - ChunkPositions.x(center);
+      int z = ChunkPos.getZ(key) - ChunkPositions.z(center);
+      return x * x + z * z;
     }
   }
 }

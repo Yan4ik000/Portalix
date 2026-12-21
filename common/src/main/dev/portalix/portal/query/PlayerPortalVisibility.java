@@ -2,6 +2,7 @@ package dev.portalix.portal.query;
 
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.compat.minecraft.ChunkPositions;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.network.portal.PortalViewStatusPayload;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalViewLimits;
@@ -157,7 +158,7 @@ public final class PlayerPortalVisibility {
   public PortalChunkObservers chunkPriorities(ServerPlayer player) {
     var view = player.getChunkTrackingView();
     var center = player.chunkPosition();
-    var level = player.level();
+    var level = ServerLevels.of(player);
     if (priorities == null || priorityLevel != level || !view.equals(priorityView)
         || !center.equals(priorityCenter)) {
       priorities = PortalChunkObservers.create(player, this);

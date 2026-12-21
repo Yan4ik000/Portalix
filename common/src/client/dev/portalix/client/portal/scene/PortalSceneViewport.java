@@ -4,9 +4,34 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 
-record PortalSceneViewport(int x, int y, int width, int height, int screenWidth, int screenHeight) {
+record PortalSceneViewport(
+    int x, int y, int width, int height, int screenWidth, int screenHeight, int recursionDepth) {
+  private static final int TILE = 64;
+  private static final int TARGET_TILE = 32;
+
+  static PortalSceneViewport full(int width, int height) {
+    return new PortalSceneViewport(0, 0, width, height, width, height, 0);
+  }
+
+  static float resolutionScale(int recursionDepth) {
+    return switch (recursionDepth) {
+      case 0 -> 1.0F;
+      case 1 -> 0.75F;
+      case 2 -> 0.625F;
+      default -> 0.5F;
+    };
+  }
+
+  int targetWidth() {
+    return targetDimension(width, screenWidth, resolutionScale(recursionDepth));
+  }
+
+  int targetHeight() {
+    return targetDimension(height, screenHeight, resolutionScale(recursionDepth));
+  }
+
   boolean isFullScreen() {
-    return x == 0 && y == 0 && width == screenWidth && height == screenHeight;
+    return recursionDepth == 0 && x == 0 && y == 0 && width == screenWidth && height == screenHeight;
   }
 
   static Matrix4f cullingProjection(
@@ -25,32 +50,71 @@ record PortalSceneViewport(int x, int y, int width, int height, int screenWidth,
   }
 
   static PortalSceneViewport of(PortalScreenVisibility.Bounds bounds, int width, int height) {
-    int x = Math.max(0, (int) Math.floor((bounds.left() + 1) * .5 * width - 1));
-    int y = Math.max(0, (int) Math.floor((bounds.bottom() + 1) * .5 * height - 1));
-    int right = Math.min(width, (int) Math.ceil((bounds.right() + 1) * .5 * width + 1));
-    int top = Math.min(height, (int) Math.ceil((bounds.top() + 1) * .5 * height + 1));
-    int w = Math.min(width, ((Math.max(1, right - x) + 63) / 64) * 64);
-    int h = Math.min(height, ((Math.max(1, top - y) + 63) / 64) * 64);
-    return new PortalSceneViewport(
-        Math.min(x, width - w), Math.min(y, height - h), w, h, width, height);
+    return of(bounds, width, height, 0);
   }
 
-  PortalSceneViewport retainSize(int previousWidth, int previousHeight) {
+  static PortalSceneViewport of(
+      PortalScreenVisibility.Bounds bounds, int width, int height, int recursionDepth) {
+    float scale = resolutionScale(recursionDepth);
+    // Keep at least one target texel around the bounds so linear filtering never samples outside.
+    int pad = Math.max(1, (int) Math.ceil(1.0 / scale));
+    int x = Math.max(0, (int) Math.floor((bounds.left() + 1) * .5 * width - pad));
+    int y = Math.max(0, (int) Math.floor((bounds.bottom() + 1) * .5 * height - pad));
+    int right = Math.min(width, (int) Math.ceil((bounds.right() + 1) * .5 * width + pad));
+    int top = Math.min(height, (int) Math.ceil((bounds.top() + 1) * .5 * height + pad));
+    int w = Math.min(width, Math.ceilDiv(Math.max(1, right - x), TILE) * TILE);
+    int h = Math.min(height, Math.ceilDiv(Math.max(1, top - y), TILE) * TILE);
+    return new PortalSceneViewport(
+        Math.min(x, width - w), Math.min(y, height - h), w, h, width, height, recursionDepth);
+  }
+
+  PortalSceneViewport retainSize(int previousTargetWidth, int previousTargetHeight) {
+    float scale = resolutionScale(recursionDepth);
+    int previousWidth = Math.round(previousTargetWidth / scale);
+    int previousHeight = Math.round(previousTargetHeight / scale);
     int w = allocationSize(width, previousWidth, screenWidth);
     int h = allocationSize(height, previousHeight, screenHeight);
+    // At the last growth step, reuse the main view's frame graph attachments instead of
+    // allocating a second large set for the short interval before the portal fills the screen.
+    if (recursionDepth == 0
+        && previousWidth >= TILE && previousHeight >= TILE
+        && (w != previousWidth || h != previousHeight)
+        && (w == screenWidth || h == screenHeight)
+        && (long) w * h * 2 > (long) screenWidth * screenHeight) {
+      w = screenWidth;
+      h = screenHeight;
+    }
     return new PortalSceneViewport(
         Math.min(x, screenWidth - w),
         Math.min(y, screenHeight - h),
         w,
         h,
         screenWidth,
-        screenHeight);
+        screenHeight,
+        recursionDepth);
+  }
+
+  private static int targetDimension(int screenSize, int maximum, float scale) {
+    if (scale >= 1.0F) return screenSize;
+    int scaled = Math.round(screenSize * scale);
+    return Math.min(maximum, Math.ceilDiv(Math.max(1, scaled), TARGET_TILE) * TARGET_TILE);
   }
 
   private static int allocationSize(int required, int previous, int maximum) {
-    if (required > previous) return Math.min(maximum, Math.max(required, previous * 2));
-    if (required <= previous / 4) return Math.min(maximum, Integer.highestOneBit(required) * 2);
-    return Math.min(maximum, previous);
+    // A new view may stay still, so allocate only the visible tiles at first.
+    if (previous < TILE) return required;
+    if (required <= previous && previous <= required * 2) return Math.min(previous, maximum);
+
+    // The frame graph can reuse attachments only at identical dimensions. Work
+    // down from the main target so growing views share sizes and eventually
+    // reuse the main view's attachments. Round each step down to whole tiles.
+    int size = maximum;
+    while (size > required) {
+      int smaller = size * 2 / 3 / TILE * TILE;
+      if (smaller < required) break;
+      size = smaller;
+    }
+    return size;
   }
 
   Matrix4f projection(Matrix4fc original) {

@@ -2,6 +2,7 @@ package dev.portalix.world.chunk;
 
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.compat.minecraft.ChunkPositions;
+import dev.portalix.compat.minecraft.LevelHeights;
 import dev.portalix.portal.PortalViewLimits;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.query.PlayerPortalVisibility;
@@ -9,7 +10,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.function.LongFunction;
 import java.util.function.LongToIntFunction;
+import java.util.function.LongUnaryOperator;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.server.level.ServerPlayer;
@@ -65,23 +68,40 @@ public final class PortalChunkObservers {
           cone(observer.eye(), exit)));
     }
     return new PortalChunkObservers(List.copyOf(positions), List.copyOf(critical), demands, player.getChunkTrackingView(),
-        player.level().getMinY(), player.level().getMaxY());
+        LevelHeights.minY(player.level()), LevelHeights.maxY(player.level()));
   }
 
   public static LongToIntFunction loadingPriorities(List<PortalChunkObservers> observers) {
-    return new LongToIntFunction() {
+    var nearby = byRegion(observers);
+    return position -> {
+      int tier = 4;
+      for (var observer : nearby.apply(position)) {
+        tier = Math.min(tier, observer.tier(position, 1));
+        if (tier == 0) break;
+      }
+      return tier;
+    };
+  }
+
+  public static LongUnaryOperator previewPriorities(List<PortalChunkObservers> observers) {
+    if (observers.size() == 1) return observers.getFirst()::priority;
+    var nearby = byRegion(observers);
+    return position -> {
+      long best = Long.MAX_VALUE;
+      for (var observer : nearby.apply(position)) best = Math.min(best, observer.priority(position));
+      return best;
+    };
+  }
+
+  private static LongFunction<List<PortalChunkObservers>> byRegion(List<PortalChunkObservers> observers) {
+    return new LongFunction<>() {
       private Long2ObjectOpenHashMap<List<PortalChunkObservers>> regions;
 
       @Override
-      public int applyAsInt(long position) {
+      public List<PortalChunkObservers> apply(long position) {
         if (regions == null) regions = loadingRegions(observers);
         var nearby = regions.get(region(ChunkPos.getX(position), ChunkPos.getZ(position)));
-        int tier = 4;
-        if (nearby != null) for (var observer : nearby) {
-          tier = Math.min(tier, observer.tier(position, 1));
-          if (tier == 0) break;
-        }
-        return tier;
+        return nearby == null ? List.of() : nearby;
       }
     };
   }

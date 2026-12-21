@@ -19,7 +19,10 @@ import org.joml.Quaternionfc;
 import org.jspecify.annotations.Nullable;
 
 final class PortalScenePlanner {
-  private final PortalScreenVisibility visibility = new PortalScreenVisibility();
+  static final double MIN_RECURSIVE_DIMENSION = 4.0;
+  static final double MIN_RECURSIVE_AREA = 64.0;
+
+  private final PortalScreenVisibility visibility;
   private final ResourceKey<Level> dimension;
   private final ToIntFunction<PortalLink> previewRadius;
   private final Vec3 rootOrigin;
@@ -30,12 +33,16 @@ final class PortalScenePlanner {
   private final Matrix4f viewEffects;
   private final double rangeSquared;
   private final Predicate<PortalEndpoint> primaryVisible;
+  private final int screenWidth;
+  private final int screenHeight;
 
   private PortalScenePlanner(
-      ResourceKey<Level> dimension, Quaternionfc rootOrientation, Matrix4fc projection,
+      PortalScreenVisibility visibility, ResourceKey<Level> dimension, Quaternionfc rootOrientation, Matrix4fc projection,
       Matrix4fc modelView, BiFunction<Vec3, Double, List<PortalLink>> links, double range,
       Predicate<PortalEndpoint> primaryVisible,
-      Vec3 rootOrigin, @Nullable PortalLink cameraView, ToIntFunction<PortalLink> previewRadius) {
+      Vec3 rootOrigin, @Nullable PortalLink cameraView, ToIntFunction<PortalLink> previewRadius,
+      int screenWidth, int screenHeight) {
+    this.visibility = visibility;
     this.dimension = dimension;
     this.previewRadius = previewRadius;
     this.cameraView = cameraView;
@@ -46,15 +53,19 @@ final class PortalScenePlanner {
     viewEffects = new Matrix4f(modelView).rotate(rootOrientation);
     rangeSquared = range * range;
     this.primaryVisible = primaryVisible;
+    this.screenWidth = screenWidth;
+    this.screenHeight = screenHeight;
   }
 
   static List<View> plan(
-      ResourceKey<Level> dimension, Vec3 rootPosition, Quaternionfc rootOrientation, Matrix4fc projection,
+      PortalScreenVisibility visibility, ResourceKey<Level> dimension, Vec3 rootPosition,
+      Quaternionfc rootOrientation, Matrix4fc projection,
       Matrix4fc modelView, BiFunction<Vec3, Double, List<PortalLink>> links, double range,
       Predicate<PortalEndpoint> primaryVisible, int recursionDepth,
-      Vec3 rootOrigin, @Nullable PortalLink cameraView, ToIntFunction<PortalLink> previewRadius) {
-    return new PortalScenePlanner(dimension, rootOrientation, projection, modelView, links, range,
-        primaryVisible, rootOrigin, cameraView, previewRadius)
+      Vec3 rootOrigin, @Nullable PortalLink cameraView, ToIntFunction<PortalLink> previewRadius,
+      int screenWidth, int screenHeight) {
+    return new PortalScenePlanner(visibility, dimension, rootOrientation, projection, modelView, links, range,
+        primaryVisible, rootOrigin, cameraView, previewRadius, screenWidth, screenHeight)
         .plan(rootPosition, rootOrientation, modelView, recursionDepth);
   }
 
@@ -62,15 +73,20 @@ final class PortalScenePlanner {
     var views = new ArrayList<View>();
     var parents = new ArrayList<View>();
     collectViews(List.of(), rootPosition, rootOrientation, modelView, PortalScreenVisibility.SCREEN, parents, views);
+    if (parents.isEmpty()) return views;
+    if (recursionDepth == 0 && views.isEmpty()) return parents;
     views.addAll(0, parents);
+    if (recursionDepth == 0) return views;
     var childView = new Matrix4f();
+    var inverse = new Quaternionf();
     for (int depth = 1; depth <= recursionDepth && !parents.isEmpty(); depth++) {
       var children = new ArrayList<View>();
       for (var parent : parents) {
-        childView.rotation(new Quaternionf(parent.orientation()).conjugate()).mulLocal(viewEffects);
+        childView.rotation(inverse.set(parent.orientation()).conjugate()).mulLocal(viewEffects);
         collectViews(parent.path(), parent.position(), parent.orientation(),
             childView, parent.bounds(), children, views);
       }
+      if (children.isEmpty()) break;
       views.addAll(0, children);
       parents = children;
     }
@@ -82,11 +98,12 @@ final class PortalScenePlanner {
       PortalScreenVisibility.Bounds parentBounds, List<View> visible, List<View> hidden) {
     var origin = path.isEmpty() ? rootOrigin : PortalViewLimits.origin(path.getLast().exit().endpoint());
     var viewThrough = path.isEmpty() ? cameraView : path.getLast();
-    int radius = viewThrough == null ? 0 : previewRadius.applyAsInt(viewThrough);
+    int radius = viewThrough == null ? 0
+        : PortalViewHorizon.recursiveRadius(previewRadius.applyAsInt(viewThrough), Math.max(0, path.size() - 1));
     var candidates = links.apply(origin, viewThrough == null ? range : radius * 16.0);
     if (candidates.isEmpty()) return;
-    var exitPlane = path.isEmpty() ? null : PortalCullPlane.of(path.getLast().exit().endpoint());
-    var viewProjection = new Matrix4f(projection).mul(modelView);
+    PortalCullPlane exitPlane = null;
+    Matrix4f viewProjection = null;
     for (var link : candidates) {
       var entrance = link.entrance().endpoint();
       if (!entrance.dimension().equals(dimension)
@@ -95,22 +112,60 @@ final class PortalScenePlanner {
       if (viewThrough == null) {
         if (parentPosition.distanceToSqr(entrance.center()) > rangeSquared) continue;
       } else if (!PortalViewLimits.containsEntrance(origin, entrance, radius)) continue;
+      // Many destinations contain only the reverse link, already rejected above.
+      if (viewProjection == null) {
+        viewProjection = new Matrix4f(projection).mul(modelView);
+        if (!path.isEmpty()) exitPlane = PortalCullPlane.of(path.getLast().exit().endpoint());
+      }
       var bounds = visibility.project(entrance, parentPosition, viewProjection, parentBounds, exitPlane);
       if (bounds != null && path.isEmpty() && !primaryVisible.test(entrance)) bounds = null;
-      if (!path.isEmpty() && bounds == null) continue;
-      var child = new ArrayList<>(path);
-      child.add(link);
+      if (!path.isEmpty() && (bounds == null || tooSmall(bounds))) continue;
+      List<PortalLink> child;
+      if (path.isEmpty()) child = List.of(link);
+      else {
+        var route = new ArrayList<PortalLink>(path.size() + 1);
+        route.addAll(path);
+        route.add(link);
+        child = List.copyOf(route);
+      }
       var transform = link.transform();
-      var view = new View(List.copyOf(child), bounds, transform.point(parentPosition),
+      var view = new View(child, bounds, transform.point(parentPosition),
           transform.rotation().mul(parentOrientation));
       if (bounds == null) hidden.add(view);
       else visible.add(view);
     }
   }
 
+  private boolean tooSmall(PortalScreenVisibility.Bounds bounds) {
+    double width = (bounds.right() - bounds.left()) * .5 * screenWidth;
+    double height = (bounds.top() - bounds.bottom()) * .5 * screenHeight;
+    return width < MIN_RECURSIVE_DIMENSION || height < MIN_RECURSIVE_DIMENSION
+        || width * height < MIN_RECURSIVE_AREA;
+  }
+
+  static List<View> nearestHidden(List<View> views, Vec3 eye, int limit, Predicate<PortalLink> loaded) {
+    // At most four hidden views can be retained. Preserve encounter order for equal distances
+    // and avoid a chunk lookup once a candidate cannot displace the farthest retained view.
+    var nearest = new ArrayList<View>(limit);
+    for (var view : views) {
+      if (view.bounds() != null || view.path().size() != 1) continue;
+      double distance = view.entranceDistanceSquared(eye);
+      int index = nearest.size();
+      while (index > 0 && distance < nearest.get(index - 1).entranceDistanceSquared(eye)) index--;
+      if (index == limit || !loaded.test(view.link())) continue;
+      if (nearest.size() == limit) nearest.removeLast();
+      nearest.add(index, view);
+    }
+    return nearest;
+  }
+
   record View(
       List<PortalLink> path, PortalScreenVisibility.Bounds bounds, Vec3 position,
       Quaternionf orientation) {
+    private double entranceDistanceSquared(Vec3 eye) {
+      return eye.distanceToSqr(link().entrance().endpoint().center());
+    }
+
     PortalLink link() {
       return path.getLast();
     }

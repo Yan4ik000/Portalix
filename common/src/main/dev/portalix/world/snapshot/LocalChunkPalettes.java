@@ -7,6 +7,17 @@ import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
+/**
+ * Coordinates zero-copy chunk palette sharing on integrated (memory) connections using three
+ * scoped contexts:
+ * <ol>
+ *   <li>{@link #send}: active while the server serializes a chunk batch.</li>
+ *   <li>{@link #decode}: binds the captured {@link PaletteSnapshot} list from a
+ *       {@link LocalPaletteBuffer} while decoding the packet.</li>
+ *   <li>{@link #read}: feeds each section snapshot sequentially via {@link #next()} while
+ *       installing section data into the client chunk.</li>
+ * </ol>
+ */
 public final class LocalChunkPalettes {
   private static final ScopedValue<Boolean> SENDING = ScopedValue.newInstance();
   private static final ScopedValue<Reader> READING = ScopedValue.newInstance();
