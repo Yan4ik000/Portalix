@@ -1,6 +1,7 @@
 package dev.portalix.network.portal;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.network.PayloadCodecs;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -14,8 +15,8 @@ public record PortalPickupPayload(int itemId, int playerId, int amount, Vec3 ent
       ByteBufCodecs.VAR_INT, PortalPickupPayload::itemId,
       ByteBufCodecs.VAR_INT, PortalPickupPayload::playerId,
       ByteBufCodecs.VAR_INT, PortalPickupPayload::amount,
-      Vec3.STREAM_CODEC, PortalPickupPayload::entry,
-      Vec3.STREAM_CODEC, PortalPickupPayload::exit,
+      PayloadCodecs.VEC3, PortalPickupPayload::entry,
+      PayloadCodecs.VEC3, PortalPickupPayload::exit,
       PortalPickupPayload::new);
 
   @Override

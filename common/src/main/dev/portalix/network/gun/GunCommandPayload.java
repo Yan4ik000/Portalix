@@ -19,6 +19,7 @@ public record GunCommandPayload(GunCommand command) implements CustomPacketPaylo
           (payload, buffer) -> PayloadCodecs.COMMAND.encode(buffer, payload.command),
           buffer -> new GunCommandPayload(PayloadCodecs.COMMAND.decode(buffer)));
 
+  @Override
   public Type<GunCommandPayload> type() {
     return TYPE;
   }

@@ -1,6 +1,7 @@
 package dev.portalix.network.portal;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.network.PayloadCodecs;
 import java.util.UUID;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -26,8 +27,8 @@ public record ProjectileStatePayload(
             buffer.writeUUID(packet.entityUuid);
             buffer.writeVarLong(packet.tick);
             buffer.writeVarLong(packet.event);
-            Vec3.STREAM_CODEC.encode(buffer, packet.position);
-            Vec3.STREAM_CODEC.encode(buffer, packet.velocity);
+            PayloadCodecs.VEC3.encode(buffer, packet.position);
+            PayloadCodecs.VEC3.encode(buffer, packet.velocity);
             buffer.writeFloat(packet.yaw);
             buffer.writeFloat(packet.pitch);
           },
@@ -37,8 +38,8 @@ public record ProjectileStatePayload(
                   buffer.readUUID(),
                   buffer.readVarLong(),
                   buffer.readVarLong(),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
                   buffer.readFloat(),
                   buffer.readFloat()));
 

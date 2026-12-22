@@ -8,9 +8,10 @@ import dev.portalix.carry.CarryFollowMotion;
 import dev.portalix.carry.EntityCarryWorld;
 import dev.portalix.compat.minecraft.CarriedEntityMotion;
 import dev.portalix.compat.minecraft.EntityMotion;
+import dev.portalix.compat.minecraft.InventoryAccess;
 import dev.portalix.gun.GunFireTiming;
 import dev.portalix.gun.GunPermissions;
-import dev.portalix.item.PortalixIdentity;
+import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.network.ModNetworking;
 import dev.portalix.network.carry.CarryGrabPayload;
 import dev.portalix.network.carry.CarryStatePayload;
@@ -50,7 +51,7 @@ import org.jspecify.annotations.Nullable;
 
 public final class CarryController {
   private static final double RANGE = 2.0;
-  private static final double THROW_SPEED = 1.25;
+  private static final double THROW_SPEED = 0.625;
   private static final int MIN_RELEASE_PICKUP_DELAY_TICKS = 10;
 
   private static final TagKey<EntityType<?>> CARRYABLE =
@@ -60,11 +61,11 @@ public final class CarryController {
       TagKey.create(Registries.ENTITY_TYPE, PortalixMod.id("carry_blacklist"));
   private static final UUID ZERO_UUID = GunStatePayload.EMPTY_TARGET;
 
-  private final GunStateBroadcaster broadcast;
+  private final GunStateBroadcaster broadcaster;
   private final Predicate<ServerPlayer> gunAllowed;
 
-  public CarryController(GunStateBroadcaster broadcast, Predicate<ServerPlayer> gunAllowed) {
-    this.broadcast = broadcast;
+  public CarryController(GunStateBroadcaster broadcaster, Predicate<ServerPlayer> gunAllowed) {
+    this.broadcaster = broadcaster;
     this.gunAllowed = gunAllowed;
   }
 
@@ -72,7 +73,8 @@ public final class CarryController {
   private final Map<UUID, Flight> flights = new HashMap<>();
   private final Map<UUID, Hold> heldByEntity = new HashMap<>();
   private long generation;
-  private long tick;
+  // Session-local carry state counter incremented once per server tick (not level gameTime).
+  private long carryTick;
 
   public int targetId(UUID owner) {
     Hold hold = this.heldByOwner.get(owner);
@@ -89,8 +91,8 @@ public final class CarryController {
     return hold == null ? 0 : hold.age;
   }
 
-  public boolean isHolding(UUID id) {
-    return this.heldByOwner.containsKey(id);
+  public boolean isHolding(UUID owner) {
+    return this.heldByOwner.containsKey(owner);
   }
 
   private boolean isCarried(Entity entity) {
@@ -111,9 +113,20 @@ public final class CarryController {
       return;
     }
     if (!GunPermissions.canCarry(player) || !gunAllowed.test(player)) {
-      broadcast.sendEvent(player, GunEventKind.GRAB_FAILED);
+      broadcaster.sendEvent(player, GunEventKind.GRAB_FAILED);
       return;
     }
+    GrabSelection selection = resolveGrabTarget(player);
+    if (selection == null) {
+      broadcaster.sendEvent(player, GunEventKind.GRAB_FAILED);
+      return;
+    }
+    beginHold(player, selection);
+  }
+
+  private record GrabSelection(Entity target, List<PortalLinkId> route, List<PortalLink> resolved) {}
+
+  private @Nullable GrabSelection resolveGrabTarget(ServerPlayer player) {
     var eye = PortalEyePose.sample(player);
     var ray =
         PortalRaycast.cast(
@@ -125,47 +138,46 @@ public final class CarryController {
             Fluid.NONE,
             .1);
     Entity target = ray.hit() instanceof EntityHitResult hit ? hit.getEntity() : null;
-    if (target == null) {
-      broadcast.sendEvent(player, GunEventKind.GRAB_FAILED);
-      return;
-    }
+    if (target == null) return null;
     var level = player.level();
     var topology = PortalTopology.links(level);
     var ownerPosition = player.position();
     var targetPosition = target.position();
     var targetBounds = target.getBoundingBox();
     var gun = player.getMainHandItem();
-    int slot = player.getInventory().getSelectedSlot();
+    int slot = InventoryAccess.selectedSlot(player);
+    // Re-validate entity, position, equipment, and portal topology after permission callbacks.
     if (!CarryPermission.EVENT.invoker().allow(player, target, CarryPermission.Operation.GRAB, targetPosition)
         || player.level() != level || level.getEntity(player.getId()) != player
         || target.level() != level || level.getEntity(target.getId()) != target
         || !player.position().equals(ownerPosition) || !target.getBoundingBox().equals(targetBounds)
         || PortalTopology.links(level) != topology
         || !GunPermissions.canCarry(player) || !gunAllowed.test(player) || player.getMainHandItem() != gun
-        || player.getInventory().getSelectedSlot() != slot
+        || InventoryAccess.selectedSlot(player) != slot
         || isHolding(player.getUUID()) || !canCarry(target) || isCarried(target)) {
-      broadcast.sendEvent(player, GunEventKind.GRAB_FAILED);
-      return;
+      return null;
     }
     var references = new ArrayList<PortalLinkId>();
     for (var link : eye.eyePath()) references.add(PortalLinkId.fromLink(link));
     references.addAll(ray.links().stream().map(PortalLinkId::fromLink).toList());
     var route = PortalRoutes.simplifyIds(references);
     var resolved = CarryAnchor.resolveRoute(player, route);
-    if (resolved == null) {
-      broadcast.sendEvent(player, GunEventKind.GRAB_FAILED);
-      return;
-    }
+    return resolved == null ? null : new GrabSelection(target, route, resolved);
+  }
+
+  private void beginHold(ServerPlayer player, GrabSelection selection) {
+    Entity target = selection.target();
+    var level = player.level();
     flights.remove(target.getUUID());
-    Hold hold = new Hold(target, player, ++generation, tick, resolved);
+    Hold hold = new Hold(target, player, ++generation, carryTick, selection.resolved());
     heldByOwner.put(player.getUUID(), hold);
     heldByEntity.put(target.getUUID(), hold);
-    CarryBindings.bind(player.level(), player.getId(), target.getId());
-    CarryBindings.route(target, route);
+    CarryBindings.bind(
+        level, player.getId(), target.getId(), player.getUUID(), target.getUUID(), selection.route());
     CarriedEntityMotion.grab(target);
 
-    broadcast.sendGrab(target, player, grabSnapshot(hold));
-    broadcast.sendEvent(player, GunEventKind.GRABBED);
+    broadcaster.sendGrab(target, player, grabSnapshot(hold));
+    broadcaster.sendEvent(player, GunEventKind.GRABBED);
   }
 
   public boolean requestRelease(ServerPlayer player, boolean launch) {
@@ -200,7 +212,15 @@ public final class CarryController {
   }
 
   public void tick(MinecraftServer server) {
-    tick++;
+    carryTick++;
+    tickFlights();
+    if (heldByOwner.isEmpty()) return;
+    for (Hold hold : List.copyOf(heldByOwner.values())) {
+      if (heldByOwner.get(hold.owner) == hold) tickHold(server, hold);
+    }
+  }
+
+  private void tickFlights() {
     var iterator = flights.values().iterator();
     while (iterator.hasNext()) {
       Flight flight = iterator.next();
@@ -209,98 +229,99 @@ public final class CarryController {
         iterator.remove();
         continue;
       }
+      // Landing effects read the native position as soon as the tracker sends onGround.
+      // Hand a dying mob back at impact, before that packet starts a lerp from midair.
       boolean complete =
           entity.isPassenger()
+              || entity.onGround() && !entity.isAlive()
               || entity.position().distanceToSqr(flight.position) < 1.0E-10
                   && (entity.onGround() || entity.getDeltaMovement().lengthSqr() < 1.0E-10);
-      broadcast.sendCarryState(entity, null, flightSnapshot(flight, complete));
+      broadcaster.sendCarryState(entity, null, flightSnapshot(flight, complete));
       flight.position = entity.position();
       if (complete) iterator.remove();
     }
-
-    if (heldByOwner.isEmpty()) return;
-    for (Hold hold : List.copyOf(heldByOwner.values())) {
-      if (heldByOwner.get(hold.owner) != hold) continue;
-      ServerPlayer player = server.getPlayerList().getPlayer(hold.owner);
-      Entity entity = hold.entity;
-      if (!holdValid(player, hold)
-          || CarryAnchor.routeDistance(player, entity.getBoundingBox().getCenter(), CarryBindings.route(entity))
-              > CarryAnchor.MAX_HOLDER_DISTANCE) {
-        finishRelease(hold, player, false);
-        continue;
-      }
-      ++hold.age;
-      if (hold.release == Release.THROW) {
-        var topology = PortalTopology.links(hold.level);
-        var ownerPosition = player.position();
-        var targetPosition = entity.position();
-        var route = CarryBindings.route(entity);
-        boolean allowed = CarryPermission.EVENT.invoker()
-            .allow(player, entity, CarryPermission.Operation.THROW, targetPosition);
-        if (!holdValid(player, hold)
-            || PortalTopology.links(hold.level) != topology
-            || !player.position().equals(ownerPosition) || !entity.position().equals(targetPosition)
-            || !CarryBindings.route(entity).equals(route)) {
-          finishRelease(hold, player, false);
-          continue;
-        }
-        if (!allowed && hold.release == Release.THROW) {
-          hold.release = null;
-          broadcast.sendEvent(player, GunEventKind.GRAB_FAILED);
-        }
-      }
-      if (hold.release != null) {
-        finishRelease(hold, player, hold.release == Release.THROW);
-        continue;
-      }
-      var route = CarryBindings.resolve(entity);
-      if (route == null) {
-        finishRelease(hold, player, false);
-        continue;
-      }
-      var hull = entity.getBoundingBox();
-      var desired = CarryAnchor.holdTarget(player).goal(route, hull);
-      var movement = hold.motion.step(hold.collisions, hull.getCenter(),
-          desired, GunFireTiming.TICK_SECONDS);
-      var completed = CarryMovement.apply(player, entity, movement,
-          () -> hold.release == null && holdValid(player, hold));
-      if (heldByOwner.get(hold.owner) != hold) continue;
-      route = hold.release == null && holdValid(player, hold) ? CarryBindings.resolve(entity) : null;
-      if (completed == null || route == null) {
-        hold.releaseVelocity = Vec3.ZERO;
-        finishRelease(hold, player, false);
-        continue;
-      }
-      hold.releaseVelocity = completed.movement(1);
-      if (completed != movement)
-        hold.motion.reset(hold.releaseVelocity.scale(1 / GunFireTiming.TICK_SECONDS));
-      Vec3 look = CarryAnchor.routeLookDirection(player, route);
-      float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z)) + hold.yawOffset;
-      CarriedEntityMotion.hold(entity, yaw);
-      hold.simulationTick = tick;
-      broadcast.sendCarryState(
-          entity,
-          player,
-          new CarryStatePayload(
-              entity.getId(),
-              entity.getUUID(),
-              hold.generation,
-              hold.simulationTick,
-              entity.position(),
-              hold.releaseVelocity,
-              false,
-              false));
-    }
   }
 
-  public void drop(UUID id, ServerPlayer player) {
-    Hold hold = heldByOwner.get(id);
+  private void tickHold(MinecraftServer server, Hold hold) {
+    ServerPlayer player = server.getPlayerList().getPlayer(hold.owner);
+    Entity entity = hold.entity;
+    if (!holdValid(player, hold)
+        || CarryAnchor.routeDistance(player, entity.getBoundingBox().getCenter(), CarryBindings.route(entity))
+            > CarryAnchor.MAX_HOLDER_DISTANCE) {
+      finishRelease(hold, player, false);
+      return;
+    }
+    ++hold.age;
+    if (hold.release == Release.THROW) {
+      var topology = PortalTopology.links(hold.level);
+      var ownerPosition = player.position();
+      var targetPosition = entity.position();
+      var route = CarryBindings.route(entity);
+      boolean allowed = CarryPermission.EVENT.invoker()
+          .allow(player, entity, CarryPermission.Operation.THROW, targetPosition);
+      if (!holdValid(player, hold)
+          || PortalTopology.links(hold.level) != topology
+          || !player.position().equals(ownerPosition) || !entity.position().equals(targetPosition)
+          || !CarryBindings.route(entity).equals(route)) {
+        finishRelease(hold, player, false);
+        return;
+      }
+      if (!allowed && hold.release == Release.THROW) {
+        hold.release = null;
+        broadcaster.sendEvent(player, GunEventKind.GRAB_FAILED);
+      }
+    }
+    if (hold.release != null) {
+      finishRelease(hold, player, hold.release == Release.THROW);
+      return;
+    }
+    var route = CarryBindings.resolve(entity);
+    if (route == null) {
+      finishRelease(hold, player, false);
+      return;
+    }
+    var hull = entity.getBoundingBox();
+    var desired = CarryAnchor.holdTarget(player).goal(route, hull);
+    var movement = hold.motion.step(hold.collisions, hull.getCenter(),
+        desired, GunFireTiming.TICK_SECONDS);
+    var completed = CarryMovement.apply(player, entity, movement,
+        () -> hold.release == null && holdValid(player, hold));
+    if (heldByOwner.get(hold.owner) != hold) return;
+    route = hold.release == null && holdValid(player, hold) ? CarryBindings.resolve(entity) : null;
+    if (completed == null || route == null) {
+      hold.stepVelocity = Vec3.ZERO;
+      finishRelease(hold, player, false);
+      return;
+    }
+    hold.stepVelocity = completed.movement(1);
+    if (completed != movement)
+      hold.motion.reset(hold.stepVelocity.scale(1 / GunFireTiming.TICK_SECONDS));
+    Vec3 look = CarryAnchor.routeLookDirection(player, route);
+    float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z)) + hold.yawOffset;
+    CarriedEntityMotion.hold(entity, yaw);
+    hold.simulationTick = carryTick;
+    broadcaster.sendCarryState(
+        entity,
+        player,
+        new CarryStatePayload(
+            entity.getId(),
+            entity.getUUID(),
+            hold.generation,
+            hold.simulationTick,
+            entity.position(),
+            hold.stepVelocity,
+            false,
+            false));
+  }
+
+  public void drop(UUID owner, ServerPlayer player) {
+    Hold hold = heldByOwner.get(owner);
     if (hold != null) finishRelease(hold, player, false);
   }
 
   private void finishRelease(Hold hold, ServerPlayer player, boolean launch) {
     var event = detach(hold, player, launch);
-    if (player != null && event != null) broadcast.sendEvent(player, event);
+    if (player != null && event != null) broadcaster.sendEvent(player, event);
   }
 
   public boolean dropForReset(ServerPlayer player) {
@@ -313,8 +334,8 @@ public final class CarryController {
     Entity entity = hold.entity;
     if (!hold.hasEquippedGun(player) || player.level() != hold.level || entity.level() != hold.level) {
       launch = false;
-      hold.releaseVelocity = Vec3.ZERO;
-    } else if (tick > hold.simulationTick + 1) hold.releaseVelocity = Vec3.ZERO;
+      hold.stepVelocity = Vec3.ZERO;
+    } else if (carryTick > hold.simulationTick + 1) hold.stepVelocity = Vec3.ZERO;
     this.heldByEntity.remove(entity.getUUID(), hold);
     var releaseRoute = CarryBindings.resolve(entity);
     launch &= releaseRoute != null;
@@ -325,12 +346,12 @@ public final class CarryController {
         launch
             ? CarryAnchor.routeLookDirection(player, releaseRoute)
                 .scale(THROW_SPEED)
-                .add(hold.releaseVelocity)
-            : hold.releaseVelocity);
+                .add(hold.stepVelocity)
+            : hold.stepVelocity);
     EntityMotion.syncVelocity(entity);
     flights.put(entity.getUUID(), new Flight(entity, hold.generation));
-    broadcast.sendRelease(
-        entity, player, launch, hold.generation, tick);
+    broadcaster.sendRelease(
+        entity, player, launch, hold.generation, carryTick);
     return launch ? GunEventKind.THROWN : GunEventKind.RELEASED;
   }
 
@@ -404,7 +425,7 @@ public final class CarryController {
         entity.getId(),
         entity.getUUID(),
         flight.generation,
-        tick,
+        carryTick,
         entity.position(),
         entity.getDeltaMovement(),
         true,
@@ -420,7 +441,7 @@ public final class CarryController {
         hold.owner,
         hold.simulationTick,
         hold.entity.position(),
-        hold.releaseVelocity,
+        hold.stepVelocity,
         CarryBindings.route(hold.entity));
   }
 
@@ -453,26 +474,27 @@ public final class CarryController {
     final UUID gun;
     final Item gunItem;
     final int gunSlot;
-    Vec3 releaseVelocity;
+    // Current per-tick displacement (blocks/tick), reused as initial velocity on release.
+    Vec3 stepVelocity;
     int age;
     Release release;
     long simulationTick;
 
-    Hold(Entity entity, ServerPlayer player, long generation, long tick, List<PortalLink> route) {
+    Hold(Entity entity, ServerPlayer player, long generation, long carryTick, List<PortalLink> route) {
       this.generation = generation;
-      this.simulationTick = tick;
+      this.simulationTick = carryTick;
       this.ownerId = player.getId();
       this.owner = player.getUUID();
       var stack = player.getMainHandItem();
-      this.gun = PortalixIdentity.ensure(stack);
+      this.gun = PortalGunIdentity.ensure(stack);
       this.gunItem = stack.getItem();
-      this.gunSlot = player.getInventory().getSelectedSlot();
+      this.gunSlot = InventoryAccess.selectedSlot(player);
       this.entity = entity;
       this.collisions = new EntityCarryWorld(entity);
       this.motion = new CarryFollowMotion(
           entity.getDeltaMovement().scale(1 / GunFireTiming.TICK_SECONDS));
       this.level = entity.level();
-      this.releaseVelocity = entity.getDeltaMovement();
+      this.stepVelocity = entity.getDeltaMovement();
       Vec3 look = CarryAnchor.routeLookDirection(player, route);
       this.yawOffset = entity.getYRot() - (float) Math.toDegrees(Math.atan2(-look.x, look.z));
     }
@@ -480,9 +502,9 @@ public final class CarryController {
     boolean hasEquippedGun(ServerPlayer player) {
       return GunPermissions.canCarry(player)
           && player.getId() == ownerId
-          && player.getInventory().getSelectedSlot() == gunSlot
+          && InventoryAccess.selectedSlot(player) == gunSlot
           && player.getMainHandItem().is(gunItem)
-          && gun.equals(PortalixIdentity.get(player.getMainHandItem()));
+          && gun.equals(PortalGunIdentity.get(player.getMainHandItem()));
     }
   }
 }

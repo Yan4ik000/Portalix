@@ -3,7 +3,11 @@ package dev.portalix.client.carry.prediction;
 import dev.portalix.carry.CarryAnchor;
 import dev.portalix.carry.CarryBindings;
 import dev.portalix.carry.CarryCollisionWorld;
+import dev.portalix.carry.CarryFollowMotion;
 import dev.portalix.carry.EntityCarryWorld;
+import dev.portalix.client.compat.minecraft.MinecraftEntityMotion;
+import dev.portalix.compat.minecraft.EntityMotion;
+import dev.portalix.gun.GunFireTiming;
 import dev.portalix.gun.GunPermissions;
 import dev.portalix.network.carry.CarryGrabPayload;
 import dev.portalix.network.carry.CarryReleasePayload;
@@ -11,9 +15,8 @@ import dev.portalix.network.carry.CarryStatePayload;
 import dev.portalix.portal.PortalLink;
 import java.util.UUID;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
-import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -22,6 +25,7 @@ public final class CarriedEntityPrediction {
   public enum Phase {
     VANILLA,
     LOCAL_HOLD,
+    RELEASING,
     REMOTE_HOLD,
     FLIGHT,
     SETTLING
@@ -29,7 +33,6 @@ public final class CarriedEntityPrediction {
 
   private final Entity entity;
   private final CarryCollisionWorld collisions;
-  private final CarrySnapshotClock snapshotClock = new CarrySnapshotClock();
   private CarryInterpolation visual;
   private Phase phase = Phase.VANILLA;
   private long generation;
@@ -38,15 +41,13 @@ public final class CarriedEntityPrediction {
   private UUID ownerUuid;
   private boolean released;
   private boolean localOwner;
-  private Hold hold;
-  private CarryFlightPrediction flight;
+  private CarryFollowMotion hold;
+  private CarryPlayback playback;
   private CarryPositionCorrection settleCorrection;
-  private Vec3 physicalVelocity = Vec3.ZERO;
 
-  public CarriedEntityPrediction(Entity entity, float partial) {
+  public CarriedEntityPrediction(Entity entity) {
     this.entity = entity;
     collisions = new EntityCarryWorld(entity);
-    visual = new CarryInterpolation(actual(partial), actualMovement());
   }
 
   public Entity entity() {
@@ -74,135 +75,111 @@ public final class CarriedEntityPrediction {
     if (grab.generation() == generation) {
       if (released || grab.tick() < serverTick || grab.ownerId() != ownerId
           || ownerUuid == null || !ownerUuid.equals(grab.ownerUuid())) return false;
-      if (grab.tick() == serverTick && (phase == Phase.LOCAL_HOLD || phase == Phase.REMOTE_HOLD)) return true;
+      if (hold != null || phase == Phase.REMOTE_HOLD) return true;
     }
-    capture(now, partial);
-    snapshotClock.receive(grab.tick(), now);
     generation = grab.generation();
     serverTick = grab.tick();
     ownerId = grab.ownerId();
     ownerUuid = grab.ownerUuid();
     released = false;
     localOwner = local;
-    physicalVelocity = grab.velocity();
-    settleCorrection = null;
-    if (local) {
-      startLocalHold(grab.tick(), grab.position(), grab.velocity(), now);
-    } else {
-      hold = null;
-      flight = extrapolation(grab.tick(), grab.position(), grab.velocity(), now);
-      phase = Phase.REMOTE_HOLD;
-    }
+    startHold(grab.position(), grab.velocity(), now, partial);
     return true;
   }
 
-  private void startLocalHold(long tick, Vec3 position, Vec3 velocity, double now) {
-    Vec3 displayed = visual.position();
-    Vec3 movement = visual.velocity();
-    hold = new Hold(collisions, tick, center(position), velocity);
-    setHoldVisual(now, displayed, movement);
-    flight = null;
+  private void startHold(Vec3 position, Vec3 velocity, double now, float partial) {
+    capture(now, partial);
+    settleCorrection = null;
+    if (localOwner) {
+      hold = new CarryFollowMotion(velocity.scale(1 / GunFireTiming.TICK_SECONDS));
+      playback = null;
+      phase = Phase.LOCAL_HOLD;
+    } else {
+      hold = null;
+      playback = new CarryPlayback(serverTick, center(position), velocity, false, now, visual.inputPosition());
+      phase = Phase.REMOTE_HOLD;
+    }
+  }
+
+  public void requestRelease() {
+    // The server decides the impulse. Later turns of the camera must no longer
+    // steer the body while that decision is in flight.
+    if (phase == Phase.LOCAL_HOLD) phase = Phase.RELEASING;
+  }
+
+  public void confirmHold(double now) {
+    if (phase != Phase.RELEASING) return;
+    visual.stop(now);
+    hold.reset(Vec3.ZERO);
     phase = Phase.LOCAL_HOLD;
   }
 
-  public void advance(Player holder, double now) {
-    if (phase != Phase.LOCAL_HOLD) throw new IllegalStateException("No local carry body");
+  public void advance(Player holder, double now, float partial) {
     var route = CarryBindings.resolve(entity);
     if (route == null) {
-      suspend(now, 0);
+      suspend(now, partial);
       return;
     }
-    hold.prediction.advance(CarryAnchor.holdTarget(holder), route, now, snapshotClock.tickDuration());
+    visual.follow(collisions, hold, CarryAnchor.holdTarget(holder, partial), route, now);
   }
 
   public void update(CarryStatePayload update, double now, float partial) {
-    if (!matches(update.entityId(), update.entityUuid()) || update.generation() < generation)
-      return;
+    if (!matches(update.entityId(), update.entityUuid()) || update.generation() < generation) return;
     if (update.generation() == generation) {
       if (update.tick() < serverTick || update.tick() == serverTick && !update.released()
-          || released && phase != Phase.FLIGHT) return;
+          || released && (phase != Phase.FLIGHT || !update.released())) return;
     } else if (!update.released()) return;
-    snapshotClock.receive(update.tick(), now);
-    if (update.released() && (update.generation() > generation || !released)) {
-      capture(now, partial);
-      beginRelease(update.generation());
-      flight = extrapolation(update.tick(), update.position(), update.velocity(), now);
-      phase = Phase.FLIGHT;
-    }
-    if (update.released()) {
-      if (phase != Phase.FLIGHT) return;
-      updateExtrapolation(update, now, partial);
-      if (update.complete()) settle(now, partial);
-    } else if (phase == Phase.LOCAL_HOLD) {
-      serverTick = update.tick();
-      physicalVelocity = update.velocity();
-      reconcile(update, now, partial);
-    } else if (phase == Phase.REMOTE_HOLD) {
-      updateExtrapolation(update, now, partial);
-    } else if (ownerId >= 0 && !released) {
-      serverTick = update.tick();
-      physicalVelocity = update.velocity();
-      if (entity.level().getEntity(ownerId) instanceof Player owner
-          && owner.getUUID().equals(ownerUuid) && GunPermissions.canCarry(owner)
-          && CarryBindings.holderId(entity) == ownerId && CarryBindings.resolve(entity) != null) {
-        capture(now, partial);
-        settleCorrection = null;
-        if (localOwner) startLocalHold(serverTick, update.position(), physicalVelocity, now);
-        else {
-          flight = extrapolation(serverTick, update.position(), physicalVelocity, now);
-          phase = Phase.REMOTE_HOLD;
-        }
-      }
-    }
-  }
 
-  private void updateExtrapolation(CarryStatePayload update, double now, float partial) {
-    sample(now, partial);
-    serverTick = update.tick();
-    physicalVelocity = update.velocity();
-    flight.update(
-        update.tick(),
-        center(update.position()),
-        update.velocity(),
-        snapshotClock.tickDuration(),
-        now,
-        visual.inputPosition(),
-        visual.inputVelocity());
+    if (update.released() && (update.generation() > generation || !released)) {
+      startFlight(update.generation(), update.tick(), update.position(), update.velocity(), now, partial);
+    } else {
+      serverTick = update.tick();
+      // A server tick identifies an older holder pose, not the current local input.
+      // Keep simulating the visible hold from the camera until ownership changes.
+      if (hold != null) return;
+      if (playback == null) {
+        if (ownerId >= 0 && entity.level().getEntity(ownerId) instanceof Player owner
+            && owner.getUUID().equals(ownerUuid) && GunPermissions.canCarry(owner)
+            && CarryBindings.holderId(entity) == ownerId && CarryBindings.resolve(entity) != null)
+          startHold(update.position(), update.velocity(), now, partial);
+        return;
+      }
+      sample(now, partial);
+      playback.receive(serverTick, center(update.position()), playbackVelocity(update.velocity()), now);
+    }
+    if (update.released() && update.complete()) {
+      // Vanilla's lerp can still be several steps above the landing point. Finish
+      // that lerp before handing rendering back, so the body only lands once.
+      if (!entity.isPassenger())
+        EntityMotion.snap(entity, update.position(), entity.getYRot(), entity.getXRot(), update.velocity());
+      settle(now, partial);
+    }
   }
 
   public void release(CarryReleasePayload release, double now, float partial) {
     if (!matches(release.entityId(), release.entityUuid())
         || release.generation() < generation
         || release.generation() == generation && (released || release.tick() < serverTick)) return;
-    capture(now, partial);
-    snapshotClock.receive(release.tick(), now);
-    double interval = snapshotClock.tickDuration();
-    Vec3 movement = visual.inputVelocity();
-    if (release.thrown())
-      movement = movement.add(release.velocity().subtract(physicalVelocity).scale(1 / interval));
-    beginRelease(release.generation());
-    serverTick = release.tick();
-    physicalVelocity = release.velocity();
-    flight =
-        new CarryFlightPrediction(
-            release.tick(),
-            center(release.position()),
-            release.velocity(),
-            interval,
-            now,
-            visual.inputPosition(),
-            movement);
-    phase = Phase.FLIGHT;
+    startFlight(release.generation(), release.tick(), release.position(), release.velocity(), now, partial);
   }
 
-  private void beginRelease(long generation) {
+  private void startFlight(long generation, long tick, Vec3 position, Vec3 velocity, double now, float partial) {
+    capture(now, partial);
     CarryBindings.unbindTarget(entity);
     this.generation = generation;
+    serverTick = tick;
     released = true;
     ownerId = -1;
     ownerUuid = null;
     hold = null;
     settleCorrection = null;
+    playback = new CarryPlayback(tick, center(position), playbackVelocity(velocity), true, now, visual.inputPosition());
+    phase = Phase.FLIGHT;
+  }
+
+  private Vec3 playbackVelocity(Vec3 velocity) {
+    // NoAI mobs retain an impulse but Minecraft skips their travel until AI resumes.
+    return entity instanceof Mob mob && mob.isNoAi() ? Vec3.ZERO : velocity;
   }
 
   public void lostOwner(double now, float partial) {
@@ -212,164 +189,65 @@ public final class CarriedEntityPrediction {
   }
 
   public void suspend(double now, float partial) {
-    if (phase != Phase.LOCAL_HOLD && phase != Phase.REMOTE_HOLD) return;
+    if (hold == null && phase != Phase.REMOTE_HOLD) return;
     capture(now, partial);
     settle(now, partial);
   }
 
   private void settle(double now, float partial) {
-    settleCorrection =
-        new CarryPositionCorrection(
-            visual.inputPosition().subtract(actual(partial)),
-            visual.inputVelocity().subtract(actualMovement()),
-            now);
+    settleCorrection = new CarryPositionCorrection(visual.inputPosition().subtract(actual(partial)), now);
     hold = null;
-    flight = null;
+    playback = null;
     phase = Phase.SETTLING;
   }
 
   public void tick(double now) {
-    if (phase == Phase.LOCAL_HOLD && hold.correction != null && hold.correction.complete(now))
-      hold.correction = null;
-    if (phase != Phase.SETTLING || !settleCorrection.complete(now)) return;
+    if (phase == Phase.SETTLING && settleCorrection.complete(now)) {
+      phase = Phase.VANILLA;
+      settleCorrection = null;
+      visual = null;
+    }
+  }
 
-    visual = new CarryInterpolation(actual(0), actualMovement());
-    phase = Phase.VANILLA;
-    settleCorrection = null;
+  private void capture(double now, float partial) {
+    if (phase == Phase.VANILLA) visual = new CarryInterpolation(actual(partial), now);
+    else sample(now, partial);
   }
 
   public Vec3 sample(double now, float partial) {
-    return sample(now, partial, -1);
-  }
-
-  public Vec3 renderSample(double now, float partial, long frame) {
-    return sample(now, partial, frame);
-  }
-
-  private Vec3 sample(double now, float partial, long frame) {
     if (phase == Phase.VANILLA) return actual(partial);
-    if (phase == Phase.LOCAL_HOLD) {
-      if (now > visual.sampledAt()) visual.sample(hold.prediction.sample(now), now);
-      now = visual.sampledAt();
-      Vec3 position = visual.position();
-      if (hold.correction != null) {
-        if (frame >= 0 && hold.sampledFrame == frame && hold.sampledTime == now
-            && hold.sampledCorrection == hold.correction && position.equals(hold.sampledPosition))
-          return hold.displayedPosition;
-        Vec3 displayed = visual.offsetPosition(collisions, hold.correction.offset(now));
-        if (displayed != null) {
-          if (frame >= 0) {
-            hold.sampledFrame = frame;
-            hold.sampledTime = now;
-            hold.sampledCorrection = hold.correction;
-            hold.sampledPosition = position;
-            hold.displayedPosition = displayed;
-          }
-          return displayed;
-        }
-        hold.correction = null;
-      }
-      return position;
-    }
-    if (flight != null)
-      return visual.sample(collisions, flight.position(now), flight.velocity(now), now);
-    return visual.sample(
-        collisions,
-        actual(partial).add(settleCorrection.offset(now)),
-        actualMovement().add(settleCorrection.velocity(now)),
-        now);
+    if (hold != null || now <= visual.sampledAt()) return visual.position();
+    Vec3 point = playback == null ? actual(partial).add(settleCorrection.offset(now)) : playback.sample(now);
+    return visual.sample(collisions, point, now);
   }
 
   public AABB bounds(double now) {
     AABB hull = entity.getBoundingBox();
     AABB bounds = hull.minmax(hull.move(visual.position().subtract(hull.getCenter())));
-    double padding = .1;
-    if (hold != null) {
-      if (hold.correction != null) padding += hold.correction.boundsPadding();
-      return bounds.minmax(hold.prediction.bounds(hull, now)).inflate(padding);
-    }
-    if (flight != null) {
-      bounds =
-          bounds
-              .minmax(hull.move(flight.position(now).subtract(hull.getCenter())))
-              .minmax(hull.move(flight.position(now + 1).subtract(hull.getCenter())));
-    } else if (settleCorrection != null) {
-      bounds = bounds.inflate(settleCorrection.boundsPadding());
-    }
-    return bounds.inflate(padding);
+    if (playback != null) bounds = bounds.minmax(hull.move(playback.sample(now).subtract(hull.getCenter())));
+    if (settleCorrection != null) bounds = bounds.inflate(settleCorrection.displacement().length());
+    return bounds.inflate(.1);
   }
 
   public void teleport(Vec3 position, double now) {
-    physicalVelocity = entity.getDeltaMovement();
-    visual = new CarryInterpolation(center(position), physicalVelocity.scale(1 / snapshotClock.tickDuration()));
-    if (phase == Phase.LOCAL_HOLD) {
-      hold = new Hold(collisions, serverTick, center(position), physicalVelocity);
-    } else if (phase == Phase.FLIGHT || phase == Phase.REMOTE_HOLD)
-      flight = extrapolation(serverTick, position, physicalVelocity, now);
+    if (phase == Phase.VANILLA) return;
+    var velocity = entity.getDeltaMovement();
+    visual = new CarryInterpolation(center(position), now);
+    if (hold != null) hold.reset(velocity.scale(1 / GunFireTiming.TICK_SECONDS));
+    else if (playback != null)
+      playback = new CarryPlayback(serverTick, center(position), playbackVelocity(velocity), released, now, visual.position());
     else {
       phase = Phase.VANILLA;
-      hold = null;
-      flight = null;
       settleCorrection = null;
     }
   }
 
   public void crossed(PortalLink link) {
+    if (phase == Phase.VANILLA) return;
     var transform = link.transform();
-    physicalVelocity = transform.vector(physicalVelocity);
     visual.rebase(link);
-    if (phase == Phase.LOCAL_HOLD) {
-      hold.prediction.crossed(link);
-      if (hold.correction != null)
-        hold.correction = hold.correction.transform(transform);
-      return;
-    }
-    if (flight != null) flight.transform(transform);
+    if (playback != null) playback.transform(transform);
     if (settleCorrection != null) settleCorrection = settleCorrection.transform(transform);
-  }
-
-  private void capture(double now, float partial) {
-    if (phase == Phase.VANILLA) visual = new CarryInterpolation(actual(partial), actualMovement());
-    else {
-      Vec3 displayed = sample(now, partial);
-      if (phase == Phase.LOCAL_HOLD && hold.correction != null) {
-        visual.correct(displayed, hold.correction.velocity(visual.sampledAt()));
-        hold.correction = null;
-      }
-    }
-  }
-
-  private void reconcile(CarryStatePayload update, double now, float partial) {
-    Vec3 displayed = sample(now, partial);
-    double time = visual.sampledAt();
-    Vec3 movement = visual.velocity();
-    if (hold.correction != null)
-      movement = movement.add(visual.worldVector(hold.correction.velocity(time)));
-    if (hold.prediction.confirm(update.tick(), center(update.position()), update.velocity(),
-        time, snapshotClock.tickDuration()))
-      setHoldVisual(time, displayed, movement);
-  }
-
-  private void setHoldVisual(double now, Vec3 displayed, Vec3 movement) {
-    visual.sample(hold.prediction.sample(now), now);
-    Vec3 offset = visual.inputVector(displayed.subtract(visual.position()));
-    Vec3 velocity = visual.inputVector(movement.subtract(visual.velocity()));
-    hold.correction = (offset.lengthSqr() > 1e-12 || velocity.lengthSqr() > 1e-12)
-            && visual.offsetPosition(collisions, offset) != null
-        ? new CarryPositionCorrection(offset, velocity, now)
-        : null;
-  }
-
-  private CarryFlightPrediction extrapolation(
-      long tick, Vec3 position, Vec3 velocity, double now) {
-    return new CarryFlightPrediction(
-        tick,
-        center(position),
-        velocity,
-        snapshotClock.tickDuration(),
-        now,
-        visual.inputPosition(),
-        visual.inputVelocity());
   }
 
   private boolean matches(int id, UUID uuid) {
@@ -381,32 +259,6 @@ public final class CarriedEntityPrediction {
   }
 
   private Vec3 actual(float partial) {
-    if (entity instanceof AbstractMinecart cart
-        && cart.getBehavior() instanceof NewMinecartBehavior behavior && behavior.cartHasPosRotLerp())
-      return center(behavior.getCartLerpPosition(partial));
-    Vec3 feet = entity.oldPosition().lerp(entity.position(), partial);
-    if (entity.getVehicle() instanceof AbstractMinecart cart
-        && cart.getBehavior() instanceof NewMinecartBehavior behavior && behavior.cartHasPosRotLerp())
-      feet = feet.add(behavior.getCartLerpPosition(partial)
-          .subtract(cart.oldPosition().lerp(cart.position(), partial)));
-    return center(feet);
-  }
-
-  private Vec3 actualMovement() {
-    return actual(1).subtract(actual(0));
-  }
-
-  private static final class Hold {
-    final CarryHoldPrediction prediction;
-    CarryPositionCorrection correction;
-    long sampledFrame = -1;
-    double sampledTime;
-    CarryPositionCorrection sampledCorrection;
-    Vec3 sampledPosition;
-    Vec3 displayedPosition;
-
-    Hold(CarryCollisionWorld collisions, long tick, Vec3 position, Vec3 velocity) {
-      prediction = new CarryHoldPrediction(collisions, tick, position, velocity);
-    }
+    return center(MinecraftEntityMotion.feet(entity, partial));
   }
 }

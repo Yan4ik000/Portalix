@@ -29,6 +29,10 @@ final class CarryPathfinder {
   private static final int MAX_CANDIDATES = 2048;
   private static final int MAX_WORK = 1024;
   private static final double MAX_QUERY_VOLUME = 4096;
+  // 3x3x3 boundary grid around an inflated obstacle box; index 13 is the box center.
+  private static final int GRID_POINTS = 27;
+  private static final int GRID_CENTER_INDEX = 13;
+  private static final int ENDPOINT_GRID_POINTS = GRID_POINTS * 2;
   private final List<Vec3> route = new ArrayList<>();
   private AABB region;
   private Planner planner;
@@ -53,7 +57,7 @@ final class CarryPathfinder {
     return points;
   }
 
-  void reachWaypoint(Vec3 point) {
+  void popWaypoint(Vec3 point) {
     if (!route.isEmpty() && route.getFirst().equals(point)) route.removeFirst();
   }
 
@@ -88,13 +92,13 @@ final class CarryPathfinder {
       planner = null;
       route.clear();
     }
-    var direct = obstacles(collisions, new AABB(current, desired));
+    var direct = inflatedObstacles(collisions, new AABB(current, desired));
     if (direct != null && free(desired, direct) && hasClearPath(current, desired, direct)) {
       route.clear();
       planner = null;
       return desired;
     }
-    List<AABB> obstacles = obstacles(collisions, region);
+    List<AABB> obstacles = inflatedObstacles(collisions, region);
     if (obstacles == null) {
       planner = null;
       route.clear();
@@ -143,7 +147,7 @@ final class CarryPathfinder {
     return goal;
   }
 
-  private static List<AABB> obstacles(CarryCollisionWorld collisions, AABB region) {
+  private static List<AABB> inflatedObstacles(CarryCollisionWorld collisions, AABB region) {
     AABB bounds = collisions.bounds();
     double x = bounds.getXsize() * .5, y = bounds.getYsize() * .5, z = bounds.getZsize() * .5;
     AABB query =
@@ -160,11 +164,11 @@ final class CarryPathfinder {
   }
 
   private static boolean hasClearPath(Vec3 start, Vec3 end, List<AABB> obstacles) {
-    for (AABB box : obstacles) if (blocks(box, start, end)) return false;
+    for (AABB box : obstacles) if (intersectsSegment(box, start, end)) return false;
     return true;
   }
 
-  private static boolean blocks(AABB box, Vec3 start, Vec3 end) {
+  private static boolean intersectsSegment(AABB box, Vec3 start, Vec3 end) {
     int penetration = CarryCollisionSweep.penetrationAxes(box, start, end.subtract(start));
     if (penetration >= 0) return penetration != 0;
     double enter = 0.0;
@@ -202,7 +206,8 @@ final class CarryPathfinder {
     return true;
   }
 
-  private static Vec3 corner(AABB box, Vec3 reference, int index) {
+  /** Returns the point on the 3x3x3 boundary grid (corners, edges, and faces) for {@code index}. */
+  private static Vec3 gridPoint(AABB box, Vec3 reference, int index) {
     int x = index / 9, y = index / 3 % 3, z = index % 3;
     double margin = CarryAnchor.SWEEP_MARGIN;
     return new Vec3(
@@ -222,8 +227,8 @@ final class CarryPathfinder {
     Set<Vec3> candidates = new HashSet<>();
     for (AABB box : obstacles) {
       if (!inside(box, desired)) continue;
-      for (int i = 0; i < 27; i++) {
-        if (i != 13) candidates.add(corner(box, desired, i));
+      for (int i = 0; i < GRID_POINTS; i++) {
+        if (i != GRID_CENTER_INDEX) candidates.add(gridPoint(box, desired, i));
         if (candidates.size() > MAX_CANDIDATES) return null;
       }
     }
@@ -254,6 +259,7 @@ final class CarryPathfinder {
   private static final class Planner {
     final Vec3 start, goal;
     final AABB region;
+    // Unmerged input snapshot kept for cache invalidation while boxes is merged in place.
     final List<AABB> snapshot, boxes;
     final Set<Vec3> candidates = new HashSet<>();
     final List<Vec3> nodes = new ArrayList<>(), detours = new ArrayList<>();
@@ -324,7 +330,7 @@ final class CarryPathfinder {
     }
 
     private boolean generateCandidates() {
-      if (generatedCandidates >= boxes.size() * 54) {
+      if (generatedCandidates >= boxes.size() * ENDPOINT_GRID_POINTS) {
         ordered =
             candidates.stream()
                 .sorted(
@@ -337,8 +343,10 @@ final class CarryPathfinder {
       }
       if (!spend(1)) return false;
       int index = generatedCandidates++;
-      if (index % 27 != 13) {
-        candidates.add(corner(boxes.get(index / 54), index % 54 < 27 ? goal : start, index % 27));
+      int localIndex = index % GRID_POINTS;
+      if (localIndex != GRID_CENTER_INDEX) {
+        Vec3 reference = index % ENDPOINT_GRID_POINTS < GRID_POINTS ? goal : start;
+        candidates.add(gridPoint(boxes.get(index / ENDPOINT_GRID_POINTS), reference, localIndex));
       }
       if (candidates.size() > MAX_CANDIDATES) status = Status.CAPACITY_EXCEEDED;
       return true;

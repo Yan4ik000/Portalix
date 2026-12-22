@@ -42,8 +42,8 @@ public record CarryGrabPayload(
             buffer.writeVarInt(payload.ownerId);
             buffer.writeUUID(payload.ownerUuid);
             buffer.writeVarLong(payload.tick);
-            Vec3.STREAM_CODEC.encode(buffer, payload.position);
-            Vec3.STREAM_CODEC.encode(buffer, payload.velocity);
+            PayloadCodecs.VEC3.encode(buffer, payload.position);
+            PayloadCodecs.VEC3.encode(buffer, payload.velocity);
             ROUTE_CODEC.encode(buffer, payload.route);
           },
           buffer ->
@@ -54,8 +54,8 @@ public record CarryGrabPayload(
                   buffer.readVarInt(),
                   buffer.readUUID(),
                   buffer.readVarLong(),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
                   ROUTE_CODEC.decode(buffer)));
 
   @Override

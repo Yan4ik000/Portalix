@@ -38,11 +38,11 @@ public record PlayerPortalMovePayload(
             buffer.writeVarInt(payload.entityId);
             buffer.writeUUID(payload.entityUuid);
             PayloadCodecs.MOVER.encode(buffer, payload.mover);
-            Vec3.STREAM_CODEC.encode(buffer, payload.before);
-            Vec3.STREAM_CODEC.encode(buffer, payload.movement);
-            Vec3.STREAM_CODEC.encode(buffer, payload.velocity);
+            PayloadCodecs.VEC3.encode(buffer, payload.before);
+            PayloadCodecs.VEC3.encode(buffer, payload.movement);
+            PayloadCodecs.VEC3.encode(buffer, payload.velocity);
             buffer.writeBoolean(payload.sneaking);
-            Vec3.STREAM_CODEC.encode(buffer, payload.predicted);
+            PayloadCodecs.VEC3.encode(buffer, payload.predicted);
             buffer.writeFloat(payload.poseScale);
             buffer.writeFloat(payload.beforeYaw);
             buffer.writeFloat(payload.beforePitch);
@@ -58,11 +58,11 @@ public record PlayerPortalMovePayload(
                   buffer.readVarInt(),
                   buffer.readUUID(),
                   PayloadCodecs.MOVER.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
                   buffer.readBoolean(),
-                  Vec3.STREAM_CODEC.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
                   buffer.readFloat(),
                   buffer.readFloat(),
                   buffer.readFloat(),

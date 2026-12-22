@@ -23,6 +23,7 @@ public record GunEventPayload(int playerId, GunEventKind kind) implements Custom
           },
           buffer -> new GunEventPayload(buffer.readVarInt(), PayloadCodecs.EVENT.decode(buffer)));
 
+  @Override
   public Type<GunEventPayload> type() {
     return TYPE;
   }

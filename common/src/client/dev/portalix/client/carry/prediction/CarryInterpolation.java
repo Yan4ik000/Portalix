@@ -1,35 +1,36 @@
 package dev.portalix.client.carry.prediction;
 
+import dev.portalix.carry.CarryAnchor;
 import dev.portalix.carry.CarryCollisionWorld;
+import dev.portalix.carry.CarryFollowMotion;
+import dev.portalix.gun.GunFireTiming;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalRoutes;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
-import org.jspecify.annotations.Nullable;
 
 final class CarryInterpolation {
   private Vec3 position;
-  private Vec3 velocity;
-  private double sampledAt = Double.NEGATIVE_INFINITY;
+  private double sampledAt;
   private final List<PortalLink> inputFrame = new ArrayList<>();
 
-  CarryInterpolation(Vec3 position, Vec3 velocity) {
+  CarryInterpolation(Vec3 position, double now) {
+    sampledAt = now;
     this.position = position;
-    this.velocity = velocity;
   }
 
   Vec3 position() {
     return position;
   }
 
-  Vec3 velocity() {
-    return velocity;
-  }
-
   double sampledAt() {
     return sampledAt;
+  }
+
+  void stop(double now) {
+    sampledAt = now;
   }
 
   Vec3 inputPosition() {
@@ -38,41 +39,10 @@ final class CarryInterpolation {
     return point;
   }
 
-  Vec3 worldVector(Vec3 vector) {
-    for (var link : inputFrame) vector = link.transform().vector(vector);
-    return vector;
-  }
-
-  @Nullable Vec3 offsetPosition(CarryCollisionWorld collisions, Vec3 offset) {
-    if (offset.equals(Vec3.ZERO)) return position;
-    Vec3 target = position.add(worldVector(offset));
-    return CarryHoldPrediction.canCorrectWithinSpace(collisions, position, target) ? target : null;
-  }
-
-  void correct(Vec3 correctedPosition, Vec3 movement) {
-    position = correctedPosition;
-    velocity = velocity.add(worldVector(movement));
-  }
-
-  Vec3 inputVelocity() {
-    return inputVector(velocity);
-  }
-
-  Vec3 inputVector(Vec3 movement) {
-    for (var link : inputFrame.reversed()) movement = link.transform().inverse().vector(movement);
-    return movement;
-  }
-
   Quaternionf rotation() {
     var rotation = new Quaternionf();
     for (var link : inputFrame) rotation.premul(link.transform().rotation());
     return rotation;
-  }
-
-  private void crossed(PortalLink link) {
-    if (!inputFrame.isEmpty() && PortalRoutes.areInverse(inputFrame.getLast(), link))
-      inputFrame.removeLast();
-    else inputFrame.add(link);
   }
 
   void rebase(PortalLink link) {
@@ -80,29 +50,28 @@ final class CarryInterpolation {
     else inputFrame.addFirst(link.inverse());
   }
 
-  Vec3 sample(CarryCollisionWorld collisions, Vec3 desired, Vec3 movement, double time) {
+  Vec3 sample(CarryCollisionWorld collisions, Vec3 desired, double time) {
     if (time <= sampledAt) return position;
-    for (var link : inputFrame) {
-      desired = link.transform().point(desired);
-      movement = link.transform().vector(movement);
-    }
-    var swept = collisions.sweep(position, desired);
-    position = swept.path().end();
-    velocity = swept.constrain(movement);
-    for (var node : swept.path().nodes()) {
-      var link = node.crossing();
-      if (link == null) continue;
-      crossed(link);
-    }
+    for (var link : inputFrame) desired = link.transform().point(desired);
+    var path = collisions.sweep(position, desired).path();
+    position = path.end();
+    for (var link : path.crossings(1)) PortalRoutes.append(inputFrame, link);
     sampledAt = time;
     return position;
   }
 
-  void sample(CarryHoldPrediction.Sample sample, double time) {
-    position = sample.position();
-    velocity = sample.velocity();
-    inputFrame.clear();
-    inputFrame.addAll(sample.crossings());
-    sampledAt = time;
+  void follow(CarryCollisionWorld collisions, CarryFollowMotion motion,
+      CarryAnchor.HoldTarget target, List<PortalLink> route, double now) {
+    double elapsed = now - sampledAt;
+    if (elapsed <= 0) return;
+    // The local path can cross a portal before the entity's network position does.
+    var path = new ArrayList<>(route);
+    for (var link : inputFrame) PortalRoutes.append(path, link);
+    var hull = collisions.bounds();
+    var goal = target.goal(path, hull.move(position.subtract(hull.getCenter())));
+    var step = motion.step(collisions, position, goal, elapsed * GunFireTiming.TICK_SECONDS);
+    position = step.end();
+    for (var link : step.crossings(1)) PortalRoutes.append(inputFrame, link);
+    sampledAt = now;
   }
 }

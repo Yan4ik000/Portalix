@@ -62,6 +62,7 @@ public record GunStatePayload(
                 buffer.readBoolean());
           });
 
+  @Override
   public Type<GunStatePayload> type() {
     return TYPE;
   }

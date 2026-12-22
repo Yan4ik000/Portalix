@@ -7,6 +7,7 @@ import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.query.PortalRaycast;
+import dev.portalix.portal.traversal.EntityPortalState;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -47,7 +48,19 @@ public final class CarryAnchor {
   }
 
   public static HoldTarget holdTarget(Player player) {
-    var eye = PortalEyePose.sample(player);
+    return holdTarget(player, 1);
+  }
+
+  public static HoldTarget holdTarget(Player player, float partial) {
+    var eye = PortalEyePose.sample(player, partial);
+    // The binding already starts in the holder's post-crossing space, even for
+    // frames in which the camera has not reached the portal plane yet.
+    var rewind = EntityPortalState.of(player).cameraHistory().rewind(player.tickCount - 1 + partial);
+    if (!rewind.isEmpty()) {
+      var path = new ArrayList<>(rewind);
+      path.addAll(eye.eyePath());
+      eye = new PortalEyePose.Pose(eye.position(), eye.forward(), path);
+    }
     Vec3 desired = playerHoldPosition(eye);
     if (PortalTopology.links(player.level()).isEmpty()) return new HoldTarget(desired, List.of());
     var aim =
@@ -59,18 +72,18 @@ public final class CarryAnchor {
     return new HoldTarget(desired, PortalRoutes.simplify(travel));
   }
 
-  public record Goal(Vec3 point, @Nullable PortalLink crossing) {}
+  public record Goal(Vec3 aim, Vec3 point, @Nullable PortalLink crossing) {}
 
   public record HoldTarget(Vec3 desired, List<PortalLink> travel) {
     public Goal goal(List<PortalLink> route, AABB hull) {
       Vec3 local = desired;
       for (var link : route) local = link.transform().point(local);
-      if (route.isEmpty() && travel.isEmpty()) return new Goal(local, null);
+      if (route.isEmpty() && travel.isEmpty()) return new Goal(local, local, null);
       var path = new ArrayList<PortalLink>(route.size() + travel.size());
       for (var link : route.reversed()) path.add(link.inverse());
       path.addAll(travel);
       var simplified = PortalRoutes.simplify(path);
-      if (simplified.isEmpty()) return new Goal(local, null);
+      if (simplified.isEmpty()) return new Goal(local, local, null);
       var link = simplified.getFirst();
       var entrance = link.entrance().endpoint();
       var exit = link.exit().endpoint();
@@ -82,9 +95,9 @@ public final class CarryAnchor {
           .map(transform::inversePoint);
       if (fitted.isEmpty()) {
         double depth = PortalAperture.supportRadius(hull, entrance.normal());
-        return new Goal(seam.add(entrance.normal().scale(depth + SWEEP_MARGIN)), null);
+        return new Goal(local, seam.add(entrance.normal().scale(depth + SWEEP_MARGIN)), null);
       }
-      return new Goal(fitted.get().subtract(entrance.normal().scale(SWEEP_MARGIN)), link);
+      return new Goal(local, fitted.get().subtract(entrance.normal().scale(SWEEP_MARGIN)), link);
     }
   }
 

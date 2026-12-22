@@ -41,8 +41,8 @@ public record EntityPortalCrossingPayload(
             buffer.writeVarInt(payload.entityId);
             buffer.writeUUID(payload.entityUuid);
             CROSSINGS.encode(buffer, payload.crossings);
-            Vec3.STREAM_CODEC.encode(buffer, payload.position);
-            Vec3.STREAM_CODEC.encode(buffer, payload.velocity);
+            PayloadCodecs.VEC3.encode(buffer, payload.position);
+            PayloadCodecs.VEC3.encode(buffer, payload.velocity);
             buffer.writeFloat(payload.yaw);
             buffer.writeFloat(payload.pitch);
             buffer.writeFloat(payload.headYaw);
@@ -55,8 +55,8 @@ public record EntityPortalCrossingPayload(
                   buffer.readVarInt(),
                   buffer.readUUID(),
                   CROSSINGS.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
                   buffer.readFloat(),
                   buffer.readFloat(),
                   buffer.readFloat(),
@@ -67,13 +67,13 @@ public record EntityPortalCrossingPayload(
   private static void writeCrossing(FriendlyByteBuf buffer, Crossing crossing) {
     buffer.writeVarLong(crossing.eventId());
     PayloadCodecs.writePortalLink(buffer, crossing.link());
-    Vec3.STREAM_CODEC.encode(buffer, crossing.beforeFeet());
-    Vec3.STREAM_CODEC.encode(buffer, crossing.afterFeet());
-    Vec3.STREAM_CODEC.encode(buffer, crossing.velocity());
+    PayloadCodecs.VEC3.encode(buffer, crossing.beforeFeet());
+    PayloadCodecs.VEC3.encode(buffer, crossing.afterFeet());
+    PayloadCodecs.VEC3.encode(buffer, crossing.velocity());
     buffer.writeFloat(crossing.yaw());
     buffer.writeFloat(crossing.pitch());
     buffer.writeDouble(crossing.moveFraction());
-    Vec3.STREAM_CODEC.encode(buffer, crossing.previousFeet());
+    PayloadCodecs.VEC3.encode(buffer, crossing.previousFeet());
     buffer.writeFloat(crossing.beforeEyeHeight());
     buffer.writeFloat(crossing.beforeYaw());
     buffer.writeFloat(crossing.beforePitch());
@@ -86,13 +86,13 @@ public record EntityPortalCrossingPayload(
     return new Crossing(
         event,
         link,
-        Vec3.STREAM_CODEC.decode(buffer),
-        Vec3.STREAM_CODEC.decode(buffer),
-        Vec3.STREAM_CODEC.decode(buffer),
+        PayloadCodecs.VEC3.decode(buffer),
+        PayloadCodecs.VEC3.decode(buffer),
+        PayloadCodecs.VEC3.decode(buffer),
         buffer.readFloat(),
         buffer.readFloat(),
         buffer.readDouble(),
-        Vec3.STREAM_CODEC.decode(buffer),
+        PayloadCodecs.VEC3.decode(buffer),
         buffer.readFloat(),
         buffer.readFloat(),
         buffer.readFloat(),

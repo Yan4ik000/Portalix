@@ -10,45 +10,42 @@ public final class CarryFollowMotion {
   private Vec3 velocity;
   private @Nullable Vec3 trackingError;
   private final CarryPathfinder path = new CarryPathfinder();
-  private boolean detouring;
 
   public CarryFollowMotion(Vec3 initialVelocity) {
     this.velocity = initialVelocity;
   }
 
   public void reset(Vec3 actualVelocity) {
-    reset(actualVelocity, null);
-  }
-
-  public void reset(Vec3 actualVelocity, @Nullable Vec3 error) {
     velocity = actualVelocity;
-    trackingError = error;
+    trackingError = null;
     path.clear();
-    detouring = false;
-  }
-
-  public @Nullable Vec3 trackedTarget(Vec3 position) {
-    return trackingError == null ? null : position.subtract(trackingError);
   }
 
   public CarryMotionPath step(
       CarryCollisionWorld collisions, Vec3 current, CarryAnchor.Goal desired, double seconds) {
     if (seconds <= 0.0) return CarryMotionPath.stationary(current);
     Vec3 target = path.steeringTarget(collisions, current, desired);
-    boolean nextDetouring = path.hasDetour();
-    if (detouring || nextDetouring) trackingError = null;
-    detouring = nextDetouring;
-    if (nextDetouring) return followDetour(collisions, current, seconds);
+    // Only a freely moving aim carries its displacement directly into the next
+    // frame. Fitting the hull to a jamb or wall can change the goal in one step.
+    boolean tracking = !path.hasDetour() && desired.crossing() == null && target.equals(desired.aim());
+    if (!tracking) trackingError = null;
+    if (path.hasDetour()) return followDetour(collisions, current, seconds);
     Vec3 error = trackingError == null ? current.subtract(target) : trackingError;
-    Vec3 targetVelocity = trackingError == null ? Vec3.ZERO
-        : target.subtract(current.subtract(error)).scale(1.0 / seconds);
     double decay = Math.exp(-RESPONSE * seconds);
-    Vec3 next = target.add(error.scale(decay));
-    Vec3 nextVelocity = targetVelocity.subtract(error.scale(RESPONSE * decay));
-    var swept = collisions.sweep(current, next);
-    velocity = swept.constrain(nextVelocity);
-    trackingError = swept.path().end().subtract(swept.path().point(target));
+    Vec3 offset = tracking ? error.scale(decay) : new Vec3(
+        approach(error.x, decay), approach(error.y, decay), approach(error.z, decay));
+    var swept = collisions.sweep(current, target.add(offset));
+    velocity = swept.path().movement(1).scale(1.0 / seconds);
+    trackingError = tracking && swept.contactNormals().isEmpty()
+        ? swept.path().end().subtract(swept.path().point(target)) : null;
     return swept.path();
+  }
+
+  private static double approach(double error, double decay) {
+    // A wall can block forward travel until the other axes fit exactly. Approach
+    // each limit independently, reaching it in finite time without overshooting.
+    double margin = CarryAnchor.SWEEP_MARGIN;
+    return Math.copySign(Math.max(0, (Math.abs(error) + margin) * decay - margin), error);
   }
 
   private CarryMotionPath followDetour(
@@ -79,7 +76,7 @@ public final class CarryFollowMotion {
       Vec3 delta = point.subtract(current);
       double span = delta.length();
       if (span <= 1.0E-12) {
-        path.reachWaypoint(point);
+        path.popWaypoint(point);
         continue;
       }
       double amount = Math.min(travel, span);
@@ -89,12 +86,11 @@ public final class CarryFollowMotion {
       velocity = swept.constrain(delta.scale(nextSpeed / span));
       traversed.addAll(swept.path().nodes().subList(1, swept.path().nodes().size()));
       if (swept.path().nodes().stream().anyMatch(n -> n.crossing() != null)) {
-        trackingError = null;
         break;
       }
       if (requested.distanceToSqr(resolved) > 1.0E-14) break;
       current = resolved;
-      if (amount >= span) path.reachWaypoint(point);
+      if (amount >= span) path.popWaypoint(point);
       travel -= amount;
       if (travel <= 1.0E-12) break;
     }

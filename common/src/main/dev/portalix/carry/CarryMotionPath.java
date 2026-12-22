@@ -6,6 +6,12 @@ import java.util.List;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+/**
+ * Piecewise-linear carry trajectory that may span one or more portal crossing seams.
+ *
+ * <p>Seam nodes record a jump in world space with {@link Node#crossing()} set to the traversed
+ * link and contribute zero arc length to {@link #length}.
+ */
 public final class CarryMotionPath {
   public static final int MAX_POINTS = 64;
   private final List<Node> nodes;

@@ -2,7 +2,7 @@ package dev.portalix.network.gun;
 
 import dev.portalix.PortalixMod;
 import dev.portalix.network.PayloadCodecs;
-import dev.portalix.item.PortalixVariant;
+import dev.portalix.item.PortalGunVariant;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -16,7 +16,7 @@ public record PortalImpactPayload(
     boolean orange,
     boolean placed,
     long serverTick,
-    PortalixVariant variant)
+    PortalGunVariant variant)
     implements CustomPacketPayload {
   public static final Type<PortalImpactPayload> TYPE =
       new Type<>(PortalixMod.id("portal_impact"));
@@ -24,9 +24,9 @@ public record PortalImpactPayload(
       CustomPacketPayload.codec(
           (payload, buffer) -> {
             buffer.writeLong(payload.sequence);
-            Vec3.STREAM_CODEC.encode(buffer, payload.origin);
-            Vec3.STREAM_CODEC.encode(buffer, payload.position);
-            Vec3.STREAM_CODEC.encode(buffer, payload.normal);
+            PayloadCodecs.VEC3.encode(buffer, payload.origin);
+            PayloadCodecs.VEC3.encode(buffer, payload.position);
+            PayloadCodecs.VEC3.encode(buffer, payload.normal);
             buffer.writeBoolean(payload.orange);
             buffer.writeBoolean(payload.placed);
             buffer.writeLong(payload.serverTick);
@@ -35,9 +35,9 @@ public record PortalImpactPayload(
           buffer ->
               new PortalImpactPayload(
                   buffer.readLong(),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
                   buffer.readBoolean(),
                   buffer.readBoolean(),
                   buffer.readLong(),

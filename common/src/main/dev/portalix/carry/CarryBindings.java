@@ -12,88 +12,108 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 
 public final class CarryBindings {
-  private final Map<UUID, Relation> byOwner = new HashMap<>();
-  private final Map<UUID, Relation> byTarget = new HashMap<>();
-  private final Map<Integer, UUID> ownerHints = new HashMap<>();
-  private final Map<Integer, UUID> targetHints = new HashMap<>();
+  // Every mob can query its holder from a tick worker. Publish both directions together
+  // and never hold the writer lock while calling back into the world's entity index.
+  private record Index(Map<Integer, Relation> byOwner, Map<UUID, Relation> byTarget) {
+    static final Index EMPTY = new Index(Map.of(), Map.of());
+  }
+
+  private volatile Index index = Index.EMPTY;
 
   private static CarryBindings forLevel(Level level) {
     return ((Access) level).portalix$relations();
   }
 
-  public static void bind(Level level, int owner, int target) {
-    if (level == null) return;
-    Entity ownerEntity = level.getEntity(owner);
-    Entity targetEntity = level.getEntity(target);
-    if (ownerEntity != null && targetEntity != null)
-      bind(level, owner, target, ownerEntity.getUUID(), targetEntity.getUUID());
+  public static void bind(Level level, int owner, int target, UUID ownerUuid, UUID targetUuid) {
+    bind(level, owner, target, ownerUuid, targetUuid, null);
   }
 
-  public static void bind(Level level, int owner, int target, UUID ownerUuid, UUID targetUuid) {
-    if (level == null
-        || owner < 0
-        || target < 0
-        || owner == target
-        || ownerUuid == null
-        || targetUuid == null
+  public static void bind(Level level, int owner, int target, UUID ownerUuid, UUID targetUuid,
+      List<PortalLinkId> route) {
+    if (level != null) forLevel(level).bind(owner, target, ownerUuid, targetUuid, route);
+  }
+
+  synchronized void bind(int owner, int target, UUID ownerUuid, UUID targetUuid,
+      List<PortalLinkId> route) {
+    if (owner < 0 || target < 0 || owner == target || ownerUuid == null || targetUuid == null
         || ownerUuid.equals(targetUuid)) return;
-    CarryBindings index = forLevel(level);
-    Relation existing = index.byOwner.get(ownerUuid);
-    if (existing != null
-        && existing.ownerId == owner
-        && existing.targetId == target
-        && existing.targetUuid.equals(targetUuid)) return;
-    unbindOwner(level, owner);
-    index.removeRelation(index.byOwner.get(ownerUuid));
-    index.removeRelation(index.byTarget.get(targetUuid));
-    UUID displacedId = index.targetHints.get(target);
-    if (displacedId != null) index.removeRelation(index.byTarget.get(displacedId));
-    Relation relation = new Relation(owner, target, ownerUuid, targetUuid);
-    index.byOwner.put(ownerUuid, relation);
-    index.byTarget.put(targetUuid, relation);
-    index.ownerHints.put(owner, ownerUuid);
-    index.targetHints.put(target, targetUuid);
+    Relation existing = index.byOwner.get(owner);
+    if (existing != null && existing.ownerUuid.equals(ownerUuid)
+        && existing.targetId == target && existing.targetUuid.equals(targetUuid)) {
+      // A gun state snapshot can repeat an existing grab without supplying its route.
+      if (route != null) existing.route = List.copyOf(route);
+      return;
+    }
+    var relation = new Relation(owner, target, ownerUuid, targetUuid,
+        route == null ? List.of() : List.copyOf(route));
+    var owners = new HashMap<Integer, Relation>();
+    var targets = new HashMap<UUID, Relation>();
+    for (var previous : index.byOwner.values()) {
+      if (previous.ownerId == owner || previous.ownerUuid.equals(ownerUuid)
+          || previous.targetId == target || previous.targetUuid.equals(targetUuid)) continue;
+      owners.put(previous.ownerId, previous);
+      targets.put(previous.targetUuid, previous);
+    }
+    owners.put(owner, relation);
+    targets.put(targetUuid, relation);
+    index = new Index(Map.copyOf(owners), Map.copyOf(targets));
   }
 
   public static void unbindOwner(Level level, int owner) {
     if (level == null) return;
-    CarryBindings index = forLevel(level);
-    UUID id = index.ownerHints.remove(owner);
-    if (id != null) index.removeRelation(index.byOwner.get(id));
+    var bindings = forLevel(level);
+    bindings.removeRelation(bindings.owner(owner));
   }
 
   public static void unbindTarget(Entity target) {
-    CarryBindings index = forLevel(target.level());
-    Relation relation = index.byTarget.get(target.getUUID());
-    if (relation != null && relation.targetId == target.getId()) index.removeRelation(relation);
+    var bindings = forLevel(target.level());
+    bindings.removeRelation(bindings.target(target.getId(), target.getUUID()));
   }
 
   public static void unbindEntity(Level level, Entity entity) {
-    if (level == null || entity == null) return;
-    CarryBindings index = forLevel(level);
-    UUID id = entity.getUUID();
-    index.removeRelation(index.byOwner.get(id));
-    index.removeRelation(index.byTarget.get(id));
-    index.ownerHints.remove(entity.getId());
-    index.targetHints.remove(entity.getId());
+    if (level != null && entity != null) forLevel(level).unbind(entity.getId(), entity.getUUID());
   }
 
-  private void removeRelation(Relation relation) {
+  void unbind(int id, UUID uuid) {
+    if (index.byOwner.isEmpty()) return;
+    var owner = owner(id);
+    if (owner != null && owner.ownerUuid.equals(uuid)) removeRelation(owner);
+    removeRelation(target(id, uuid));
+  }
+
+  Relation owner(int id) {
+    return index.byOwner.get(id);
+  }
+
+  Relation target(int id, UUID uuid) {
+    var target = index.byTarget.get(uuid);
+    return target != null && target.targetId == id ? target : null;
+  }
+
+  void removeRelation(Relation relation) {
     if (relation == null) return;
-    byOwner.remove(relation.ownerUuid);
-    byTarget.remove(relation.targetUuid);
-    ownerHints.remove(relation.ownerId);
-    targetHints.remove(relation.targetId);
+    synchronized (this) {
+      // Validation can finish after a new grab has reused either entity ID.
+      if (owner(relation.ownerId) != relation) return;
+      if (index.byOwner.size() == 1) {
+        index = Index.EMPTY;
+        return;
+      }
+      var owners = new HashMap<>(index.byOwner);
+      var targets = new HashMap<>(index.byTarget);
+      owners.remove(relation.ownerId);
+      targets.remove(relation.targetUuid);
+      index = new Index(Map.copyOf(owners), Map.copyOf(targets));
+    }
   }
 
   public static int heldEntityId(Level level, int owner) {
     if (level == null) return -1;
-    CarryBindings index = forLevel(level);
-    UUID id = index.ownerHints.get(owner);
-    Relation relation = id == null ? null : index.byOwner.get(id);
+    var bindings = forLevel(level);
+    Relation relation = bindings.owner(owner);
     if (relation == null) return -1;
-    if (!matchesEntities(level, relation)) {
-      index.removeRelation(relation);
+    if (!matchesEntities(relation, level.getEntity(owner), level.getEntity(relation.targetId))) {
+      bindings.removeRelation(relation);
       return -1;
     }
     return relation.targetId;
@@ -101,22 +121,19 @@ public final class CarryBindings {
 
   public static int holderId(Entity target) {
     Level level = target.level();
-    CarryBindings index = forLevel(level);
-    Relation relation = index.byTarget.get(target.getUUID());
+    var bindings = forLevel(level);
+    Relation relation = bindings.target(target.getId(), target.getUUID());
     if (relation == null) return -1;
-    if (!matchesEntities(level, relation)) {
-      index.removeRelation(relation);
+    var owner = level.getEntity(relation.ownerId);
+    var current = level.getEntity(relation.targetId);
+    if (!matchesEntities(relation, owner, current)) {
+      bindings.removeRelation(relation);
       return -1;
     }
-
-    return level.getEntity(relation.ownerId) != null && level.getEntity(relation.targetId) == target
-        ? relation.ownerId
-        : -1;
+    return owner != null && current == target ? relation.ownerId : -1;
   }
 
-  private static boolean matchesEntities(Level level, Relation relation) {
-    Entity owner = level.getEntity(relation.ownerId);
-    Entity target = level.getEntity(relation.targetId);
+  private static boolean matchesEntities(Relation relation, Entity owner, Entity target) {
     if ((owner != null && !relation.ownerUuid.equals(owner.getUUID()))
         || (target != null && !relation.targetUuid.equals(target.getUUID()))) return false;
     if (owner != null && !owner.isAlive()) return false;
@@ -126,13 +143,13 @@ public final class CarryBindings {
 
   public static void clear(Level level) {
     if (level == null) return;
-    CarryBindings index = forLevel(level);
-    index.byOwner.clear();
-    index.byTarget.clear();
-    index.ownerHints.clear();
-    index.targetHints.clear();
+    var bindings = forLevel(level);
+    synchronized (bindings) {
+      bindings.index = Index.EMPTY;
+    }
   }
 
+  /** Returns whether entity-vs-entity collision between {@code first} and {@code second} is suppressed. */
   public static boolean ignores(Entity first, Entity second) {
     return second != null
         && first.level() == second.level()
@@ -140,14 +157,27 @@ public final class CarryBindings {
   }
 
   public static void ownerCrossed(Entity entity, PortalLinkId link) {
-    crossedOwner(forLevel(entity.level()).byOwner.get(entity.getUUID()), link);
+    forLevel(entity.level()).crossed(entity.getId(), entity.getUUID(), link, true);
   }
 
   public static void crossed(Entity entity, PortalLink crossing) {
-    var link = PortalLinkId.fromLink(crossing);
-    CarryBindings index = forLevel(entity.level());
-    crossedOwner(index.byOwner.get(entity.getUUID()), link);
-    Relation target = index.byTarget.get(entity.getUUID());
+    var bindings = forLevel(entity.level());
+    if (!bindings.index.byOwner.isEmpty())
+      bindings.crossed(entity.getId(), entity.getUUID(), PortalLinkId.fromLink(crossing), false);
+  }
+
+  // The holder and the held mob may cross on different tick workers. Both ends
+  // modify the same path, so each edit must start with the latest published route.
+  synchronized void crossed(int id, UUID uuid, PortalLinkId link, boolean ownerOnly) {
+    var owner = owner(id);
+    if (owner != null && owner.ownerUuid.equals(uuid)) {
+      var route = new ArrayList<PortalLinkId>();
+      route.add(link.inverse());
+      route.addAll(owner.route);
+      owner.route = PortalRoutes.simplifyIds(route);
+    }
+    if (ownerOnly) return;
+    var target = target(id, uuid);
     if (target != null) {
       var route = new ArrayList<>(target.route);
       route.add(link);
@@ -155,25 +185,12 @@ public final class CarryBindings {
     }
   }
 
-  private static void crossedOwner(Relation owner, PortalLinkId link) {
-    if (owner != null) {
-      var route = new ArrayList<PortalLinkId>();
-      route.add(link.inverse());
-      route.addAll(owner.route);
-      owner.route = PortalRoutes.simplifyIds(route);
-    }
-  }
-
   public static List<PortalLinkId> route(Entity target) {
-    Relation relation = forLevel(target.level()).byTarget.get(target.getUUID());
+    var relation = forLevel(target.level()).target(target.getId(), target.getUUID());
     return relation == null ? List.of() : relation.route;
   }
 
-  public static void route(Entity target, List<PortalLinkId> route) {
-    Relation relation = forLevel(target.level()).byTarget.get(target.getUUID());
-    if (relation != null) relation.route = List.copyOf(route);
-  }
-
+  /** Resolves the active portal link route from holder to held entity {@code target}, or {@code null}. */
   public static List<PortalLink> resolve(Entity target) {
     return CarryAnchor.resolveRoute(target, route(target));
   }
@@ -182,12 +199,13 @@ public final class CarryBindings {
     CarryBindings portalix$relations();
   }
 
-  private static final class Relation {
+  static final class Relation {
     final int ownerId, targetId;
     final UUID ownerUuid, targetUuid;
-    List<PortalLinkId> route = List.of();
+    volatile List<PortalLinkId> route;
 
-    Relation(int owner, int target, UUID ownerUuid, UUID targetUuid) {
+    Relation(int owner, int target, UUID ownerUuid, UUID targetUuid, List<PortalLinkId> route) {
+      this.route = route;
       this.ownerId = owner;
       this.targetId = target;
       this.ownerUuid = ownerUuid;

@@ -1,6 +1,7 @@
 package dev.portalix.network.carry;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.network.PayloadCodecs;
 import java.util.UUID;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -26,8 +27,8 @@ public record CarryStatePayload(
             buffer.writeUUID(payload.entityUuid);
             buffer.writeVarLong(payload.generation);
             buffer.writeVarLong(payload.tick);
-            Vec3.STREAM_CODEC.encode(buffer, payload.position);
-            Vec3.STREAM_CODEC.encode(buffer, payload.velocity);
+            PayloadCodecs.VEC3.encode(buffer, payload.position);
+            PayloadCodecs.VEC3.encode(buffer, payload.velocity);
             buffer.writeBoolean(payload.released);
             buffer.writeBoolean(payload.complete);
           },
@@ -37,8 +38,8 @@ public record CarryStatePayload(
                   buffer.readUUID(),
                   buffer.readVarLong(),
                   buffer.readVarLong(),
-                  Vec3.STREAM_CODEC.decode(buffer),
-                  Vec3.STREAM_CODEC.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
+                  PayloadCodecs.VEC3.decode(buffer),
                   buffer.readBoolean(),
                   buffer.readBoolean()));
 
