@@ -1,7 +1,7 @@
 package dev.portalix.client.particle;
 
 import dev.portalix.api.PortalEndpoint;
-import dev.portalix.item.PortalixVariant;
+import dev.portalix.item.PortalGunVariant;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
@@ -13,19 +13,19 @@ public final class PortalParticleEffect {
   private final PortalParticleMesh mesh = new PortalParticleMesh();
   private Prepared prepared;
   private final boolean orange;
-  private final PortalixVariant variant;
+  private final PortalGunVariant variant;
   private final long identity;
-  private final SourceParticleSystem edge;
-  private SourceParticleSystem closing;
+  private final PortalParticleSystem edge;
+  private PortalParticleSystem closing;
   private double updatedAt;
 
   public PortalParticleEffect(
-      PortalEndpoint endpoint, PortalixVariant variant, boolean orange, long identity, double born, double now) {
+      PortalEndpoint endpoint, PortalGunVariant variant, boolean orange, long identity, double born, double now) {
     this.endpoint = endpoint;
     this.variant = variant;
     this.orange = orange;
     this.identity = identity;
-    edge = new SourceParticleSystem(variant, orange, identity, Math.max(0, now - born));
+    edge = new PortalParticleSystem(variant, orange, identity, Math.max(0, now - born));
     updatedAt = now;
   }
 
@@ -43,7 +43,7 @@ public final class PortalParticleEffect {
     advance(now);
     prepared = null;
     edge.close();
-    closing = SourceParticleSystem.closing(variant, orange, identity);
+    closing = PortalParticleSystem.closing(variant, orange, identity);
   }
 
   public boolean prepared(double now, Vec3 right, Vec3 up, int stride) {
@@ -67,9 +67,9 @@ public final class PortalParticleEffect {
         && closing.collections.stream().allMatch(collection -> collection.particles.isEmpty());
   }
 
-  List<SourceParticleSystem.Collection> collections() {
+  List<PortalParticleSystem.Collection> collections() {
     if (closing == null) return edge.collections;
-    List<SourceParticleSystem.Collection> collections = new ArrayList<>(edge.collections);
+    List<PortalParticleSystem.Collection> collections = new ArrayList<>(edge.collections);
     collections.addAll(closing.collections);
     return collections;
   }

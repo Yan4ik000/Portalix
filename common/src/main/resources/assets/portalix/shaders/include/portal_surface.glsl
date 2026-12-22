@@ -1,4 +1,4 @@
-float sourcePortalAperture(vec2 uv, float opening) {
+float portalAperture(vec2 uv, float opening) {
     float scale = clamp(opening, 0.0, 1.0);
     float radius = (-2.0 * scale + 3.0) * (scale * scale);
     vec2 offset = 2.0 * uv - 1.0;
@@ -6,12 +6,12 @@ float sourcePortalAperture(vec2 uv, float opening) {
     return radius * radius - distance >= 0.0 ? 1.0 : 0.0;
 }
 
-float sourcePortalWindowDepth(vec2 clipDepth) {
+float portalWindowDepth(vec2 clipDepth) {
     float depth = clipDepth.x / clipDepth.y;
     return TextureMat[3].z > 0.5 ? depth : depth * 0.5 + 0.5;
 }
 
-float sourcePortalBiasDepth(float depth, bool reverseDepth) {
+float portalBiasDepth(float depth, bool reverseDepth) {
     // Resolve rounding at the coplanar wall without shifting the window by a pixel.
     const uint depthUlps = 8u;
     uint bits = floatBitsToUint(depth);
@@ -19,22 +19,26 @@ float sourcePortalBiasDepth(float depth, bool reverseDepth) {
                         : uintBitsToFloat(max(depthUlps, bits) - depthUlps);
 }
 
-float sourcePortalSurfaceDepth(vec2 planeClip, bool scenePixel, bool reverseDepth) {
+float portalSurfaceDepth(vec2 planeClip, bool scenePixel, bool reverseDepth) {
     float direction = reverseDepth ? 1.0 : -1.0;
     vec2 towardCamera = (ProjMat * ModelViewMat[3]).zw - planeClip;
-    vec2 rimOffset = towardCamera * (1.0 - ColorModulator.w);
-    float projectedOffset = sourcePortalWindowDepth(planeClip + rimOffset);
+    float offsetScale = 1.0 - ColorModulator.w;
+    vec2 rimOffset = towardCamera * min(0.5, offsetScale);
+    float projectedOffset = portalWindowDepth(planeClip + rimOffset);
     float offset = clamp(projectedOffset, 0.0, 1.0);
     float slope = max(abs(dFdx(offset)), abs(dFdy(offset)));
-    float rimDepth = sourcePortalBiasDepth(clamp(offset + direction * slope, 0.0, 1.0), reverseDepth);
+    float rimDepth = portalBiasDepth(clamp(offset + direction * slope, 0.0, 1.0), reverseDepth);
 
     // Allow one Sodium position step (1/32768 block), measured along the portal normal.
-    // Apply it before projection so the margin follows the depth gradient at grazing angles.
+    // Clamping the rim first would shrink this margin as the camera crosses the plane.
     const float terrainStep = 1.0 / 128.0;
+    float surfaceDepth = portalWindowDepth(planeClip + towardCamera * min(0.5, offsetScale * terrainStep));
 #if defined(PORTALIX_IRIS_HAND) || defined(PORTALIX_IRIS_VIEW)
-    float planeDepth = sourcePortalWindowDepth(planeClip);
-    float biasedPlane = sourcePortalBiasDepth(clamp(planeDepth, 0.0, 1.0), reverseDepth);
-    float positionError = abs(projectedOffset - planeDepth) * terrainStep;
+    float planeDepth = portalWindowDepth(planeClip);
+    float biasedPlane = portalBiasDepth(clamp(planeDepth, 0.0, 1.0), reverseDepth);
+    // At range, measure with the larger offset to retain subpixel precision.
+    float positionError = offsetScale > 0.5 ? abs(surfaceDepth - planeDepth)
+                                            : abs(projectedOffset - planeDepth) * terrainStep;
     float jitterError = 0.5 * fwidth(planeDepth);
     const float projectionError = 4.0 / 16777216.0;
     // Iris converts shader-pack depth to reverse Z. Its rounding survives even when
@@ -43,14 +47,13 @@ float sourcePortalSurfaceDepth(vec2 planeClip, bool scenePixel, bool reverseDept
     float surfaceOffset = min(abs(rimLimit - biasedPlane), positionError + projectionError + jitterError);
     return scenePixel ? biasedPlane + direction * surfaceOffset : rimLimit;
 #else
-    float surfaceDepth = sourcePortalWindowDepth(planeClip + rimOffset * terrainStep);
     // The portal and terrain triangles round independently to the rasterizer's subpixel grid.
     surfaceDepth += direction * fwidth(surfaceDepth) / 256.0;
-    return scenePixel ? sourcePortalBiasDepth(clamp(surfaceDepth, 0.0, 1.0), reverseDepth) : rimDepth;
+    return scenePixel ? portalBiasDepth(clamp(surfaceDepth, 0.0, 1.0), reverseDepth) : rimDepth;
 #endif
 }
 
-vec4 sourcePortalRefraction(vec2 t0xy, vec3 t1xyz, vec3 t2xyz, vec3 t4xyz, float opening) {
+vec4 portalRefraction(vec2 t0xy, vec3 t1xyz, vec3 t2xyz, vec3 t4xyz, float opening) {
     vec4 t0 = vec4(t0xy, 0, 0), t1 = vec4(t1xyz, 0), t2 = vec4(t2xyz, 0);
     vec4 t4 = vec4(t4xyz, 0);
     vec4 c0 = vec4(viewProjection[0][0], viewProjection[1][0], viewProjection[2][0], viewProjection[3][0]);
@@ -128,7 +131,7 @@ vec4 sourcePortalRefraction(vec2 t0xy, vec3 t1xyz, vec3 t2xyz, vec3 t4xyz, float
 }
 
 // The rim uses the same noise and coverage for the standard texture and cooperative tint.
-vec2 sourcePortalRim(vec2 uv, vec4 t5, float opening, float idle) {
+vec2 portalRim(vec2 uv, vec4 t5, float opening, float idle) {
     // Inside the settled rim's inner radius (1 - 0.3), its opacity and color contribution are zero.
     vec2 center = 2.0 * uv - 1.0;
     if (opening >= 1.0 && idle >= 1.0 && dot(center, center) < 0.4899)
@@ -200,9 +203,9 @@ vec2 sourcePortalRim(vec2 uv, vec4 t5, float opening, float idle) {
 #ifdef PORTALIX_SURFACE_FRAGMENT
 void portalixSurfaceFragment() {
     if (ModelOffset.x <= 0.0) discard;
-    bool scenePixel = TextureMat[3].x > 0.5 && sourcePortalAperture(portalUv, ModelOffset.x) == 1.0;
+    bool scenePixel = TextureMat[3].x > 0.5 && portalAperture(portalUv, ModelOffset.x) == 1.0;
     bool reverseDepth = ProjMat[3].z > 0.0;
-    float surfaceDepth = sourcePortalSurfaceDepth(portalDepth, scenePixel, reverseDepth);
+    float surfaceDepth = portalSurfaceDepth(portalDepth, scenePixel, reverseDepth);
 #ifdef PORTALIX_IRIS_HAND
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float hand = texelFetch(PortalHandDepth, pixel, 0).r;
@@ -213,7 +216,7 @@ void portalixSurfaceFragment() {
     gl_FragDepth = surfaceDepth;
     viewProjection = ProjMat * ModelViewMat;
     vec2 fragmentUv = gl_FragCoord.xy / vec2(textureSize(Sampler0, 0));
-    vec2 rim = sourcePortalRim(portalUv, noiseUv, ModelOffset.x, 1.0 - ModelOffset.y);
+    vec2 rim = portalRim(portalUv, noiseUv, ModelOffset.x, 1.0 - ModelOffset.y);
     float gradient = rim.x * rim.y;
     vec3 rimColor = TextureMat[3].y > 0.5
         ? gradient * ColorModulator.rgb
@@ -224,7 +227,7 @@ void portalixSurfaceFragment() {
     } else {
         vec4 refracted = vec4(0.0);
         if (ModelOffset.x < 1.0)
-            refracted = sourcePortalRefraction(portalUv, tangentPosition, bitangentPosition, screenPosition, ModelOffset.x);
+            refracted = portalRefraction(portalUv, tangentPosition, bitangentPosition, screenPosition, ModelOffset.x);
         if (refracted.a > 0.5) base = refracted.rgb;
         else {
             if (rim.x <= 1.0 / 255.0) discard;

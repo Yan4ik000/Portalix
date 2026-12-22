@@ -1,6 +1,5 @@
 package dev.portalix.client.particle;
 
-import dev.portalix.resource.SourceUnits;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -8,12 +7,10 @@ import java.util.Random;
 import net.minecraft.world.phys.Vec3;
 
 final class ImpactSparkSimulation {
-  private static final int MAX_PARTICLES = 300;
+  private static final int PARTICLE_COUNT = 60;
   final List<Spark> sparks = new ArrayList<>();
-  final boolean validSurface;
-  final double emissionStartTime;
 
-  private static final double SOURCE_UNIT_BLOCKS = SourceUnits.SOURCE_UNIT_BLOCKS;
+  private static final double PARTICLE_SCALE = 0.025;
   private static final double MAX_SPEED = 350.0;
   private static final double GRAVITY = 500.0;
   private static final double STEP = 0.008333333333333333;
@@ -23,18 +20,10 @@ final class ImpactSparkSimulation {
   private int substep;
   private int previousCollisionParticles;
 
-  ImpactSparkSimulation(
-      Vec3 origin,
-      Vec3 impact,
-      Vec3 normal,
-      boolean orange,
-      int particleCount,
-      boolean validSurface) {
-    this.validSurface = validSurface;
+  ImpactSparkSimulation(Vec3 origin, Vec3 impact, Vec3 normal, boolean orange) {
     normal = normal.lengthSqr() >= 0.01 ? normal.normalize() : new Vec3(0.0, 1.0, 0.0);
-    this.emissionStartTime = validSurface ? 0.05 : 0.0;
 
-    long seed = Objects.hash(origin, impact, orange, validSurface);
+    long seed = Objects.hash(origin, impact, orange);
     Random random = new Random(seed);
 
     Vec3 tangent =
@@ -44,33 +33,26 @@ final class ImpactSparkSimulation {
             .normalize();
     Vec3 across = normal.cross(tangent).normalize();
 
-    int count = Math.clamp(particleCount, 0, MAX_PARTICLES);
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < PARTICLE_COUNT; i++) {
       double angle = random.nextDouble() * Math.PI * 2.0;
       double spread = random.nextDouble();
       Vec3 radial =
           tangent.scale(Math.cos(angle) * spread).add(across.scale(Math.sin(angle) * spread));
 
-      double dist = (0.5 + random.nextDouble() * 2.5) * SOURCE_UNIT_BLOCKS;
-      Vec3 offset = radial.scale(dist).add(normal.scale(0.02 * SOURCE_UNIT_BLOCKS));
+      double dist = (0.5 + random.nextDouble() * 2.5) * PARTICLE_SCALE;
+      Vec3 offset = radial.scale(dist).add(normal.scale(0.02 * PARTICLE_SCALE));
       Vec3 start = impact.add(offset);
 
-      double radialSpeed = (80.0 + random.nextDouble() * 120.0) * SOURCE_UNIT_BLOCKS;
-      double normalSpeed =
-          validSurface
-              ? (70.0 + random.nextDouble() * 150.0) * SOURCE_UNIT_BLOCKS
-              : (140.0 + random.nextDouble() * 260.0) * SOURCE_UNIT_BLOCKS;
+      double radialSpeed = (80.0 + random.nextDouble() * 120.0) * PARTICLE_SCALE;
+      double normalSpeed = (140.0 + random.nextDouble() * 260.0) * PARTICLE_SCALE;
 
       Vec3 velocity = radial.normalize().scale(radialSpeed).add(normal.scale(normalSpeed));
-      if (velocity.length() > MAX_SPEED * SOURCE_UNIT_BLOCKS) {
-        velocity = velocity.normalize().scale(MAX_SPEED * SOURCE_UNIT_BLOCKS);
+      if (velocity.length() > MAX_SPEED * PARTICLE_SCALE) {
+        velocity = velocity.normalize().scale(MAX_SPEED * PARTICLE_SCALE);
       }
 
-      double life =
-          validSurface
-              ? (0.35 + 0.45 * random.nextDouble())
-              : (0.2 + 0.6 * Math.pow(random.nextDouble(), 3.0));
-      double radius = (1.0 + random.nextDouble() * 0.8) * SOURCE_UNIT_BLOCKS;
+      double life = 0.2 + 0.6 * Math.pow(random.nextDouble(), 3.0);
+      double radius = (1.0 + random.nextDouble() * 0.8) * PARTICLE_SCALE;
       this.sparks.add(new Spark(start, velocity, life, radius));
     }
   }
@@ -100,16 +82,13 @@ final class ImpactSparkSimulation {
     previousCollisionParticles = collisionParticles;
 
     float step = (float) STEP;
-    float damping = this.validSurface ? 0.08F : 0.05F;
-    float momentum = SourceParticleKinematics.momentumScale(damping, step, step);
-    double maxSpeed = MAX_SPEED * SOURCE_UNIT_BLOCKS;
+    float momentum = ParticleKinematics.momentumScale(0.05F, step, step);
+    double maxSpeed = MAX_SPEED * PARTICLE_SCALE;
     int emitPerStep = Math.max(1, (int) Math.ceil(sparks.size() * 0.4));
 
     while (simulated + STEP <= target + 1.0E-8) {
-      if (simulated >= this.emissionStartTime) {
-        for (int i = 0; i < emitPerStep && emitted < sparks.size(); i++) {
-          sparks.get(emitted++).birth = simulated;
-        }
+      for (int i = 0; i < emitPerStep && emitted < sparks.size(); i++) {
+        sparks.get(emitted++).birth = simulated;
       }
       boolean sampleCollision = (substep++ % 4 == 0);
       for (int index = 0; index < emitted; index += stride) {
@@ -119,12 +98,12 @@ final class ImpactSparkSimulation {
           continue;
 
         double ax = 0.0;
-        double ay = -GRAVITY * SOURCE_UNIT_BLOCKS;
+        double ay = -GRAVITY * PARTICLE_SCALE;
         double az = 0.0;
 
-        spark.vx = SourceParticleKinematics.velocity((float) spark.vx, (float) ax, step, momentum);
-        spark.vy = SourceParticleKinematics.velocity((float) spark.vy, (float) ay, step, momentum);
-        spark.vz = SourceParticleKinematics.velocity((float) spark.vz, (float) az, step, momentum);
+        spark.vx = ParticleKinematics.velocity((float) spark.vx, (float) ax, step, momentum);
+        spark.vy = ParticleKinematics.velocity((float) spark.vy, (float) ay, step, momentum);
+        spark.vz = ParticleKinematics.velocity((float) spark.vz, (float) az, step, momentum);
 
         double speedSqr = spark.vx * spark.vx + spark.vy * spark.vy + spark.vz * spark.vz;
         if (speedSqr > maxSpeed * maxSpeed) {

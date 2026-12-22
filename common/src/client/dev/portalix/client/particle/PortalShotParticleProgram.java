@@ -3,15 +3,14 @@ package dev.portalix.client.particle;
 import static dev.portalix.client.particle.ParticleDefinitionReader.name;
 import static dev.portalix.client.particle.ParticleDefinitionReader.scalar;
 import static dev.portalix.client.particle.ParticleDefinitionReader.vector;
-import static dev.portalix.client.particle.SourceParticleKinematics.fade;
-import static dev.portalix.client.particle.SourceParticleKinematics.remap;
-import static dev.portalix.client.particle.SourceParticleKinematics.sourceSine;
+import static dev.portalix.client.particle.ParticleKinematics.fade;
+import static dev.portalix.client.particle.ParticleKinematics.remap;
+import static dev.portalix.client.particle.ParticleKinematics.approxSine;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.portalix.client.particle.PortalShotParticleSystem.Collection;
 import dev.portalix.client.particle.PortalShotParticleSystem.Particle;
-import dev.portalix.resource.SourceUnits;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -19,8 +18,16 @@ import java.util.function.BiConsumer;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
+/**
+ * Compiled particle simulation program for portal shot streams.
+ *
+ * <p>Unlike {@link PortalParticleProgram} (which stays in portal-local Z-up space), this
+ * program scales authored positions and speeds by {@link #UNIT} (1 / 40 block per unit) and
+ * swizzles Z-up {@code (x, y, z)} components into Minecraft's Y-up {@code (x, z, y)} frame.
+ */
 final class PortalShotParticleProgram {
-  private static final float UNIT = (float) SourceUnits.SOURCE_UNIT_BLOCKS;
+  // 1 / 40 block per particle distance unit.
+  private static final float UNIT = 0.025F;
 
   interface Initializer {
     void initialize(Collection collection, Particle particle, Vec3 origin);
@@ -228,16 +235,16 @@ final class PortalShotParticleProgram {
         float drag = scalar(fields, "drag");
         yield (collection, particle, time, dt, control, offset) -> {
           float momentum =
-              SourceParticleKinematics.momentumScale(
+              ParticleKinematics.momentumScale(
                   drag, dt, collection.previousDt == 0.0F ? dt : collection.previousDt);
           float x =
-              SourceParticleKinematics.movement(
+              ParticleKinematics.movement(
                   particle.position.x, particle.previous.x, gravity.x, dt, momentum);
           float y =
-              SourceParticleKinematics.movement(
+              ParticleKinematics.movement(
                   particle.position.y, particle.previous.y, gravity.z, dt, momentum);
           float z =
-              SourceParticleKinematics.movement(
+              ParticleKinematics.movement(
                   particle.position.z, particle.previous.z, gravity.y, dt, momentum);
           particle.previous.set(particle.position);
           particle.position.set(x, y, z);
@@ -282,7 +289,7 @@ final class PortalShotParticleProgram {
                         * collection.random(particle, offset + frequencyOffset);
             int component = axis == 1 ? 2 : axis == 2 ? 1 : 0;
             particle.position.setComponent(component, particle.position.get(component)
-                + rate * dt * UNIT * sourceSine(frequency * clock * multiplier + phase));
+                + rate * dt * UNIT * approxSine(frequency * clock * multiplier + phase));
           }
         };
       }

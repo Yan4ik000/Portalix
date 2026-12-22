@@ -1,9 +1,9 @@
 package dev.portalix.client.particle;
 
-import static dev.portalix.client.particle.SourceParticleKinematics.remap;
+import static dev.portalix.client.particle.ParticleKinematics.remap;
 
 import dev.portalix.gun.GunFireTiming;
-import dev.portalix.item.PortalixVariant;
+import dev.portalix.item.PortalGunVariant;
 import dev.portalix.resource.ModAssetLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -16,7 +16,7 @@ final class PortalShotParticleSystem {
   static final float MIN_TRAVEL_TIME = 0.1F;
   private static final PortalShotParticleProgram.Library PROGRAMS =
       new PortalShotParticleProgram.Library(
-          ModAssetLoader.json("/assets/portalix/source_particles/projectile.json")
+          ModAssetLoader.json("/assets/portalix/effects/projectile.json")
               .getAsJsonObject("systems"));
   final List<Collection> collections = new ArrayList<>();
   final float stopTime;
@@ -24,24 +24,26 @@ final class PortalShotParticleSystem {
   private final Vec3 start;
   private final Vec3 end;
   private final Vector3f color;
-  private final Vector3f tintScale;
   private float simulated;
+
+  static void warmup() {
+    // Compile the projectile definition and resolve its operators on the reload worker.
+    var shot = new PortalShotParticleSystem(Vec3.ZERO, new Vec3(0, 0, 1),
+        false, MIN_TRAVEL_TIME, PortalGunVariant.STANDARD);
+    shot.advance(PortalParticleSystem.STEP);
+  }
 
   PortalShotParticleSystem(
       Vec3 start,
       Vec3 end,
       boolean orange,
       float arrivalTime,
-      PortalixVariant variant) {
+      PortalGunVariant variant) {
     this.start = start;
     this.end = end;
     stopTime = Math.max((float) GunFireTiming.TICK_SECONDS, arrivalTime);
     launchDelay = Math.clamp(stopTime - MIN_TRAVEL_TIME, 0.0F, LAUNCH_DELAY);
-    color = SourceParticleColor.gunPalette(variant, orange);
-    tintScale =
-        variant == PortalixVariant.ORANGE && orange
-            ? new Vector3f(2.35F, 0.0F, 0.0F)
-            : new Vector3f(1.0F);
+    color = ParticleColor.channels(variant.shotColor(orange));
     for (var child : PROGRAMS.children()) collections.add(new Collection(child));
   }
 
@@ -86,11 +88,11 @@ final class PortalShotParticleSystem {
     }
 
     float random() {
-      return SourceRandomTable.value(seed + randomIndex++);
+      return ParticleRandomTable.value(seed + randomIndex++);
     }
 
     float random(Particle particle, int offset) {
-      return SourceRandomTable.value(seed + ((seed + particle.id) & 4095) + offset);
+      return ParticleRandomTable.value(seed + ((seed + particle.id) & 4095) + offset);
     }
 
     float range(float low, float high) {
@@ -111,7 +113,7 @@ final class PortalShotParticleSystem {
         Arrays.fill(origins, controlPoint(delay));
         emit(births, origins);
       }
-      // Minecraft flight times can exceed the native core's fixed emission window.
+      // Flight times can exceed the fixed emission window.
       float endEmission =
           Math.min(
               stopTime - delay,
@@ -161,12 +163,10 @@ final class PortalShotParticleSystem {
     }
 
     void tint(Particle particle, Vector3f low, Vector3f high, Vector3f outLow, Vector3f outHigh) {
-      particle.rgb
-          .set(
-              remap(color.x, low.x, high.x, outLow.x, outHigh.x),
-              remap(color.y, low.y, high.y, outLow.y, outHigh.y),
-              remap(color.z, low.z, high.z, outLow.z, outHigh.z))
-          .mul(tintScale);
+      particle.rgb.set(
+          remap(color.x, low.x, high.x, outLow.x, outHigh.x),
+          remap(color.y, low.y, high.y, outLow.y, outHigh.y),
+          remap(color.z, low.z, high.z, outLow.z, outHigh.z));
     }
 
     Vector3f local(Vec3 position) {
@@ -175,6 +175,7 @@ final class PortalShotParticleSystem {
     }
   }
 
+  /** Four-lane lagged Fibonacci PRNG (lags 24 and 55) used for deterministic locked noise streams. */
   static final class SimdRandom {
     private final float[][] state = new float[55][4];
     private int first = 23;
