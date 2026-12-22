@@ -1,5 +1,6 @@
 package dev.portalix.portal.geometry;
 
+import dev.portalix.compat.minecraft.Vectors;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -8,25 +9,32 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 public final class ConvexPolyhedron {
-  private static final double EPSILON = 1.0E-9;
+  static final double EPSILON = 1.0E-9;
+  private static final byte VOLUME_UNKNOWN = 0;
+  private static final byte VOLUME_EMPTY = 1;
+  private static final byte VOLUME_NON_EMPTY = 2;
   private static final List<Vec3> BOX_EDGES =
-      List.of(Vec3.Z_AXIS, new Vec3(0, -1, 0), Vec3.X_AXIS);
+      List.of(Vectors.Z_AXIS, new Vec3(0, -1, 0), Vectors.X_AXIS);
   private final List<Plane> planes;
   private final List<Vec3> vertices;
-  private final Vec3 origin;
+  // Reference point near the polyhedron used to shift 3-plane intersections and transforms
+  // toward the origin so coordinates remain well-conditioned far from (0, 0, 0).
+  private final Vec3 pivot;
   private volatile List<Vec3> edgeDirections;
-  private volatile int emptiness;
+  private volatile AABB bounds;
+  private volatile List<ConvexSweep.Projection> boxProjections;
+  private volatile byte volumeState = VOLUME_UNKNOWN;
 
-  private ConvexPolyhedron(List<Plane> planes, Vec3 origin) {
+  private ConvexPolyhedron(List<Plane> planes, Vec3 pivot) {
     this.planes = List.copyOf(planes);
-    this.origin = origin;
+    this.pivot = pivot;
     var points = new ArrayList<Vec3>();
     for (int i = 0; i < planes.size(); i++) {
       Plane a = planes.get(i);
       for (int j = i + 1; j < planes.size(); j++) {
         Plane b = planes.get(j);
         for (int k = j + 1; k < planes.size(); k++) {
-          Vec3 point = intersection(a, b, planes.get(k), origin);
+          Vec3 point = intersection(a, b, planes.get(k), pivot);
           if (point != null && inside(planes, point) && !containsVertex(points, point))
             points.add(point);
         }
@@ -35,18 +43,18 @@ public final class ConvexPolyhedron {
     vertices = List.copyOf(points);
   }
 
-  private ConvexPolyhedron(List<Plane> planes, Vec3 origin, List<Vec3> vertices) {
+  private ConvexPolyhedron(List<Plane> planes, Vec3 pivot, List<Vec3> vertices) {
     this.planes = List.copyOf(planes);
-    this.origin = origin;
+    this.pivot = pivot;
     this.vertices = List.copyOf(vertices);
   }
 
   public static ConvexPolyhedron box(AABB box) {
     var planes =
         List.of(
-            new Plane(Vec3.X_AXIS, box.maxX), new Plane(new Vec3(-1, 0, 0), -box.minX),
-            new Plane(Vec3.Y_AXIS, box.maxY), new Plane(new Vec3(0, -1, 0), -box.minY),
-            new Plane(Vec3.Z_AXIS, box.maxZ), new Plane(new Vec3(0, 0, -1), -box.minZ));
+            new Plane(Vectors.X_AXIS, box.maxX), new Plane(new Vec3(-1, 0, 0), -box.minX),
+            new Plane(Vectors.Y_AXIS, box.maxY), new Plane(new Vec3(0, -1, 0), -box.minY),
+            new Plane(Vectors.Z_AXIS, box.maxZ), new Plane(new Vec3(0, 0, -1), -box.minZ));
     if (box.getXsize() <= EPSILON || box.getYsize() <= EPSILON || box.getZsize() <= EPSILON)
       return new ConvexPolyhedron(planes, box.getCenter());
     var hull =
@@ -59,6 +67,8 @@ public final class ConvexPolyhedron {
                 new Vec3(box.maxX, box.minY, box.minZ), new Vec3(box.maxX, box.minY, box.maxZ),
                 new Vec3(box.maxX, box.maxY, box.minZ), new Vec3(box.maxX, box.maxY, box.maxZ)));
     hull.edgeDirections = BOX_EDGES;
+    hull.bounds = box;
+    hull.boxProjections = List.of();
     return hull;
   }
 
@@ -70,12 +80,15 @@ public final class ConvexPolyhedron {
     return planes;
   }
 
+  /** Returns true if the polyhedron has fewer than 4 vertices or zero (coplanar) volume. */
   public boolean isEmpty() {
-    if (emptiness == 0) emptiness = computeEmpty() ? 1 : 2;
-    return emptiness == 1;
+    if (volumeState == VOLUME_UNKNOWN) {
+      volumeState = computeDegenerate() ? VOLUME_EMPTY : VOLUME_NON_EMPTY;
+    }
+    return volumeState == VOLUME_EMPTY;
   }
 
-  private boolean computeEmpty() {
+  private boolean computeDegenerate() {
     if (vertices.size() < 4) return true;
     Vec3 origin = vertices.getFirst();
     for (int i = 1; i < vertices.size(); i++) {
@@ -120,10 +133,14 @@ public final class ConvexPolyhedron {
     return Optional.of(closest);
   }
 
+  /**
+   * Constructs outward-facing half-space planes ({@code n.dot(p) <= offset}) enclosing the
+   * shadow volume cast by this polyhedron when viewed from {@code eye}.
+   */
   public List<Plane> shadowFrom(Vec3 eye) {
     var shadow = new ArrayList<Plane>();
     for (var plane : planes)
-      if (plane.normal.dot(eye) >= plane.offset - tolerance(plane)) shadow.add(plane);
+      if (plane.normal.dot(eye) >= plane.offset - plane.tolerance()) shadow.add(plane);
     if (shadow.isEmpty()) return shadow;
 
     // Each silhouette plane goes through the eye and supports the blocker at an edge.
@@ -171,8 +188,8 @@ public final class ConvexPolyhedron {
     if (maximum <= 0) return this;
     var clipped = new ArrayList<>(planes);
     clipped.add(plane);
-    double tolerance = tolerance(plane);
-    if (minimum > tolerance) return new ConvexPolyhedron(clipped, origin, List.of());
+    double tolerance = plane.tolerance();
+    if (minimum > tolerance) return new ConvexPolyhedron(clipped, pivot, List.of());
     var points = new ArrayList<Vec3>();
     for (var vertex : vertices)
       if (plane.normal.dot(vertex) <= plane.offset + tolerance) points.add(vertex);
@@ -180,28 +197,29 @@ public final class ConvexPolyhedron {
     for (int i = 0; i < planes.size(); i++) {
       Plane a = planes.get(i);
       for (int j = i + 1; j < planes.size(); j++) {
-        Vec3 point = intersection(a, planes.get(j), plane, origin);
+        Vec3 point = intersection(a, planes.get(j), plane, pivot);
         if (point != null && inside(clipped, point) && !containsVertex(points, point))
           points.add(point);
       }
     }
-    return new ConvexPolyhedron(clipped, origin, points);
+    return new ConvexPolyhedron(clipped, pivot, points);
   }
 
-  private static @Nullable Vec3 intersection(Plane a, Plane b, Plane c, Vec3 origin) {
+  private static @Nullable Vec3 intersection(Plane a, Plane b, Plane c, Vec3 pivot) {
     Vec3 cross = b.normal.cross(c.normal);
     double determinant = a.normal.dot(cross);
     if (Math.abs(determinant) < EPSILON) return null;
     return cross
-        .scale(a.offset - a.normal.dot(origin))
-        .add(c.normal.cross(a.normal).scale(b.offset - b.normal.dot(origin)))
-        .add(a.normal.cross(b.normal).scale(c.offset - c.normal.dot(origin)))
+        .scale(a.offset - a.normal.dot(pivot))
+        .add(c.normal.cross(a.normal).scale(b.offset - b.normal.dot(pivot)))
+        .add(a.normal.cross(b.normal).scale(c.offset - c.normal.dot(pivot)))
         .scale(1 / determinant)
-        .add(origin);
+        .add(pivot);
   }
 
+  /** Transforms this polyhedron by a rigid (orthogonal) portal transform. */
   public ConvexPolyhedron transform(PortalTransform transform) {
-    Vec3 transformedOrigin = transform.point(origin);
+    Vec3 transformedPivot = transform.point(pivot);
     return new ConvexPolyhedron(
         planes.stream()
             .map(
@@ -209,14 +227,16 @@ public final class ConvexPolyhedron {
                   Vec3 normal = transform.vector(p.normal);
                   return new Plane(
                       normal,
-                      normal.dot(transformedOrigin) + (p.offset - p.normal.dot(origin)));
+                      normal.dot(transformedPivot) + (p.offset - p.normal.dot(pivot)));
                 })
             .toList(),
-        transformedOrigin,
+        transformedPivot,
         vertices.stream().map(transform::point).toList());
   }
 
   public AABB bounds() {
+    var cached = bounds;
+    if (cached != null) return cached;
     if (vertices.isEmpty()) throw new IllegalStateException("Empty polyhedron has no bounds");
     Vec3 first = vertices.getFirst();
     double minX = first.x,
@@ -233,59 +253,56 @@ public final class ConvexPolyhedron {
       maxY = Math.max(maxY, p.y);
       maxZ = Math.max(maxZ, p.z);
     }
-    return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+    cached = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+    bounds = cached;
+    return cached;
+  }
+
+  /** Sweep an axis-aligned body against this obstacle without building its polyhedron. */
+  public Optional<Hit> sweepBox(AABB box, Vec3 displacement) {
+    if (isEmpty()) return Optional.empty();
+    // Thin or degenerate volumes use the same vertex deduplication and volume
+    // test as arbitrary convex bodies.
+    if (box.getXsize() <= EPSILON || box.getYsize() <= EPSILON || box.getZsize() <= EPSILON
+        || box.getXsize() * box.getYsize() * box.getZsize() <= EPSILON * EPSILON)
+      return box(box).sweep(displacement, this);
+    var sweep = new ConvexSweep(displacement);
+    if (!sweep.test(box, bounds())) return Optional.empty();
+    for (var projection : boxProjections())
+      if (!sweep.test(box, projection)) return Optional.empty();
+    return sweep.hit();
+  }
+
+  private List<ConvexSweep.Projection> boxProjections() {
+    var cached = boxProjections;
+    if (cached != null) return cached;
+    // Only the obstacle determines the additional face and edge axes against
+    // an AABB. Reuse its projection for the approach, sliding and step tests.
+    var axes = new ArrayList<>(ConvexSweep.BOX_AXES);
+    for (Plane plane : planes) addAxis(axes, plane.normal.x, plane.normal.y, plane.normal.z);
+    addEdgeAxes(axes, BOX_EDGES, edges());
+    var projections = new ArrayList<ConvexSweep.Projection>();
+    for (int i = ConvexSweep.BOX_AXES.size(); i < axes.size(); i++) {
+      Vec3 axis = axes.get(i);
+      projections.add(new ConvexSweep.Projection(axis, min(axis), max(axis)));
+    }
+    cached = List.copyOf(projections);
+    boxProjections = cached;
+    return cached;
   }
 
   public Optional<Hit> sweep(Vec3 displacement, ConvexPolyhedron obstacle) {
     if (isEmpty() || obstacle.isEmpty()) return Optional.empty();
     var axes = planeAxes(obstacle);
     int planeAxisCount = axes.size();
-    double enter = Double.NEGATIVE_INFINITY;
-    double leave = Double.POSITIVE_INFINITY;
-    Vec3 hitNormal = Vec3.ZERO;
-    boolean overlapping = true;
-    double penetration = Double.POSITIVE_INFINITY;
-    Vec3 escapeNormal = Vec3.ZERO;
+    var sweep = new ConvexSweep(displacement);
     for (int index = 0; ; index++) {
       Vec3 axis = separatingAxis(obstacle, axes, planeAxisCount, index);
       if (axis == null) break;
-      double aMin = min(axis),
-          aMax = max(axis),
-          bMin = obstacle.min(axis),
-          bMax = obstacle.max(axis);
-      if (aMax <= bMin + EPSILON || bMax <= aMin + EPSILON) overlapping = false;
-      if (aMax - bMin < penetration) {
-        penetration = aMax - bMin;
-        escapeNormal = axis.scale(-1);
-      }
-      if (bMax - aMin < penetration) {
-        penetration = bMax - aMin;
-        escapeNormal = axis;
-      }
-      double speed = displacement.dot(axis);
-      if (Math.abs(speed) < EPSILON) {
-        if (aMax <= bMin + EPSILON || bMax <= aMin + EPSILON) return Optional.empty();
-        continue;
-      }
-      double first = (bMin - aMax) / speed;
-      double last = (bMax - aMin) / speed;
-      Vec3 normal = speed > 0 ? axis.scale(-1) : axis;
-      if (first > last) {
-        double swap = first;
-        first = last;
-        last = swap;
-      }
-      if (first > enter) {
-        enter = first;
-        hitNormal = normal;
-      }
-      leave = Math.min(leave, last);
-      if (enter > leave || enter > 1) return Optional.empty();
+      if (!sweep.test(axis, min(axis), max(axis), obstacle.min(axis), obstacle.max(axis)))
+        return Optional.empty();
     }
-    if (leave <= EPSILON || enter > 1 || (!overlapping && enter < -EPSILON))
-      return Optional.empty();
-    return Optional.of(
-        new Hit(Math.max(0, enter), overlapping ? escapeNormal : hitNormal, overlapping));
+    return sweep.hit();
   }
 
   public boolean intersects(ConvexPolyhedron other) {
@@ -303,7 +320,7 @@ public final class ConvexPolyhedron {
 
   private Vec3 separatingAxis(
       ConvexPolyhedron other, List<Vec3> axes, int planeAxisCount, int index) {
-    if (index == planeAxisCount) addEdgeAxes(axes, other);
+    if (index == planeAxisCount) addEdgeAxes(axes, edges(), other.edges());
     return index < axes.size() ? axes.get(index) : null;
   }
 
@@ -314,26 +331,25 @@ public final class ConvexPolyhedron {
     return axes;
   }
 
-  private void addEdgeAxes(List<Vec3> axes, ConvexPolyhedron other) {
-    var otherEdges = other.edges();
-    for (Vec3 a : edges())
+  private static void addEdgeAxes(List<Vec3> axes, List<Vec3> edges, List<Vec3> otherEdges) {
+    for (Vec3 a : edges)
       for (Vec3 b : otherEdges)
         addAxis(axes, a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
   }
 
   private static void addAxis(List<Vec3> axes, double x, double y, double z) {
+    Vec3 axis = normalizeAxis(x, y, z);
+    if (axis != null && !hasParallelAxis(axes, axis.x, axis.y, axis.z)) axes.add(axis);
+  }
+
+  private static @Nullable Vec3 normalizeAxis(double x, double y, double z) {
     double lengthSquared = x * x + y * y + z * z;
-    if (lengthSquared < EPSILON * EPSILON) return;
+    if (lengthSquared < EPSILON * EPSILON) return null;
     double length = Math.sqrt(lengthSquared);
-    boolean zero = length < 1.0E-5F;
-    if (zero) {
-      x = y = z = 0;
-    } else {
-      x /= length;
-      y /= length;
-      z /= length;
-    }
-    if (!hasParallelAxis(axes, x, y, z)) axes.add(zero ? Vec3.ZERO : new Vec3(x, y, z));
+    // Skip directions too short for Vec3.normalize()-scale stability so a zero vector
+    // is never appended to the axis list (which would cause parallel checks to match everything).
+    if (length < 1.0E-5F) return null;
+    return new Vec3(x / length, y / length, z / length);
   }
 
   private List<Vec3> edges() {
@@ -343,27 +359,18 @@ public final class ConvexPolyhedron {
     for (int i = 0; i < planes.size(); i++)
       for (int j = i + 1; j < planes.size(); j++) {
         Plane a = planes.get(i), b = planes.get(j);
-        double x = a.normal.y * b.normal.z - a.normal.z * b.normal.y;
-        double y = a.normal.z * b.normal.x - a.normal.x * b.normal.z;
-        double z = a.normal.x * b.normal.y - a.normal.y * b.normal.x;
-        double lengthSquared = x * x + y * y + z * z;
-        if (lengthSquared < EPSILON * EPSILON) continue;
-        double length = Math.sqrt(lengthSquared);
-        boolean zero = length < 1.0E-5F;
-        if (zero) {
-          x = y = z = 0;
-        } else {
-          x /= length;
-          y /= length;
-          z /= length;
-        }
-        if (hasParallelAxis(directions, x, y, z)) continue;
+        Vec3 direction = normalizeAxis(
+            a.normal.y * b.normal.z - a.normal.z * b.normal.y,
+            a.normal.z * b.normal.x - a.normal.x * b.normal.z,
+            a.normal.x * b.normal.y - a.normal.y * b.normal.x);
+        if (direction == null || hasParallelAxis(directions, direction.x, direction.y, direction.z))
+          continue;
         int count = 0;
         for (Vec3 p : vertices)
-          if (Math.abs(a.normal.dot(p) - a.offset) <= tolerance(a)
-              && Math.abs(b.normal.dot(p) - b.offset) <= tolerance(b)
+          if (Math.abs(a.normal.dot(p) - a.offset) <= a.tolerance()
+              && Math.abs(b.normal.dot(p) - b.offset) <= b.tolerance()
               && ++count == 2) break;
-        if (count >= 2) directions.add(zero ? Vec3.ZERO : new Vec3(x, y, z));
+        if (count >= 2) directions.add(direction);
       }
     existing = List.copyOf(directions);
     edgeDirections = existing;
@@ -400,12 +407,8 @@ public final class ConvexPolyhedron {
 
   private static boolean inside(List<Plane> planes, Vec3 point) {
     for (Plane plane : planes)
-      if (plane.normal.dot(point) > plane.offset + tolerance(plane)) return false;
+      if (plane.normal.dot(point) > plane.offset + plane.tolerance()) return false;
     return true;
-  }
-
-  private static double tolerance(Plane plane) {
-    return EPSILON + 8 * Math.ulp(plane.offset);
   }
 
   public record Plane(Vec3 normal, double offset) {
@@ -415,6 +418,10 @@ public final class ConvexPolyhedron {
         throw new IllegalArgumentException("Invalid plane");
       normal = normal.scale(1 / length);
       offset /= length;
+    }
+
+    public double tolerance() {
+      return EPSILON + 8 * Math.ulp(offset);
     }
 
     public Plane opposite() {
