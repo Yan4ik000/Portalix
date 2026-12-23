@@ -33,6 +33,7 @@ public final class IrisDrawState {
         ids.applyAsInt(new NamespacedId(id.getNamespace(), id.getPath()))));
   }
 
+  /** Packs entity, block-entity, and item IDs (low 16 bits each) into a batching cache key. */
   public static long vertexKey() {
     if (!IrisShaders.active() || !ImmediateState.isRenderingLevel) return 0;
     var state = CapturedRenderingState.INSTANCE;

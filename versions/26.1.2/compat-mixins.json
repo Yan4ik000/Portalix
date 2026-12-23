@@ -1,5 +1,6 @@
 {
   "irisDrawing": [
+    "compat.iris.IrisTerrainMixin",
     "compat.iris.IrisEffectDrawMixin",
     "compat.iris.IrisMeshDataAccessor"
   ],

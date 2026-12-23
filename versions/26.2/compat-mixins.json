@@ -5,7 +5,10 @@
     "compat.iris.IrisEffectDrawMixin"
   ],
   "irisSodiumShaders": [],
-  "irisShaderBindings": [],
+  "irisShaderBindings": [
+    "compat.iris.IrisExtendedShaderAccessor",
+    "compat.iris.IrisSamplerBindingsMixin"
+  ],
   "sodiumIndices": [
     "compat.sodium.LegacySodiumRegionBuffersMixin",
     "compat.sodium.SodiumPortalIndicesMixin",
