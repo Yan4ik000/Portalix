@@ -1,40 +1,40 @@
 {
-  "particle/beam_portaledge_01_oriented_add.vmt": {
+  "particle/beam_portaledge_01_oriented_add": {
     "texture": "particle/beam_portaledge_01",
     "orientation": 3,
     "additive": true,
     "refract": false,
     "textureWidth": 256
   },
-  "particle/beam_portaledge_01b_oriented_add.vmt": {
+  "particle/beam_portaledge_01b_oriented_add": {
     "texture": "particle/beam_portaledge_01b",
     "orientation": 3,
     "additive": true,
     "refract": false,
     "textureWidth": 256
   },
-  "particle/beam_portaledge_04_oriented_add.vmt": {
+  "particle/beam_portaledge_04_oriented_add": {
     "texture": "particle/beam_portaledge_04",
     "orientation": 3,
     "additive": true,
     "refract": false,
     "textureWidth": 256
   },
-  "particle/particle_glow_03_trail.vmt": {
+  "particle/particle_glow_03_trail": {
     "texture": "particle/particle_glow_03",
     "orientation": 0,
     "additive": false,
     "refract": false,
     "textureWidth": 128
   },
-  "particle/particle_glow_04_additive.vmt": {
+  "particle/particle_glow_04_additive": {
     "texture": "particle/particle_glow_04",
     "orientation": 0,
     "additive": true,
     "refract": false,
     "textureWidth": 128
   },
-  "particle/warp2_warp.vmt": {
+  "particle/warp2_warp": {
     "texture": "particle/warp1_normal",
     "orientation": 0,
     "additive": false,

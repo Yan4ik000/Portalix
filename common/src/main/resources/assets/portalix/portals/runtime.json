@@ -1,7 +1,7 @@
 {
   "portal_edge": {
     "max_particles": 22,
-    "material": "particle\\beam_portaledge_04_oriented_add.vmt",
+    "material": "particle\\beam_portaledge_04_oriented_add",
     "radius": 32.0,
     "color": [
       0,
@@ -464,7 +464,7 @@
   },
   "portal_edge_c": {
     "max_particles": 16,
-    "material": "particle\\beam_portaledge_01b_oriented_add.vmt",
+    "material": "particle\\beam_portaledge_01b_oriented_add",
     "radius": 32.0,
     "color": [
       0,
@@ -748,7 +748,7 @@
   },
   "portal_edge_d": {
     "max_particles": 24,
-    "material": "particle\\particle_glow_04_additive.vmt",
+    "material": "particle\\particle_glow_04_additive",
     "radius": 16.0,
     "color": [
       0,
@@ -1027,7 +1027,7 @@
   },
   "portal_edge_reverse": {
     "max_particles": 22,
-    "material": "particle\\beam_portaledge_04_oriented_add.vmt",
+    "material": "particle\\beam_portaledge_04_oriented_add",
     "radius": 32.0,
     "color": [
       233,
@@ -1490,7 +1490,7 @@
   },
   "portal_edge_reverse_c": {
     "max_particles": 16,
-    "material": "particle\\beam_portaledge_01_oriented_add.vmt",
+    "material": "particle\\beam_portaledge_01_oriented_add",
     "radius": 32.0,
     "color": [
       233,
@@ -1774,7 +1774,7 @@
   },
   "portal_edge_reverse_d": {
     "max_particles": 32,
-    "material": "particle\\particle_glow_04_additive.vmt",
+    "material": "particle\\particle_glow_04_additive",
     "radius": 12.0,
     "color": [
       233,
@@ -2053,7 +2053,7 @@
   },
   "portal_close": {
     "max_particles": 200,
-    "material": "particle\\particle_glow_03_trail.vmt",
+    "material": "particle\\particle_glow_03_trail",
     "radius": 5.0,
     "color": [
       255,
@@ -2398,7 +2398,7 @@
   },
   "portal_close_flash": {
     "max_particles": 10,
-    "material": "particle\\warp2_warp.vmt",
+    "material": "particle\\warp2_warp",
     "radius": 5.0,
     "color": [
       255,
@@ -2515,7 +2515,7 @@
   },
   "portal_close_edge": {
     "max_particles": 42,
-    "material": "particle\\beam_portaledge_04_oriented_add.vmt",
+    "material": "particle\\beam_portaledge_04_oriented_add",
     "radius": 32.0,
     "color": [
       0,

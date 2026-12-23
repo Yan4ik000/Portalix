@@ -2,16 +2,16 @@
   "version": 1,
   "gripBone": 9,
   "groups": {
-    "v_portalix": {
+    "v_portal_gun": {
       "mode": "SOLID",
-      "texture": "v_portalix_faces"
+      "texture": "v_portal_gun_faces"
     },
-    "v_portalix_glass": {
+    "v_portal_gun_glass": {
       "mode": "ADDITIVE"
     },
-    "potatOS_vmodel": {
+    "v_potatos": {
       "mode": "SELF_ILLUMINATED",
-      "texture": "potatos_vmodel_faces"
+      "texture": "v_potatos_faces"
     }
   }
 }

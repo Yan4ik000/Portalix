@@ -2,13 +2,13 @@
   "version": 1,
   "gripBone": 0,
   "groups": {
-    "w_portalix": {
+    "w_portal_gun": {
       "mode": "SOLID",
-      "texture": "w_portalix_faces"
+      "texture": "w_portal_gun_faces"
     },
-    "wportalix_potatos": {
+    "w_potatos": {
       "mode": "SELF_ILLUMINATED",
-      "texture": "wportalix_potatos_faces"
+      "texture": "w_potatos_faces"
     }
   }
 }
