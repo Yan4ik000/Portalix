@@ -1,6 +1,7 @@
 package dev.portalix.portal.geometry;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.Vectors;
 import dev.portalix.portal.PortalLink;
 import java.util.List;
 import java.util.Optional;
@@ -16,7 +17,7 @@ public final class PortalAperture {
   public static final float SURFACE_UV_SCALE = 1.075F;
   private static final double FLOOR_PASSAGE_SCALE = .9;
   private static final Vec3[] WORLD_AXES = {
-    Vec3.X_AXIS, Vec3.Y_AXIS, Vec3.Z_AXIS
+    Vectors.X_AXIS, Vectors.Y_AXIS, Vectors.Z_AXIS
   };
 
   private PortalAperture() {}

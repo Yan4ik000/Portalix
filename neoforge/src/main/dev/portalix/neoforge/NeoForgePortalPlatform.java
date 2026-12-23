@@ -1,6 +1,7 @@
 package dev.portalix.neoforge;
 
 import dev.portalix.compat.java.ScopedValue;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.camera.PortalCameraDistance;
 import java.util.Collection;
@@ -67,7 +68,7 @@ public final class NeoForgePortalPlatform implements PortalPlatform {
 
   @Override
   public void resumeChunkWatch(ServerPlayer player, LevelChunk chunk) {
-    var event = new ChunkWatchEvent.Sent(player, chunk, player.level());
+    var event = new ChunkWatchEvent.Sent(player, chunk, ServerLevels.of(player));
     ScopedValue.where(RESUMED_WATCH, event).run(() -> NeoForge.EVENT_BUS.post(event));
   }
 

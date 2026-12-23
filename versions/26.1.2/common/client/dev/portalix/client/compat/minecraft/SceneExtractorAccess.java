@@ -1,8 +1,1 @@
-package dev.portalix.client.compat.minecraft;
-
-public interface SceneExtractorAccess {
-  void portalix$invalidateView();
-
-  boolean portalix$consumeViewInvalidation();
-
-}
+../../../../../../../../1.21.11/common/client/dev/portalix/client/compat/minecraft/SceneExtractorAccess.java

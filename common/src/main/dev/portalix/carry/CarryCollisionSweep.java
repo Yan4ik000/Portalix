@@ -1,5 +1,6 @@
 package dev.portalix.carry;
 
+import dev.portalix.compat.minecraft.Vectors;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.phys.AABB;
@@ -19,6 +20,7 @@ public final class CarryCollisionSweep {
       this(path, axes(blockedAxes));
     }
 
+    /** Transforms {@code velocity} through any portal crossings on {@link #path} and strips contact normals. */
     public Vec3 constrain(Vec3 velocity) {
       velocity = path.vector(velocity);
       if (contactNormals.isEmpty()) return velocity;
@@ -36,9 +38,9 @@ public final class CarryCollisionSweep {
 
   static List<Vec3> axes(int mask) {
     var result = new ArrayList<Vec3>();
-    if ((mask & 1) != 0) result.add(Vec3.X_AXIS);
-    if ((mask & 2) != 0) result.add(Vec3.Y_AXIS);
-    if ((mask & 4) != 0) result.add(Vec3.Z_AXIS);
+    if ((mask & 1) != 0) result.add(Vectors.X_AXIS);
+    if ((mask & 2) != 0) result.add(Vectors.Y_AXIS);
+    if ((mask & 4) != 0) result.add(Vectors.Z_AXIS);
     return result;
   }
 

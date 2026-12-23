@@ -1,0 +1,1 @@
+../../../../../../../../../26.1.2/common/compat/dev/portalix/client/mixin/compat/iris/IrisShadowClipMixin.java

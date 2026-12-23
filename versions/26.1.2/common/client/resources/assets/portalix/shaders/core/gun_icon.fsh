@@ -1,0 +1,1 @@
+../../../../../../../../1.21.11/common/client/resources/assets/portalix/shaders/core/gun_icon.fsh

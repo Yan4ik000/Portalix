@@ -1,0 +1,1 @@
+../../../../../../../../1.21.11/common/main/dev/portalix/mixin/world/snapshot/PortalPaletteSnapshotMixin.java

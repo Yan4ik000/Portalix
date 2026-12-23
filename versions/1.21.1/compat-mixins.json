@@ -1,0 +1,8 @@
+{
+  "irisSodiumShaders": [
+    "compat.iris.IrisSodiumShadersMixin",
+    "compat.iris.IrisSodiumShaderCreationMixin",
+    "compat.iris.IrisSodiumProgramAccessor",
+    "compat.iris.IrisSodiumProgramCreationMixin"
+  ]
+}

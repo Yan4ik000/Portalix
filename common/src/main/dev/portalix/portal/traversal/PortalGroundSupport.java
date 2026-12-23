@@ -1,6 +1,7 @@
 package dev.portalix.portal.traversal;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.Vectors;
 import dev.portalix.portal.geometry.ConvexPolyhedron;
 import dev.portalix.portal.geometry.ConvexPolyhedron.Plane;
 import dev.portalix.portal.geometry.PortalAperture;
@@ -31,7 +32,7 @@ public final class PortalGroundSupport {
     for (var obstacle : obstacles) {
       var slice =
           obstacle
-              .clip(new Plane(Vec3.Y_AXIS, body.minY))
+              .clip(new Plane(Vectors.Y_AXIS, body.minY))
               .clip(new Plane(new Vec3(0, -1, 0), -body.minY + depth + INSET));
       if (slice.isEmpty()) continue;
       var points = new ArrayList<Vec3>();
@@ -46,7 +47,10 @@ public final class PortalGroundSupport {
       for (int i = 0; i < polygon.size(); i++) {
         Vec3 start = polygon.get(i);
         Vec3 edge = polygon.get((i + 1) % polygon.size()).subtract(start);
-        Vec3 normal = new Vec3(edge.z, 0, -edge.x).normalize();
+        // A clip can leave a short but real bevel. Vec3.normalize() maps
+        // lengths below 1e-5 to zero, which cannot define a support plane.
+        double length = edge.length();
+        Vec3 normal = new Vec3(edge.z / length, 0, -edge.x / length);
         planes.add(new Plane(normal, normal.dot(start) - INSET));
       }
       support.add(new Region(List.copyOf(planes), null));

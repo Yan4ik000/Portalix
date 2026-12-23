@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.compat.minecraft.ChunkPositions;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.server.PortalEntityTracking;
@@ -50,6 +51,8 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
   @Shadow private float batchQuota;
   @Shadow private float desiredChunksPerTick;
   @Unique private final ChunkDeliveryQueue portalix$delivery = new ChunkDeliveryQueue();
+  // Maps invalidated chunks to 0 while awaiting the next batch, or to a positive Ping ID
+  // fence once resent (negative Ping IDs are reserved for PlayerPortalMoveState clock probes).
   @Unique private final Long2IntOpenHashMap portalix$refreshes = new Long2IntOpenHashMap();
   @Unique private final Int2ObjectOpenHashMap<LongOpenHashSet> portalix$refreshBatches =
       new Int2ObjectOpenHashMap<>();
@@ -69,7 +72,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
 
   @Override
   public void portalix$enterLevel(ServerPlayer player) {
-    var level = player.level();
+    var level = ServerLevels.of(player);
     if (portalix$level == level) return;
     portalix$leaveLevel(player);
     portalix$level = level;
@@ -140,7 +143,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
 
   @Override
   public boolean portalix$retain(ServerPlayer player, long chunk) {
-    var level = player.level();
+    var level = ServerLevels.of(player);
     if (portalix$level != level || !portalix$delivery.delivered(chunk)) return false;
     if (!portalix$delivery.retiring(chunk)) return true;
 
@@ -157,7 +160,8 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
 
   @Override
   public void portalix$invalidate(ServerPlayer player, long chunk) {
-    if (portalix$level != player.level() || !portalix$delivery.presentColumns().contains(chunk)) return;
+    if (portalix$level != ServerLevels.of(player)
+        || !portalix$delivery.presentColumns().contains(chunk)) return;
     portalix$delivery.invalidate(chunk);
     portalix$discardRefresh(chunk);
     portalix$refreshes.put(chunk, 0);
@@ -166,7 +170,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
 
   @Override
   public void portalix$confirmRefresh(ServerPlayer player, int id) {
-    if (player.level() != portalix$level) return;
+    if (ServerLevels.of(player) != portalix$level) return;
     var batch = portalix$refreshBatches.remove(id);
     if (batch == null) return;
     for (long key : batch) portalix$refreshes.remove(key);
@@ -183,7 +187,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
   }
 
   @WrapMethod(method = "sendNextChunks")
-  private void portalix$observers(ServerPlayer player, Operation<Void> original) {
+  private void portalix$sendNextChunks(ServerPlayer player, Operation<Void> original) {
     portalix$enterLevel(player);
     if (portalix$delivery.hasRetirements()) {
       if (!player.isAlive()) return;

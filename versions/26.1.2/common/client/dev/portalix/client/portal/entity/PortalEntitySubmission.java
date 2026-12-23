@@ -1,5 +1,1 @@
-package dev.portalix.client.portal.entity;
-
-public interface PortalEntitySubmission {
-  PortalEntityClipMask portalix$clipMask();
-}
+../../../../../../../../1.21.11/common/client/dev/portalix/client/portal/entity/PortalEntitySubmission.java

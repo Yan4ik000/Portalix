@@ -1,0 +1,12 @@
+accessWidener v2 named
+accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
+accessible class net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap
+accessible class net/minecraft/client/multiplayer/ClientChunkCache$Storage
+accessible class net/minecraft/world/level/chunk/PalettedContainer$Configuration
+accessible class net/minecraft/world/level/chunk/PaletteResize
+accessible method net/minecraft/server/level/ChunkMap isChunkTracked (Lnet/minecraft/server/level/ServerPlayer;II)Z
+accessible field net/minecraft/client/gui/components/AbstractSliderButton canChangeValue Z
+accessible method net/minecraft/client/gui/components/AbstractSliderButton setValue (D)V
+accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection$RebuildTask
+accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection lastRebuildTask Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection$RebuildTask;
+accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionTaskResult

@@ -1,0 +1,1 @@
+../../../../../../../../26.1.2/common/client/resources/assets/portalix/shaders/core/gun_mesh.vsh

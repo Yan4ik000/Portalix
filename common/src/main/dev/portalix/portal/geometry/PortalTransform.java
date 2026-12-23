@@ -1,12 +1,21 @@
 package dev.portalix.portal.geometry;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.Vectors;
 import java.util.Objects;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 
+/**
+ * Rigid transformation mapping points and directions from an entrance portal frame to an
+ * exit portal frame.
+ *
+ * <p>Each endpoint provides a right-handed basis {@code (right, up, normal)} with {@code normal}
+ * pointing outward from the wall. Crossing flips {@code right} and {@code normal} while
+ * preserving {@code up} (a 180-degree rotation about {@code up}).
+ */
 public record PortalTransform(PortalEndpoint entrance, PortalEndpoint exit) {
   public PortalTransform {
     Objects.requireNonNull(entrance);
@@ -57,9 +66,9 @@ public record PortalTransform(PortalEndpoint entrance, PortalEndpoint exit) {
   }
 
   public Quaternionf rotation() {
-    Vec3 x = vector(Vec3.X_AXIS);
-    Vec3 y = vector(Vec3.Y_AXIS);
-    Vec3 z = vector(Vec3.Z_AXIS);
+    Vec3 x = vector(Vectors.X_AXIS);
+    Vec3 y = vector(Vectors.Y_AXIS);
+    Vec3 z = vector(Vectors.Z_AXIS);
     return new Quaternionf()
         .setFromNormalized(
             new Matrix3f(
@@ -77,9 +86,9 @@ public record PortalTransform(PortalEndpoint entrance, PortalEndpoint exit) {
   public AABB bounds(AABB box) {
     Vec3 center = point(box.getCenter());
     var inverse = inverse();
-    double x = PortalAperture.supportRadius(box, inverse.vector(Vec3.X_AXIS));
-    double y = PortalAperture.supportRadius(box, inverse.vector(Vec3.Y_AXIS));
-    double z = PortalAperture.supportRadius(box, inverse.vector(Vec3.Z_AXIS));
+    double x = PortalAperture.supportRadius(box, inverse.vector(Vectors.X_AXIS));
+    double y = PortalAperture.supportRadius(box, inverse.vector(Vectors.Y_AXIS));
+    double z = PortalAperture.supportRadius(box, inverse.vector(Vectors.Z_AXIS));
     return new AABB(
         center.x - x, center.y - y, center.z - z, center.x + x, center.y + y, center.z + z);
   }

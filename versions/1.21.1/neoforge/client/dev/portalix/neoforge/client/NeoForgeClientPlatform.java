@@ -1,0 +1,48 @@
+package dev.portalix.neoforge.client;
+
+import dev.portalix.PortalixMod;
+import dev.portalix.client.gun.render.GunRenderEvents;
+import dev.portalix.client.platform.ClientPlatform;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.common.NeoForge;
+
+public final class NeoForgeClientPlatform implements ClientPlatform {
+  @Override
+  public void registerReloadListener(ResourceLocation id, PreparableReloadListener listener) {
+    eventBus().addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(listener));
+  }
+
+  @Override
+  public void registerKeyMapping(KeyMapping mapping) {
+    eventBus().addListener((RegisterKeyMappingsEvent event) -> event.register(mapping));
+  }
+
+  @Override
+  public boolean canServerReceive(CustomPacketPayload.Type<?> type) {
+    var connection = Minecraft.getInstance().getConnection();
+    return connection != null && connection.hasChannel(type);
+  }
+
+  private static IEventBus eventBus() {
+    return ModList.get().getModContainerById(PortalixMod.MOD_ID).orElseThrow().getEventBus();
+  }
+
+  @Override
+  public void registerRenderEvents() {
+    NeoForge.EVENT_BUS.addListener((RenderGuiLayerEvent.Post event) -> {
+      if (event.getName().equals(VanillaGuiLayers.CROSSHAIR)
+          && !Minecraft.getInstance().options.hideGui)
+        GunRenderEvents.renderCrosshair(event.getGuiGraphics());
+    });
+  }
+}

@@ -1,9 +1,1 @@
-package dev.portalix.world.snapshot;
-
-import com.mojang.serialization.MapCodec;
-
-public interface StateCodecAccess {
-  MapCodec<?> portalix$stateCodec();
-
-  void portalix$stateCodec(MapCodec<?> codec);
-}
+../../../../../../../1.21.1/common/main/dev/portalix/world/snapshot/StateCodecAccess.java

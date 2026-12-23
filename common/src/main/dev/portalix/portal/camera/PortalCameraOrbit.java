@@ -4,6 +4,7 @@ import static dev.portalix.portal.camera.PortalCameraCollision.CLEARANCE;
 import static dev.portalix.portal.camera.PortalCameraCollision.projectedRadius;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.compat.minecraft.Vectors;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.PortalViewLimits;
@@ -267,7 +268,7 @@ public final class PortalCameraOrbit {
     var direct = List.of(new Leg(destination, null));
     if (clearRoute(start, direct, links, query)) return direct;
     Vec3 movement = destination.subtract(start);
-    for (var axis : List.of(Vec3.Y_AXIS, Vec3.X_AXIS, Vec3.Z_AXIS)) {
+    for (var axis : List.of(Vectors.Y_AXIS, Vectors.X_AXIS, Vectors.Z_AXIS)) {
       Vec3 along = axis.scale(movement.dot(axis));
       if (along.lengthSqr() == 0 || movement.distanceToSqr(along) == 0) continue;
       for (var bend : List.of(destination.subtract(along), start.add(along))) {

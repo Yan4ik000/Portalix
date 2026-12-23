@@ -1,5 +1,6 @@
 package dev.portalix.api;
 
+import dev.portalix.compat.minecraft.Vectors;
 import java.util.Objects;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -15,7 +16,7 @@ public record PortalEndpoint(
     if (width != 1.0 || height != 2.0) {
       throw new IllegalArgumentException("Only 1x2 portals are supported");
     }
-    if (!center.isFinite() || !normal.isFinite() || !up.isFinite()) {
+    if (!Vectors.isFinite(center) || !Vectors.isFinite(normal) || !Vectors.isFinite(up)) {
       throw new IllegalArgumentException("Portal geometry must be finite and non-degenerate");
     }
     normal = unit(normal);

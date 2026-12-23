@@ -8,12 +8,14 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import dev.portalix.compat.minecraft.ChunkPositions;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.server.PortalServerEvents;
 import dev.portalix.world.chunk.ChunkDeliveryAccess;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
@@ -29,6 +31,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ChunkMap.class)
 abstract class PortalChunkTrackingMixin {
   @Shadow @Final private ServerLevel level;
+
+  // Replacement holders (C2ME) report status changes to ChunkMap without running
+  // ChunkHolder.demoteFullChunk. Only previously delivered columns need a refresh.
+  @Inject(method = "onFullChunkStatusChange", at = @At("HEAD"))
+  private void portalix$stopCollectingUpdates(ChunkPos pos, FullChunkStatus status, CallbackInfo ci) {
+    if (!status.isOrAfter(FullChunkStatus.BLOCK_TICKING))
+      ChunkDeliveryAccess.stopCollectingUpdates(level, ChunkPositions.pack(pos));
+  }
 
   @ModifyExpressionValue(method = "updateChunkTracking", at = @At(value = "INVOKE",
       target = "Lnet/minecraft/server/level/ChunkMap;getPlayerViewDistance(Lnet/minecraft/server/level/ServerPlayer;)I"))
@@ -49,7 +59,7 @@ abstract class PortalChunkTrackingMixin {
   @WrapMethod(method = "applyChunkTrackingView")
   private void portalix$tracking(
       ServerPlayer player, ChunkTrackingView next, Operation<Void> original) {
-    if (player.level() != level || !(next instanceof ChunkTrackingView.Positioned positioned)) {
+    if (ServerLevels.of(player) != level || !(next instanceof ChunkTrackingView.Positioned positioned)) {
       original.call(player, next);
       return;
     }
@@ -67,7 +77,7 @@ abstract class PortalChunkTrackingMixin {
           "markChunkPendingToSend(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/level/ChunkPos;)V",
       at = @At("HEAD"),
       cancellable = true)
-  private void portalix$alreadyDelivered(
+  private void portalix$skipRetainedDuringMove(
       ServerPlayer player, ChunkPos pos, CallbackInfo callback) {
     if (PortalServerEvents.retainedDuringMove(player, ChunkPositions.pack(pos))) callback.cancel();
   }
@@ -83,7 +93,7 @@ abstract class PortalChunkTrackingMixin {
     long key = ChunkPositions.pack(chunk.getPos());
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
     var level = (ServerLevel) chunk.getLevel();
-    if (player.level() != level) {
+    if (ServerLevels.of(player) != level) {
       callback.cancel();
       return;
     }
@@ -107,7 +117,8 @@ abstract class PortalChunkTrackingMixin {
       ServerPlayer player, LevelChunk chunk, CallbackInfo callback,
       @Share("restoreWatch") LocalBooleanRef restored) {
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-    if (restored.get() && delivery.portalix$watching(player.level(), ChunkPositions.pack(chunk.getPos())))
+    if (restored.get()
+        && delivery.portalix$watching(ServerLevels.of(player), ChunkPositions.pack(chunk.getPos())))
       PortalPlatform.INSTANCE.resumeChunkWatch(player, chunk);
   }
 
@@ -117,7 +128,8 @@ abstract class PortalChunkTrackingMixin {
   private boolean portalix$readyForPortal(ChunkTrackingView primary, ChunkPos pos,
       Operation<Boolean> original, @Local ServerPlayer player) {
     return original.call(primary, pos)
-        || player.level() == level && PlayerPortalVisibility.of(player).contains(ChunkPositions.pack(pos));
+        || ServerLevels.of(player) == level
+            && PlayerPortalVisibility.of(player).contains(ChunkPositions.pack(pos));
   }
 
   @Inject(method = "isChunkTracked", at = @At("HEAD"), cancellable = true)
@@ -126,14 +138,15 @@ abstract class PortalChunkTrackingMixin {
     long chunk = ChunkPositions.pack(x, z);
     if (((ChunkDeliveryAccess) player.connection.chunkSender).portalix$delivered(level, chunk))
       callback.setReturnValue(true);
+    // Suppress tracking until the portal chunk is actually delivered, even if the primary view includes it.
     else if (PlayerPortalVisibility.of(player).contains(x, z)) callback.setReturnValue(false);
   }
 
   @Inject(method = "dropChunk", at = @At("HEAD"), cancellable = true)
-  private static void portalix$retain(ServerPlayer player, ChunkPos pos, CallbackInfo callback) {
+  private static void portalix$guardDropChunk(ServerPlayer player, ChunkPos pos, CallbackInfo callback) {
     long key = ChunkPositions.pack(pos);
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-    if (!delivery.portalix$subscribed(player.level(), key)
+    if (!delivery.portalix$subscribed(ServerLevels.of(player), key)
         || PlayerPortalVisibility.of(player).contains(key) || PortalServerEvents.retainsTerrain(player, key))
       callback.cancel();
   }

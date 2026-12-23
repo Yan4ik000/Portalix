@@ -1,7 +1,1 @@
-package dev.portalix.fabric.client;
-
-public interface FabricProtocolState {
-  boolean portalix$protocolVerified();
-
-  void portalix$protocolVerified(boolean verified);
-}
+../../../../../../../1.21.1/fabric/client/dev/portalix/fabric/client/FabricProtocolState.java

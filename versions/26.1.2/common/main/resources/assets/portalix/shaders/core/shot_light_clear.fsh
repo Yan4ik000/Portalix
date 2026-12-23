@@ -1,7 +1,1 @@
-#version 330
-
-out vec4 fragColor;
-
-void main() {
-    fragColor = vec4(0.0);
-}
+../../../../../../../../1.21.11/common/main/resources/assets/portalix/shaders/core/shot_light_clear.fsh
