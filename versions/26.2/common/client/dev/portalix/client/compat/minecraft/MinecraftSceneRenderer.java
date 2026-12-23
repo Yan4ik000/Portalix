@@ -62,7 +62,6 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
   private final SceneLightmapState uploadedLightmap = new SceneLightmapState();
   // Sequential views borrow the main frame's pool; GameRenderer owns its lifetime.
   private final CrossFrameResourcePool resources;
-  private boolean levelAttached;
 
   public MinecraftSceneRenderer(ClientLevel level) {
     this.level = level;
@@ -85,6 +84,7 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
             1);
     ((LevelRendererAccessor) renderer).portalix$state(state);
     extractor = new LevelExtractor(client, state, renderer);
+    extractor.setLevel(level);
     target = new TextureTarget("Portal", 1, 1, true, GpuFormat.RGBA8_UNORM);
   }
 
@@ -188,10 +188,6 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
   public void extract(DeltaTracker delta, PortalSceneCamera camera, boolean visible) {
     try (var dispatcherScope = new SceneDispatcherScope(renderer);
         var irisScope = iris.extract()) {
-      if (!levelAttached) {
-        extractor.setLevel(level);
-        levelAttached = true;
-      }
       ((SceneExtractorAccess) extractor)
           .portalix$shareTerrain(Minecraft.getInstance().levelExtractor);
       if (visible)

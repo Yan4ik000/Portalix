@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.terrain.PortalGraphColumns;
 import dev.portalix.client.portal.terrain.PortalOcclusionContext;
@@ -14,6 +15,7 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.SectionOcclusionGraph.GraphEvents;
@@ -94,6 +96,10 @@ abstract class PortalOcclusionTasksMixin {
     if (viewArea == null) return;
     var center = viewArea.getCameraSectionPos();
     var height = viewArea.getLevelHeightAccessor();
+    // A column can arrive before vanilla finishes lighting it. Forward the actual
+    // readiness notification from the main graph to the other views as well.
+    if (height instanceof ClientLevel level && Minecraft.getInstance().levelRenderer.getSectionOcclusionGraph() == (Object) this)
+      ((MinecraftPortalChunks.Access) level.getChunkSource()).portalix$chunks().readyToRender(pos);
     boolean outsideHeight = center.y() < height.getMinSectionY() || center.y() > height.getMaxSectionY();
     // A new seed can be disconnected from every parent already in the graph.
     if ((center.x() == pos.x && center.z() == pos.z) || (outsideHeight

@@ -19,15 +19,16 @@ import dev.portalix.client.compat.minecraft.GunVertexAbi;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
 import dev.portalix.client.mixin.feature.RenderSetupAccessor;
 import dev.portalix.client.mixin.feature.RenderTypeStateAccessor;
+import dev.portalix.client.render.StagingUpload;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -51,8 +52,8 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
   public static final FeatureRendererType<Submit> TYPE =
       FeatureRendererType.create("portalix_mesh");
 
-  private static final Map<RenderPipeline, RenderPipeline> PIPELINES = new HashMap<>();
-  private static final Map<OitPipelineSet, OitPipelineSet> OIT_PIPELINES = new HashMap<>();
+  private static final Map<RenderPipeline, RenderPipeline> PIPELINES = new IdentityHashMap<>();
+  private static final Map<OitPipelineSet, OitPipelineSet> OIT_PIPELINES = new IdentityHashMap<>();
   private static final Set<Geometry> GEOMETRY_WITH_SPARE_UPLOADS = new HashSet<>();
   private static long frame;
 
@@ -62,22 +63,27 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
   }
 
   static RenderPipeline pipeline(RenderPipeline source) {
-    return PIPELINES.computeIfAbsent(
-        source,
-        key -> {
-          IrisShaders.register(key);
-          var location =
-              PortalixMod.id(
-                  "pipeline/mesh_"
-                      + key.getLocation().getNamespace()
-                      + "_"
-                      + key.getLocation().getPath());
-          return RenderPipelines.register(
-              new PipelineVariant(key, location)
-                  .vertexShader(PortalixMod.id("core/gun_mesh"))
-                  .geometry(GunVertexAbi.FORMAT, PrimitiveTopology.QUADS)
-                  .build());
-        });
+    return PIPELINES.computeIfAbsent(source, key -> RenderPipelines.register(meshPipeline(key)));
+  }
+
+  private static RenderPipeline meshPipeline(RenderPipeline source) {
+    IrisShaders.register(source);
+    var id = source.getLocation();
+    var location = PortalixMod.id("pipeline/mesh_" + id.getNamespace() + "_" + id.getPath());
+    return new PipelineVariant(source, location)
+        .vertexShader(PortalixMod.id("core/gun_mesh"))
+        .geometry(GunVertexAbi.FORMAT, PrimitiveTopology.QUADS)
+        .build();
+  }
+
+  static OitPipelineSet oitPipelines(OitPipelineSet source) {
+    return OIT_PIPELINES.computeIfAbsent(source, key -> new OitPipelineSet(
+        meshPipeline(key.depthBoundsPipeline()), meshPipeline(key.transmittancePipeline()),
+        meshPipeline(key.accumulatePipeline())));
+  }
+
+  public static void visitOit(Consumer<OitPipelineSet> visitor) {
+    OIT_PIPELINES.values().forEach(visitor);
   }
 
   private final List<List<Prepared>> groups = new ArrayList<>();
@@ -115,11 +121,7 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
       if (shaders) modelView.mul(submit.pose);
       var textureMatrix = shaders ? new Matrix4f() : submit.pose;
       var oit = ((RenderSetupAccessor) (Object) setup).portalix$oitPipelines();
-      if (!shaders && oit != null) {
-        oit = OIT_PIPELINES.computeIfAbsent(oit, key -> new OitPipelineSet(
-            pipeline(key.depthBoundsPipeline()), pipeline(key.transmittancePipeline()),
-            pipeline(key.accumulatePipeline())));
-      }
+      if (!shaders && oit != null) oit = oitPipelines(oit);
       var pipeline = submit.pass.pipeline();
       var material = prepareMaterial(
           type, setup, shaders ? pipeline : pipeline(pipeline), oit,
@@ -248,6 +250,10 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
       prepare(dataVertices, GunVertexAbi.FORMAT, 0);
     }
 
+    void upload(Vertices dataVertices, RenderType pass) {
+      prepare(dataVertices, pass.format(), 0);
+    }
+
     private Uploaded prepare(Vertices dataVertices, VertexFormat format, int light) {
       float[] vertices = dataVertices.values;
       long shaderContext = format == GunVertexAbi.FORMAT ? 0 : IrisDrawContext.vertexKey();
@@ -368,10 +374,8 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
         if (buffer != null) buffer.close();
         buffer = replacement;
       } else {
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        var staging = encoder.transientMemory()
-            .uploadStaging(vertices.duplicate(), 4, GpuBuffer.USAGE_COPY_SRC);
-        encoder.copyToBuffer(staging, buffer.slice(0, vertices.remaining()));
+        StagingUpload.copy(RenderSystem.getDevice().createCommandEncoder(),
+            buffer.slice(0, vertices.remaining()), vertices);
       }
     }
   }

@@ -4,6 +4,7 @@ import dev.portalix.client.mixin.feature.RenderTypeStateAccessor;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
 public final class PortalEntityClipping {
@@ -76,6 +77,9 @@ public final class PortalEntityClipping {
 
   public static RenderType layer(RenderType source, PortalEntityClipMask mask) {
     if (mask == null || MASKS.containsKey(source)) return source;
+    // Keep glint in its fixed buffer. A cloned layer could flush the shared base
+    // buffer too early. The depth-equal pass follows the clipped base geometry.
+    if (source.pipeline() == RenderPipelines.GLINT) return source;
     return LAYERS.computeIfAbsent(new Layer(source, mask), key -> {
       RenderType layer = RenderType.create("portalix_clipped", ((RenderTypeStateAccessor) source).portalix$state());
       MASKS.put(layer, mask);

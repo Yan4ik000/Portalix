@@ -7,12 +7,19 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
-import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.util.LightCoordsUtil;
 
 public final class MinecraftRenderAccess {
   private MinecraftRenderAccess() {}
+
+  public static int frameRateLimit(Minecraft client) {
+    return client.getFramerateLimitTracker().getFramerateLimit();
+  }
+
+  public static double chunkSectionFadeSeconds() {
+    return Minecraft.getInstance().options.chunkSectionFadeInTime().get();
+  }
 
   public static Camera camera(Minecraft client) {
     return client.gameRenderer.getMainCamera();
@@ -36,10 +43,6 @@ public final class MinecraftRenderAccess {
 
   public static SectionOcclusionGraph occlusionGraph(LevelRenderer renderer) {
     return renderer.getSectionOcclusionGraph();
-  }
-
-  public static SectionRenderDispatcher sectionDispatcher(LevelRenderer renderer) {
-    return renderer.getSectionRenderDispatcher();
   }
 
   public static boolean zeroToOneDepth() {

@@ -157,6 +157,10 @@ public final class GunMeshFeatureRenderer {
       upload(dataVertices, GunVertexAbi.FORMAT, 0);
     }
 
+    void upload(Vertices dataVertices, RenderType pass) {
+      upload(dataVertices, pass.format(), 0);
+    }
+
     private Uploaded upload(Vertices dataVertices, VertexFormat format, int light) {
       Uploaded geometry = uploads.computeIfAbsent(format, ignored -> new Uploaded());
       float[] vertices = dataVertices.values;

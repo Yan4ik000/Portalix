@@ -3,6 +3,7 @@ package dev.portalix.client.mixin.compat.iris;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.portalix.client.compat.iris.IrisEffectTarget;
+import dev.portalix.client.compat.iris.IrisPortalComposite;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.irisshaders.iris.pathways.HandRenderer;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
@@ -36,6 +37,7 @@ abstract class IrisPortalHandMixin {
   @Inject(method = {"renderSolid", "renderTranslucent"}, at = @At(value = "INVOKE", target =
       "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;close()V"))
   private void portalix$drawHandEffects(CallbackInfo ci) {
+    IrisPortalComposite.prepareHandEffects();
     IrisEffectTarget.drawHandEffects();
   }
 }

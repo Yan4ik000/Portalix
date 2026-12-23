@@ -1,6 +1,5 @@
 package dev.portalix.client.portal.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
@@ -12,12 +11,10 @@ import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.frontend.shaders.PipelineBuilder;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
 import dev.portalix.client.render.GlslSource;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
+import java.util.concurrent.Executor;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderDefines;
@@ -28,7 +25,6 @@ import org.lwjgl.util.shaderc.ShadercIncludeResult;
 public final class OitRefractionPipeline implements AutoCloseable {
   private static final ShaderDefines CAPTURE =
       ShaderDefines.builder().define("PORTALIX_OIT_LAYER_CAPTURE").build();
-  private static Map<RenderPipeline, RenderPipeline> registeredCaptures = Map.of();
   private static final Identifier OIT_SAMPLE = Identifier.withDefaultNamespace("oit_sample.glsl");
   private static final Pattern SAMPLE_FUNCTION =
       Pattern.compile("\\bvec4\\s+sampleColorForAccumulation\\s*\\(\\s*vec4\\s+color\\s*\\)\\s*\\{");
@@ -40,7 +36,6 @@ public final class OitRefractionPipeline implements AutoCloseable {
   private final ShaderSource shaders;
   private CompiledRenderPipeline variant;
   private boolean capturing;
-  private boolean borrowed;
 
   public OitRefractionPipeline(PipelineBuilder compiler, RenderPipeline original, ShaderSource shaders) {
     this.compiler = compiler;
@@ -48,59 +43,42 @@ public final class OitRefractionPipeline implements AutoCloseable {
     this.shaders = shaders;
   }
 
+  public CompletableFuture<CompiledRenderPipeline.Pending> prepare(
+      CompletableFuture<CompiledRenderPipeline.Pending> ordinary, Executor executor) {
+    // Sodium creates its terrain programs after shader reload. Compile the companion with
+    // the actual pipeline, including its clip defines, and give both the same lifetime.
+    var companion = original.getShaderDefines().flags().contains("OIT_ACCUMULATE")
+            && Minecraft.getInstance().options.improvedTransparency().get()
+            && OitRefractionLayers.supported()
+        ? compile(executor)
+        : CompletableFuture.completedFuture(CompiledRenderPipeline.Pending.NULL);
+    return ordinary.thenCombine(companion, (pending, layers) -> () -> {
+      var compiled = pending.finishCompile();
+      try {
+        variant = layers.finishCompile();
+      } catch (RuntimeException | Error failure) {
+        if (compiled != null) compiled.close();
+        throw failure;
+      }
+      if (compiled == null) close();
+      else ((OitRefractionCompiledPipeline) compiled).portalix$setVariant(this);
+      return compiled;
+    });
+  }
+
   public CompiledRenderPipeline get(OitRefractionLayers layers) {
+    // The transparency setting can change without rebuilding the shader cache.
+    if (variant == null && !capturing) variant = compile(Runnable::run).join().finishCompile();
+    if (variant == null && capturing) {
+      capturing = false;
+      variant = compiler.compilePipeline(variant(original, false), shaders, Runnable::run)
+          .join().finishCompile();
+    }
     if (variant == null) {
-      if (canCapture(original)) {
-        var registered = registeredCaptures.get(original);
-        variant = registered == null ? compile(variant(original, true), shaders)
-            : RenderSystem.getCompiledPipelineNullable(registered);
-        capturing = variant != null;
-        borrowed = capturing && registered != null;
-      }
-      if (variant == null) variant = compile(variant(original, false), shaders);
-      if (variant == null) {
-        throw new IllegalStateException("Could not compile OIT attachment variant of " + original.getLocation());
-      }
+      throw new IllegalStateException("Could not compile OIT attachment variant of " + original.getLocation());
     }
     if (!capturing) layers.markIncomplete();
     return variant;
-  }
-
-  public static void registerCommonCaptures(
-      List<RenderPipeline> required, List<RenderPipeline> optional) {
-    if (!Minecraft.getInstance().options.improvedTransparency().get()
-        || !OitRefractionLayers.supported()) {
-      registeredCaptures = Map.of();
-      return;
-    }
-    var captures = new IdentityHashMap<RenderPipeline, RenderPipeline>();
-    int pipelineCount = optional.size();
-    for (var pipeline : required) registerCommonCapture(pipeline, captures, optional);
-    for (int i = 0; i < pipelineCount; i++) registerCommonCapture(optional.get(i), captures, optional);
-    registeredCaptures = captures;
-  }
-
-  private static void registerCommonCapture(
-      RenderPipeline pipeline, Map<RenderPipeline, RenderPipeline> captures, List<RenderPipeline> optional) {
-    if (!canCapture(pipeline) || captures.containsKey(pipeline)) return;
-    var fragment = pipeline.getShaders().get(ShaderType.FRAGMENT);
-    if (fragment == null) return;
-    boolean common = switch (fragment.getNamespace()) {
-      case "minecraft" -> switch (fragment.getPath()) {
-        case "core/terrain", "core/clouds" -> true;
-        case "core/entity" -> pipeline.getLocation().getPath().equals("pipeline/oit_accumulate_entity")
-            || pipeline.getLocation().getPath().equals("pipeline/oit_accumulate_entity_portal_clip");
-        default -> false;
-      };
-      case "portalix" -> fragment.getPath().equals("core/portal_particle");
-      default -> false;
-    };
-    if (!common) return;
-    // The old shader cache can still draw while the new cache is being prepared.
-    var capture = registeredCaptures.get(pipeline);
-    if (capture == null) capture = variant(pipeline, true);
-    captures.put(pipeline, capture);
-    optional.add(capture);
   }
 
   private static boolean canCapture(RenderPipeline pipeline) {
@@ -113,17 +91,15 @@ public final class OitRefractionPipeline implements AutoCloseable {
         && pipeline.getShaderDefines().flags().contains("OIT_ACCUMULATE");
   }
 
-  public static boolean capturesForeground(RenderPipeline pipeline) {
-    return pipeline.getShaderDefines().flags().contains("PORTALIX_OIT_LAYER_CAPTURE");
-  }
-
-  public static CompletableFuture<CompiledRenderPipeline.Pending> compileCapture(
-      RenderPipeline pipeline, ShaderSource shaders,
-      Function<ShaderSource, CompletableFuture<CompiledRenderPipeline.Pending>> compile) {
-    var source = CaptureSource.create(pipeline.getShaders().get(ShaderType.FRAGMENT), shaders);
-    if (source == null) return CompletableFuture.completedFuture(CompiledRenderPipeline.Pending.NULL);
+  private CompletableFuture<CompiledRenderPipeline.Pending> compile(Executor executor) {
+    var source = canCapture(original)
+        ? CaptureSource.create(original.getShaders().get(ShaderType.FRAGMENT), shaders)
+        : null;
+    capturing = source != null;
+    if (source == null) return compiler.compilePipeline(variant(original, false), shaders, executor);
     try {
-      return compile.apply(source).whenComplete((pending, failure) -> source.close());
+      return compiler.compilePipeline(variant(original, true), source, executor)
+          .whenComplete((pending, failure) -> source.close());
     } catch (RuntimeException | Error failure) {
       source.close();
       throw failure;
@@ -143,13 +119,9 @@ public final class OitRefractionPipeline implements AutoCloseable {
     return builder.build();
   }
 
-  private CompiledRenderPipeline compile(RenderPipeline pipeline, ShaderSource source) {
-    return compiler.compilePipeline(pipeline, source, Runnable::run).join().finishCompile();
-  }
-
   @Override
   public void close() {
-    if (variant != null && !borrowed) variant.close();
+    if (variant != null) variant.close();
   }
 
   private record CaptureSource(

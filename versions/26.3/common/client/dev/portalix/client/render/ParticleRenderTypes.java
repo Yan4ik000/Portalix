@@ -23,65 +23,78 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 
 public final class ParticleRenderTypes {
-  private static final Map<SourceRenderKey, RenderType> sourceTypes = new HashMap<>();
-  private static final Map<SourcePipelineKey, ParticlePipelines> sourcePipelines = new HashMap<>();
+  private static final Map<ParticleRenderKey, RenderType> particleTypes = new HashMap<>();
+  private static final Map<ParticlePipelineKey, ParticlePipelines> particlePipelines = new HashMap<>();
 
   public static void registerPipelines(Consumer<RenderPipeline> register) {
     for (var material : ShotParticleMaterial.values()) {
-      var key = new SourcePipelineKey(material.overbright, false, shotMode(material), true);
-      var pipelines = sourcePipelines.computeIfAbsent(key, ParticleRenderTypes::createSourcePipeline);
+      var key = new ParticlePipelineKey(material.overbright, false, shotMode(material), true);
+      var pipelines = particlePipelines.computeIfAbsent(key, ParticleRenderTypes::createParticlePipeline);
       register.accept(pipelines.classic);
       register.accept(pipelines.oit.accumulatePipeline());
     }
   }
 
-  public static RenderType source(Identifier texture, int overbright, boolean ignoreDepth) {
-    return source(texture, overbright, ignoreDepth, SourceMode.ADDITIVE, false);
+  public static void visitSpritecards(Consumer<RenderPipeline> visitor) {
+    particlePipelines.forEach((key, pipelines) -> {
+      if (key.mode == ParticleMode.SPRITECARD && !key.linear) visitor.accept(pipelines.classic);
+    });
+  }
+
+  public static void visitOit(Consumer<OitPipelineSet> visitor) {
+    // Linear shots only draw the accumulation pass, registered separately above.
+    particlePipelines.forEach((key, pipelines) -> {
+      if (!key.linear) visitor.accept(pipelines.oit);
+    });
+  }
+
+  public static RenderType effect(Identifier texture, int overbright, boolean ignoreDepth) {
+    return effect(texture, overbright, ignoreDepth, ParticleMode.ADDITIVE, false);
   }
 
   public static RenderType spritecard(Identifier texture, int overbright, boolean ignoreDepth) {
-    return source(texture, overbright, ignoreDepth, SourceMode.SPRITECARD, false);
+    return effect(texture, overbright, ignoreDepth, ParticleMode.SPRITECARD, false);
   }
 
   public static RenderType shot(Identifier texture, ShotParticleMaterial material) {
-    return source(texture, material.overbright, false, shotMode(material), true);
+    return effect(texture, material.overbright, false, shotMode(material), true);
   }
 
-  private static SourceMode shotMode(ShotParticleMaterial material) {
-    return material.tinted ? SourceMode.TINTED : SourceMode.SPRITECARD;
+  private static ParticleMode shotMode(ShotParticleMaterial material) {
+    return material.tinted ? ParticleMode.TINTED : ParticleMode.SPRITECARD;
   }
 
-  private static RenderType source(
-      Identifier texture, int overbright, boolean ignoreDepth, SourceMode mode, boolean linear) {
-    var key = new SourceRenderKey(texture, overbright, ignoreDepth, mode, linear);
-    return sourceTypes.computeIfAbsent(key, ParticleRenderTypes::createSourceType);
+  private static RenderType effect(
+      Identifier texture, int overbright, boolean ignoreDepth, ParticleMode mode, boolean linear) {
+    var key = new ParticleRenderKey(texture, overbright, ignoreDepth, mode, linear);
+    return particleTypes.computeIfAbsent(key, ParticleRenderTypes::createParticleType);
   }
 
-  private static RenderType createSourceType(SourceRenderKey key) {
-    var pipelineKey = new SourcePipelineKey(key.overbright, key.ignoreDepth, key.mode, key.linear);
+  private static RenderType createParticleType(ParticleRenderKey key) {
+    var pipelineKey = new ParticlePipelineKey(key.overbright, key.ignoreDepth, key.mode, key.linear);
     var pipelines =
-        sourcePipelines.computeIfAbsent(pipelineKey, ParticleRenderTypes::createSourcePipeline);
+        particlePipelines.computeIfAbsent(pipelineKey, ParticleRenderTypes::createParticlePipeline);
     var setup = RenderSetup.builder(pipelines.classic).withTexture("Sampler0", key.texture);
     setup.setOitPipelines(pipelines.oit);
     return RenderType.create(
-        "portalix_native_particle",
+        "portalix_effect_particle",
         setup.createRenderSetup());
   }
 
-  private static ParticlePipelines createSourcePipeline(SourcePipelineKey key) {
-    String name = "source_particle_" + key.overbright + (key.ignoreDepth ? "_noz" : "")
+  private static ParticlePipelines createParticlePipeline(ParticlePipelineKey key) {
+    String name = "effect_particle_" + key.overbright + (key.ignoreDepth ? "_noz" : "")
         + "_" + key.mode.name().toLowerCase(Locale.ROOT) + (key.linear ? "_linear" : "");
     var builder = RenderPipeline.builder()
-        .withFragmentShader(PortalixMod.id("core/source_particle"))
-        .withVertexShader(PortalixMod.id("core/source_particle"))
+        .withFragmentShader(PortalixMod.id("core/effect_particle"))
+        .withVertexShader(PortalixMod.id("core/effect_particle"))
         .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
         .withPrimitiveTopology(PrimitiveTopology.QUADS)
         .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
         .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-        .withShaderDefine("SOURCE_OVERBRIGHT", key.overbright)
-        .withShaderDefine("SOURCE_SPRITECARD", key.mode != SourceMode.ADDITIVE ? 1 : 0)
-        .withShaderDefine("SOURCE_TINTED", key.mode == SourceMode.TINTED ? 1 : 0)
-        .withShaderDefine("SOURCE_LINEAR_OUTPUT", key.linear ? 1 : 0)
+        .withShaderDefine("PARTICLE_OVERBRIGHT", key.overbright)
+        .withShaderDefine("PARTICLE_SPRITECARD", key.mode != ParticleMode.ADDITIVE ? 1 : 0)
+        .withShaderDefine("PARTICLE_TINTED", key.mode == ParticleMode.TINTED ? 1 : 0)
+        .withShaderDefine("PARTICLE_LINEAR_OUTPUT", key.linear ? 1 : 0)
         .withCull(false);
     var colorTarget = new ColorTargetState(
         Optional.of(new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE)),
@@ -104,18 +117,18 @@ public final class ParticleRenderTypes {
   }
 
   public static void clear() {
-    sourceTypes.clear();
+    particleTypes.clear();
   }
 
   private record ParticlePipelines(RenderPipeline classic, OitPipelineSet oit) {}
 
-  private record SourceRenderKey(
-      Identifier texture, int overbright, boolean ignoreDepth, SourceMode mode, boolean linear) {}
+  private record ParticleRenderKey(
+      Identifier texture, int overbright, boolean ignoreDepth, ParticleMode mode, boolean linear) {}
 
-  private record SourcePipelineKey(
-      int overbright, boolean ignoreDepth, SourceMode mode, boolean linear) {}
+  private record ParticlePipelineKey(
+      int overbright, boolean ignoreDepth, ParticleMode mode, boolean linear) {}
 
-  private enum SourceMode {
+  private enum ParticleMode {
     ADDITIVE,
     SPRITECARD,
     TINTED

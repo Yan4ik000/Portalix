@@ -4,6 +4,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.portalix.client.compat.ShaderBackend.PortalDepthTextures;
+import dev.portalix.client.gun.model.GunMaterialTypes;
+import dev.portalix.client.portal.render.PortalSurfaceRenderer;
+import dev.portalix.client.render.LinearParticleRenderer;
+import dev.portalix.client.render.ParticleRenderTypes;
 import java.util.ArrayList;
 import java.util.List;
 import net.irisshaders.iris.Iris;
@@ -12,6 +16,7 @@ import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 public final class IrisPortalComposite {
   private static final ScopedValue<Frame> renderFrame = ScopedValue.newInstance();
   private static IrisScenePipeline handPipeline;
+  private static IrisScenePipeline preparedEffects;
   private static GpuTextureView worldDepth;
   private static GpuTextureView handDepth;
 
@@ -52,7 +57,29 @@ public final class IrisPortalComposite {
     handPipeline = null;
   }
 
+  @SuppressWarnings("try")
+  public static void prepareHandEffects() {
+    if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisScenePipeline pipeline)
+        || preparedEffects == pipeline || !IrisEffectTarget.supportsColorEffects()) return;
+    // The shader pack chooses the hand pass format after resource reload.
+    // Compile its variants while the primary world is being prepared.
+    try (var ignored = IrisEffectTarget.begin()) {
+      var target = IrisEffectTarget.current();
+      if (target == null) return;
+      var format = target.getColorTexture().getFormat();
+      RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(GunMaterialTypes.indicatorPipeline(), format));
+      ParticleRenderTypes.visitSpritecards(source ->
+          RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(source, format)));
+      PortalSurfaceRenderer.visitEffectPipelines(source ->
+          RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(source, format)));
+      LinearParticleRenderer.visitEffectPipelines(source ->
+          RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(source, format)));
+      preparedEffects = pipeline;
+    }
+  }
+
   public static void release(IrisScenePipeline pipeline) {
+    if (preparedEffects == pipeline) preparedEffects = null;
     if (handPipeline == pipeline) closeDepth();
   }
 
@@ -69,6 +96,7 @@ public final class IrisPortalComposite {
   }
 
   public static void clear() {
+    preparedEffects = null;
     closeDepth();
   }
 }

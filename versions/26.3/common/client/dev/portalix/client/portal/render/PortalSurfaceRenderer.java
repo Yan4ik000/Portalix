@@ -1,6 +1,7 @@
 package dev.portalix.client.portal.render;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
@@ -28,7 +29,8 @@ import dev.portalix.client.compat.iris.IrisEffectTarget;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.particle.PortalParticleMesh;
 import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.item.PortalixVariant;
+import dev.portalix.client.render.StagingUpload;
+import dev.portalix.item.PortalGunVariant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -80,6 +82,89 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
     register.accept(OitPortalRefraction.WAVE);
     register.accept(OitPortalRefraction.LAYERED_WAVE);
     register.accept(PortalMarkerPass.PIPELINE);
+  }
+
+  public static void visitEffectPipelines(Consumer<RenderPipeline> visitor) {
+    visitor.accept(IRIS_VIEW_PIPELINE);
+    visitor.accept(IRIS_HAND_PIPELINE);
+    visitor.accept(REFRACTION.classic());
+    visitor.accept(TRANSLUCENT_PARTICLES.classic());
+    visitor.accept(TINTED_PARTICLES.classic());
+  }
+
+  public static void warmupPipelines() {
+    RenderSystem.getCompiledPipeline(PIPELINE);
+    RenderSystem.getCompiledPipeline(PortalMarkerPass.PIPELINE);
+    RenderSystem.getCompiledPipeline(REFRACTION.classic());
+    RenderSystem.getCompiledPipeline(TRANSLUCENT_PARTICLES.classic());
+    RenderSystem.getCompiledPipeline(TINTED_PARTICLES.classic());
+    if (IrisShaders.active()) return;
+    var client = Minecraft.getInstance();
+    if (client.gameRenderer.useImprovedTransparency() && ModResourceReload.bundledPortalRefraction()) {
+      for (var set : List.of(REFRACTION.oit(), TRANSLUCENT_PARTICLES.oit(), TINTED_PARTICLES.oit())) {
+        RenderSystem.getCompiledPipeline(set.depthBoundsPipeline());
+        RenderSystem.getCompiledPipeline(set.transmittancePipeline());
+        RenderSystem.getCompiledPipeline(set.accumulatePipeline());
+      }
+      RenderSystem.getCompiledPipeline(OitPortalRefraction.WAVE_DEPTH);
+      RenderSystem.getCompiledPipeline(OitPortalRefraction.WAVE);
+      if (OitRefractionLayers.supported())
+        RenderSystem.getCompiledPipeline(OitPortalRefraction.LAYERED_WAVE);
+    }
+    var main = client.gameRenderer.mainRenderTarget();
+    var device = RenderSystem.getDevice();
+    var dummyTexture = device.createTexture("Portal warmup sampler",
+        GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
+    var dummyView = device.createTextureView(dummyTexture);
+    var target = new TextureTarget("Portal warmup", 1, 1,
+        main.getColorTexture().getFormat(), main.getDepthTexture().getFormat());
+    try (var triangleStorage = new ByteBufferBuilder(128);
+        var quadStorage = new ByteBufferBuilder(128)) {
+      var triangleBuilder = new BufferBuilder(triangleStorage, PrimitiveTopology.TRIANGLES, DefaultVertexFormat.POSITION_TEX_COLOR);
+      for (int i = 0; i < 3; i++) triangleBuilder.addVertex(0, 0, 0).setColor(0).setUv(0, 0);
+      try (var triangleMesh = triangleBuilder.buildOrThrow()) {
+        var quadBuilder = new BufferBuilder(quadStorage, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        for (int i = 0; i < 4; i++) quadBuilder.addVertex(0, 0, 0).setColor(0).setUv(0, 0);
+        try (var quadMesh = quadBuilder.buildOrThrow();
+            var triangleVertices = device.createBuffer(() -> "Portal warmup triangles",
+                GpuBuffer.USAGE_VERTEX, triangleMesh.vertexBuffer());
+            var quadVertices = device.createBuffer(() -> "Portal warmup quads",
+                GpuBuffer.USAGE_VERTEX, quadMesh.vertexBuffer())) {
+          var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+          var transform = RenderSystem.getDynamicUniforms().writeTransform(
+              new Matrix4f(), new Vector4f(1), new Vector3f(), new Matrix4f());
+          var scissor = new com.mojang.blaze3d.systems.ScissorState();
+          var triangleIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.TRIANGLES);
+          var quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+          var triangleInfo = new StagedVertexBuffer.ExecuteInfo(
+              triangleVertices, triangleIndices.getBuffer(3), triangleIndices.type(), 0, 0, 3, PrimitiveTopology.TRIANGLES);
+          var quadInfo = new StagedVertexBuffer.ExecuteInfo(
+              quadVertices, quadIndices.getBuffer(6), quadIndices.type(), 0, 0, 6, PrimitiveTopology.QUADS);
+          var sampler0 = new PreparedRenderType.Texture("Sampler0", dummyView, sampler);
+          var sampler1 = new PreparedRenderType.Texture("Sampler1", dummyView, sampler);
+          var sampler2 = new PreparedRenderType.Texture("Sampler2", dummyView, sampler);
+          var scene = new PreparedRenderType.Texture("PortalScene", dummyView, sampler);
+          var surface = new PreparedRenderType("Portal warmup", PIPELINE, null, transform, scissor,
+              List.of(sampler0, sampler1, sampler2, scene));
+          var particles = List.of(
+              new PreparedRenderType("Portal warmup", REFRACTION.classic(), null, transform, scissor,
+                  List.of(sampler0, sampler1)),
+              new PreparedRenderType("Portal warmup", TRANSLUCENT_PARTICLES.classic(), null, transform, scissor,
+                  List.of(sampler0)),
+              new PreparedRenderType("Portal warmup", TINTED_PARTICLES.classic(), null, transform, scissor,
+                  List.of(sampler0, sampler1)));
+          try (var pass = device.createCommandEncoder().createRenderPass(() -> "Portal pipeline warmup",
+              target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
+            surface.drawFromBuffer(triangleInfo, pass);
+            for (var type : particles) type.drawFromBuffer(quadInfo, pass);
+          }
+        }
+      }
+    } finally {
+      target.destroyBuffers();
+      dummyView.close();
+      dummyTexture.close();
+    }
   }
 
   private static RenderPipeline.Builder portalPipeline(String name, RenderPipeline.Builder builder) {
@@ -194,13 +279,9 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
             if (vertices != null) particleBuffers.add(vertices);
             vertices = acquireParticleBuffer(size);
           }
-          var encoder = RenderSystem.getDevice().createCommandEncoder();
-          var staging =
-              encoder
-                  .transientMemory()
-                  .uploadStaging(mesh.vertexBuffer(), 4, GpuBuffer.USAGE_COPY_SRC);
           // Device copies are ordered after earlier draws, including uses by a retired effect.
-          encoder.copyToBuffer(staging, vertices.slice(0, size));
+          StagingUpload.copy(RenderSystem.getDevice().createCommandEncoder(),
+              vertices.slice(0, size), mesh.vertexBuffer());
           indexCount = mesh.drawState().indexCount();
         }
         uploaded = batch;
@@ -280,7 +361,7 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
         .withFragmentShader(PortalixMod.id(
             refraction ? "core/portal_particle_refract" : "core/portal_particle"))
         .withCull(false);
-    if (refraction) builder.withBindGroupLayout(BindGroupLayouts.SAMPLER1);
+    if (refraction || tinted) builder.withBindGroupLayout(BindGroupLayouts.SAMPLER1);
     if (tinted) builder.withShaderDefine("PORTALIX_TINTED_PARTICLE");
     var oit = OitPipelineSet.builder("portalix_" + name, builder).build();
     var classic = builder
@@ -295,7 +376,7 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
   public record Submit(
       PortalEndpoint endpoint,
       boolean orange,
-      PortalixVariant variant,
+      PortalGunVariant variant,
       float open,
       float staticAmount,
       float time,
@@ -337,6 +418,15 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
               PortalSceneManager.surfaceProjection().mul(RenderSystem.getModelViewMatrixCopy());
         mesh = surfaces.mesh(endpoint, submit.camera, viewProjection);
       }
+      var color =
+          context
+              .textureManager()
+              .getTexture(
+                  PortalixMod.id(
+                      "textures/portals/models/portals/portal-"
+                          + (submit.orange ? "orange" : "blue")
+                          + "-color.png"));
+      boolean tintedRim = submit.variant.usesTintedRim();
       if (mesh.size() >= 3) {
         solid = true;
         if (background == null) background = prepareBackground();
@@ -359,15 +449,6 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
                 .textureManager()
                 .getTexture(
                     PortalixMod.id("textures/portals/models/portals/noise-blur-256x256.png"));
-        var color =
-            context
-                .textureManager()
-                .getTexture(
-                    PortalixMod.id(
-                        "textures/portals/models/portals/portal-"
-                            + (submit.orange ? "orange" : "blue")
-                            + "-color.png"));
-        boolean tintedRim = submit.variant.usesTintedRim();
         int rgb = tintedRim ? submit.variant.rimColor(submit.orange) : 0;
         var depthTextures = shaderPack ? ShaderBackend.INSTANCE.portalDepthTextures() : null;
         var pipeline = shaderPack ? IRIS_VIEW_PIPELINE : PIPELINE;
@@ -427,13 +508,16 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
                   new Vector4f(1),
                   new Vector3f((float) center.x, (float) center.y, (float) center.z),
                   PortalSurfaceMesh.particleTextureTransform(
-                      basis, plane, submit.open, submit.active, MinecraftRenderAccess.zeroToOneDepth()));
+                      basis, plane, submit.open, submit.active, tintedRim, MinecraftRenderAccess.zeroToOneDepth()));
       for (var batch : batches) {
         var texture = context.textureManager().getTexture(batch.texture());
         List<PreparedRenderType.Texture> bindings = new ArrayList<>();
         bindings.add(
             new PreparedRenderType.Texture(
                 "Sampler0", texture.getTextureView(), texture.getSampler()));
+        // Sampler1 carries portal tint for additive particles and the refraction copy for refractive ones.
+        if (batch.additive() && !batch.refract())
+          bindings.add(new PreparedRenderType.Texture("Sampler1", color.getTextureView(), color.getSampler()));
         boolean postRefraction = batch.refract() && nativeOit;
         if (batch.refract() && !postRefraction) {
           if (background == null) background = prepareBackground();
@@ -447,7 +531,7 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
         }
         var pipelines = batch.refract() ? REFRACTION
             : batch.additive() ? TINTED_PARTICLES : TRANSLUCENT_PARTICLES;
-        var particles =
+        var particleRenderType =
             new PreparedRenderType(
                 "Portal particles", postRefraction ? OitPortalRefraction.WAVE : pipelines.classic,
                 postRefraction ? null : pipelines.oit,
@@ -460,12 +544,12 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
           RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS)
               .requestIndexCount(batch.vertices().size() / 4 * 6);
           if (oit) updateParticleGeometry(batch);
-          draws.add(new PreparedDraw(particles, null, batch));
+          draws.add(new PreparedDraw(particleRenderType, null, batch));
         } else {
           var geometry =
               staged.appendDraw(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS);
           batch.write(staged.getVertexBuilder(geometry));
-          draws.add(new PreparedDraw(particles, geometry, null));
+          draws.add(new PreparedDraw(particleRenderType, geometry, null));
         }
       }
     }

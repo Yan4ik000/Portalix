@@ -1,8 +1,7 @@
 package dev.portalix.client.mixin.compat.sodium;
 
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.systems.RenderSystem;
+import dev.portalix.client.compat.sodium.SodiumIndirectCommands;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.VKIndirectDrawBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.context.DrawContext;
@@ -19,22 +18,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Pseudo
 @Mixin(value = VKIndirectDrawBatch.class, remap = false)
-abstract class SodiumIndirectCommandsMixin {
+abstract class SodiumIndirectCommandsMixin implements SodiumIndirectCommands.Batch {
   @Shadow @Final private long pCommands;
   @Unique private GpuBufferSlice portalix$commands;
 
   @Inject(method = "prepare", at = @At("HEAD"), cancellable = true)
-  private void portalix$uploadCommands(DrawContext context, CallbackInfo ci) {
-    int count = ((MultiDrawBatch) (Object) this).size;
-    var data =
-        MemoryUtil.memByteBuffer(
-            pCommands, Math.multiplyExact(count, VkDrawIndexedIndirectCommand.SIZEOF));
-    portalix$commands =
-        RenderSystem.getDevice()
-            .createCommandEncoder()
-            .transientMemory()
-            .uploadGpu(data, Integer.BYTES, GpuBuffer.USAGE_INDIRECT_PARAMETERS);
+  private void portalix$collectCommands(DrawContext context, CallbackInfo ci) {
+    ((SodiumIndirectCommands) context).add(this);
     ci.cancel();
+  }
+
+  @Override
+  public int portalix$commandBytes() {
+    return Math.multiplyExact(((MultiDrawBatch) (Object) this).size, VkDrawIndexedIndirectCommand.SIZEOF);
+  }
+
+  @Override
+  public void portalix$writeCommands(long destination, GpuBufferSlice slice) {
+    MemoryUtil.memCopy(pCommands, destination, slice.length());
+    portalix$commands = slice;
   }
 
   @Inject(method = "draw", at = @At("HEAD"), cancellable = true)

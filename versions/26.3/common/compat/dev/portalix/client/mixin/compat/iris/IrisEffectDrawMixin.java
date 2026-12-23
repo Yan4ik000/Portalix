@@ -28,7 +28,7 @@ import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(PreparedRenderType.class)
 abstract class IrisEffectDrawMixin {
-  @Unique private static final Identifier portalix$SOURCE_PARTICLE = PortalixMod.id("core/source_particle");
+  @Unique private static final Identifier portalix$EFFECT_PARTICLE = PortalixMod.id("core/effect_particle");
   @Unique private static final Identifier portalix$GUN_INDICATOR = PortalixMod.id("core/gun_indicator");
 
   @Shadow public abstract RenderPipeline pipeline();
@@ -37,7 +37,7 @@ abstract class IrisEffectDrawMixin {
   private void portalix$effectTarget(ExecuteInfo geometry, RenderPass pass, Operation<Void> original) {
     var shader = pipeline().getShaders().get(ShaderType.VERTEX);
     if (ImmediateState.bypass
-        || !(portalix$SOURCE_PARTICLE.equals(shader) || portalix$GUN_INDICATOR.equals(shader))) {
+        || !(portalix$EFFECT_PARTICLE.equals(shader) || portalix$GUN_INDICATOR.equals(shader))) {
       original.call(geometry, pass);
       return;
     }

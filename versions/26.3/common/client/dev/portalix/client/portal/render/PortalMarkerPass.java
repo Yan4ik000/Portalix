@@ -13,6 +13,11 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
 
 final class PortalMarkerPass {
+  static {
+    // Load the vanilla custom geometry submission along with the marker pipeline.
+    CustomFeatureRenderer.class.getNestMembers();
+  }
+
   static final RenderPipeline PIPELINE =
       RenderPipeline.builder(RenderPipelines.ENTITY_EMISSIVE_SNIPPET)
           .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))

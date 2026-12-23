@@ -96,7 +96,7 @@ abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
 
   @Inject(method = "onChunkAdded", at = @At("TAIL"))
   private void portalix$added(LevelChunk chunk, CallbackInfo ci) {
-    ((MinecraftPortalChunks.Access) this$0).portalix$chunks().added();
+    ((MinecraftPortalChunks.Access) this$0).portalix$chunks().added(chunk.getPos());
   }
 
   @Inject(method = "onChunkRemoved", at = @At("TAIL"))

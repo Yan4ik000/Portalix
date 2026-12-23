@@ -6,9 +6,6 @@ import dev.portalix.client.portal.scene.SceneTerrainChanges;
 import dev.portalix.client.portal.terrain.PortalTerrainColumns;
 import dev.portalix.client.world.RetainedChunkStorage;
 import dev.portalix.compat.minecraft.ChunkPositions;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -22,7 +19,7 @@ public final class MinecraftPortalChunks {
   private final RetainedChunkStorage<LevelChunk> overflow = new RetainedChunkStorage<>();
   private final SceneTerrainChanges changes = new SceneTerrainChanges();
   private final @Nullable PortalTerrainColumns columns;
-  private @Nullable List<LevelChunk> loaded;
+  private final SoundColumns soundColumns = new SoundColumns();
 
   public MinecraftPortalChunks(ClientLevel level) {
     columns = PortalTerrainBackend.usesVanillaChunkEvents()
@@ -39,16 +36,8 @@ public final class MinecraftPortalChunks {
     return overflow.get(ChunkPositions.pack(x, z));
   }
 
-  public List<LevelChunk> loaded(AtomicReferenceArray<LevelChunk> slots) {
-    if (loaded == null) {
-      var chunks = new ArrayList<>(overflow.values());
-      for (int i = 0; i < slots.length(); i++) {
-        var chunk = slots.get(i);
-        if (chunk != null) chunks.add(chunk);
-      }
-      loaded = List.copyOf(chunks);
-    }
-    return loaded;
+  SoundColumns.Snapshot soundColumns() {
+    return soundColumns.snapshot();
   }
 
   public void retain(LevelChunk chunk) {
@@ -66,15 +55,20 @@ public final class MinecraftPortalChunks {
   }
 
   public void added(ChunkPos pos) {
-    loaded = null;
+    soundColumns.set(pos, true);
     long key = ChunkPositions.pack(pos);
     changes.removedLoadedChunks.remove(key);
     changes.addedLoadedChunks.add(key);
     PortalViewReadiness.chunkLoaded();
   }
 
+  public void readyToRender(ChunkPos pos) {
+    long key = ChunkPositions.pack(pos);
+    if (!changes.removedLoadedChunks.contains(key)) changes.addedLoadedChunks.add(key);
+  }
+
   public void removed(ChunkPos pos) {
-    loaded = null;
+    soundColumns.set(pos, false);
     long key = ChunkPositions.pack(pos);
     changes.addedLoadedChunks.remove(key);
     changes.removedLoadedChunks.add(key);

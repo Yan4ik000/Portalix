@@ -6,6 +6,8 @@ import java.util.Map;
 import net.minecraft.resources.Identifier;
 
 public final class MinecraftShaderAbi {
+  public static final Identifier SCREEN_QUAD = Identifier.withDefaultNamespace("core/screenquad");
+
   private MinecraftShaderAbi() {}
 
   public static PortalShaderInterface vertex(Identifier shader, GlslSource source, String glsl) {
@@ -17,9 +19,8 @@ public final class MinecraftShaderAbi {
     if (shader != null && (shader.getNamespace().equals("minecraft")
         || shader.getNamespace().equals("portalix"))) {
       boolean core = shader.getPath().startsWith("core/");
-      boolean screen = shader.getNamespace().equals("minecraft")
-          && (shader.getPath().equals("core/screenquad")
-              || shader.getPath().equals("core/animate_sprite"));
+      boolean screen = SCREEN_QUAD.equals(shader)
+          || shader.equals(Identifier.withDefaultNamespace("core/animate_sprite"));
       if ((core && !screen || source.hasIdentifier("ProjMat")) && !projected)
         throw new IllegalStateException("Unsupported projection shader interface: " + shader);
       if ((shader.equals(Identifier.withDefaultNamespace("core/terrain"))

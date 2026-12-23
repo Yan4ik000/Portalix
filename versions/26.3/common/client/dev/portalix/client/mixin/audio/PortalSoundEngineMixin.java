@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.audio.Channel;
-import dev.portalix.client.gun.sound.SourcePositionalSound;
+import dev.portalix.client.gun.sound.PositionalGunSound;
 import dev.portalix.client.compat.minecraft.MinecraftAudioChannels;
 import dev.portalix.client.portal.audio.PortalAudioChannelAccess;
 import dev.portalix.client.portal.audio.PortalAudioRouter;
@@ -49,7 +49,7 @@ abstract class PortalSoundEngineMixin {
         (Consumer<Channel>)
             channel -> {
               setup.accept(channel);
-              if (sound instanceof SourcePositionalSound imported)
+              if (sound instanceof PositionalGunSound imported)
                 ((PortalAudioChannelAccess) channel).portalix$bindSound(imported);
               MinecraftAudioChannels.bind(channel, sound, playback);
             });
@@ -67,7 +67,7 @@ abstract class PortalSoundEngineMixin {
       Consumer<Channel> stop,
       Operation<Void> original,
       @Local(argsOnly = true) SoundInstance sound) {
-    if (!(sound instanceof SourcePositionalSound)) {
+    if (!(sound instanceof PositionalGunSound)) {
       original.call(handle, stop);
       return;
     }

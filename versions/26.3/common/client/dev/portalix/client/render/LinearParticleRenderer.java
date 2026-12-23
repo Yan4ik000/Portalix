@@ -72,6 +72,36 @@ public final class LinearParticleRenderer
     register.accept(COMPOSITE);
   }
 
+  public static void visitEffectPipelines(Consumer<RenderPipeline> visitor) {
+    visitor.accept(COMPOSITE);
+  }
+
+  public static void warmupPipelines() {
+    RenderSystem.getCompiledPipeline(COMPOSITE);
+    if (IrisShaders.active()) return;
+    var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+    var device = RenderSystem.getDevice();
+    var dummyTexture = device.createTexture("Portal light warmup sampler",
+        GpuTexture.USAGE_TEXTURE_BINDING, main.getColorTexture().getFormat(), 1, 1, 1, 1);
+    var dummyView = device.createTextureView(dummyTexture);
+    var output = device.createTexture("Portal light warmup target",
+        GpuTexture.USAGE_RENDER_ATTACHMENT, main.getColorTexture().getFormat(), 1, 1, 1, 1);
+    var outputView = device.createTextureView(output);
+    try (var pass = device.createCommandEncoder().createRenderPass(
+        () -> "Portal shot light warmup", outputView, Optional.empty())) {
+      pass.setPipeline(RenderSystem.getCompiledPipeline(COMPOSITE));
+      var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+      pass.setUniform("Background", dummyView, sampler);
+      pass.setUniform("Light", dummyView, sampler);
+      pass.draw(3, 1, 0, 0);
+    } finally {
+      outputView.close();
+      output.close();
+      dummyView.close();
+      dummyTexture.close();
+    }
+  }
+
   public static void submit(
       OrderedSubmitNodeCollector collector,
       PoseStack pose,

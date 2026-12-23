@@ -18,6 +18,14 @@ import net.minecraft.world.phys.Vec3;
 public final class MinecraftRenderAccess {
   private MinecraftRenderAccess() {}
 
+  public static int frameRateLimit(Minecraft client) {
+    return client.getFramerateLimitTracker().getFramerateLimit();
+  }
+
+  public static double chunkSectionFadeSeconds() {
+    return Minecraft.getInstance().options.chunkSectionFadeInTime().get();
+  }
+
   public static Camera camera(Minecraft client) {
     return client.gameRenderer.getMainCamera();
   }

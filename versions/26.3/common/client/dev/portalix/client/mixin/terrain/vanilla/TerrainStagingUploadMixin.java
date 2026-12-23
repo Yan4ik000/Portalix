@@ -2,11 +2,10 @@ package dev.portalix.client.mixin.terrain.vanilla;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import dev.portalix.client.portal.terrain.TerrainStagingCapacityAccess;
-import dev.portalix.client.render.TransientStagingAccess;
+import dev.portalix.client.render.StagingUpload;
 import java.nio.ByteBuffer;
 import org.lwjgl.system.MemoryUtil;
 import org.spongepowered.asm.mixin.Final;
@@ -51,19 +50,6 @@ abstract class TerrainStagingUploadMixin implements TerrainStagingCapacityAccess
       GpuBufferSlice destination,
       ByteBuffer data,
       Operation<Void> original) {
-    var memory = encoder.transientMemory();
-    long blockSize = ((TransientStagingAccess) memory).portalix$stagingBlockSize();
-    int size = data.remaining();
-    for (int offset = 0; offset < size; ) {
-      int length = (int) Math.min(size - offset, blockSize);
-      var chunk = length == size ? data : data.slice(data.position() + offset, length);
-      var target =
-          length == size
-              ? destination
-              : new GpuBufferSlice(destination.buffer(), destination.offset() + offset, length);
-      var staging = memory.uploadStaging(chunk, 4, GpuBuffer.USAGE_COPY_SRC);
-      encoder.copyToBuffer(staging, target);
-      offset += length;
-    }
+    StagingUpload.copy(encoder, destination, data);
   }
 }

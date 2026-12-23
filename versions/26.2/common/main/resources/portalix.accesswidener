@@ -5,6 +5,8 @@ accessible class net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDa
 accessible field net/minecraft/client/renderer/CloudRenderer texture Lnet/minecraft/client/renderer/CloudRenderer$TextureData;
 accessible class net/minecraft/client/multiplayer/ClientChunkCache$Storage
 accessible class net/minecraft/client/renderer/SectionOcclusionGraph$GraphStorage
+accessible class com/mojang/blaze3d/vertex/StagingBuffer$Cpu
+accessible method com/mojang/blaze3d/vertex/StagingBuffer$Cpu <init> (I)V
 accessible field net/minecraft/client/renderer/SectionOcclusionGraph$Node section Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;
 accessible method net/minecraft/client/renderer/RenderPipelines register (Lcom/mojang/blaze3d/pipeline/RenderPipeline;)Lcom/mojang/blaze3d/pipeline/RenderPipeline;
 accessible field net/minecraft/client/renderer/RenderPipelines ENTITY_SNIPPET Lcom/mojang/blaze3d/pipeline/RenderPipeline$Snippet;

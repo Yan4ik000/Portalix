@@ -130,11 +130,19 @@ public final class GunMaterialTypes {
         .withCull(false);
   }
 
+  public static RenderPipeline indicatorPipeline() {
+    return INDICATOR;
+  }
+
   public static void registerPipelines(Consumer<RenderPipeline> register) {
     register.accept(ICON);
     register.accept(WORLD);
     register.accept(INDICATOR);
     register.accept(ADDITIVE);
+    // The mesh renderer replaces all three OIT programs. Build them before shader reload
+    // so the clip pass sees the same pipeline instances that prepareGroup will draw.
+    GunMeshFeatureRenderer.oitPipelines(RenderPipelines.OIT_EYES);
+    GunMeshFeatureRenderer.oitPipelines(OIT_ADDITIVE);
   }
 
   public static void clear() {

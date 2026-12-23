@@ -9,6 +9,7 @@ import com.llamalad7.mixinextras.sugar.ref.LocalFloatRef;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import dev.portalix.client.PortalixClient;
+import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.SceneFogAccess;
 import dev.portalix.client.mixin.entity.EntityRendererAccessor;
 import dev.portalix.client.portal.camera.PortalCameraController;
@@ -55,7 +56,7 @@ public abstract class PortalGameRendererMixin {
     var client = Minecraft.getInstance();
     int refreshRate = client.options.enableVsync().get() ? client.getWindow().getRefreshRate() : 0;
     PortalFrameTerrainBudget.beginFrame(client, System.nanoTime(), refreshRate);
-    if (client.level != null) PortalixClient.carryController().beginRenderFrame();
+    if (client.level != null) PortalixClient.beginRenderFrame();
   }
 
   @WrapOperation(method = "renderLevel", at = @At(value = "INVOKE",
@@ -91,6 +92,16 @@ public abstract class PortalGameRendererMixin {
       target = "Lcom/mojang/blaze3d/vertex/PoseStack$Pose;pose()Lorg/joml/Matrix4f;"), allow = 1)
   private Matrix4f portalix$cameraBob(Matrix4f bob) {
     return PortalCameraController.currentView() == null ? bob : new Matrix4f(bob).setTranslation(0, 0, 0);
+  }
+
+  @ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE",
+      target = "Lorg/joml/Matrix4f;rotation(Lorg/joml/Quaternionfc;)Lorg/joml/Matrix4f;", remap = false), allow = 1)
+  private Matrix4f portalix$irisCameraBob(Matrix4f view) {
+    // Iris moves bobbing from projection to model-view. The camera has already
+    // crossed using this displacement, so only the rotation belongs in the view.
+    if (IrisShaders.active() && PortalCameraController.currentView() != null)
+      view.setTranslation(0, 0, 0);
+    return view;
   }
 
   @Inject(method = "getDepthFar", at = @At("RETURN"), cancellable = true)

@@ -69,6 +69,34 @@ public final class LinearParticleRenderer {
     register.accept(CLEAR);
   }
 
+  public static void warmupPipelines() {
+    var device = RenderSystem.getDevice();
+    device.precompilePipeline(COMPOSITE);
+    device.precompilePipeline(CLEAR);
+    if (IrisShaders.active()) return;
+    var main = net.minecraft.client.Minecraft.getInstance().getMainRenderTarget();
+    var format = main.getColorTexture().getFormat();
+    var dummyTexture = device.createTexture("Portal light warmup sampler",
+        GpuTexture.USAGE_TEXTURE_BINDING, format, 1, 1, 1, 1);
+    var dummyView = device.createTextureView(dummyTexture);
+    var output = device.createTexture("Portal light warmup target",
+        GpuTexture.USAGE_RENDER_ATTACHMENT, format, 1, 1, 1, 1);
+    var outputView = device.createTextureView(output);
+    try (var pass = device.createCommandEncoder().createRenderPass(
+        () -> "Portal shot light warmup", outputView, OptionalInt.empty())) {
+      pass.setPipeline(COMPOSITE);
+      var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+      pass.bindTexture("Background", dummyView, sampler);
+      pass.bindTexture("Light", dummyView, sampler);
+      pass.draw(0, 3);
+    } finally {
+      outputView.close();
+      output.close();
+      dummyView.close();
+      dummyTexture.close();
+    }
+  }
+
   public static void submit(
       OrderedSubmitNodeCollector collector,
       PoseStack pose,

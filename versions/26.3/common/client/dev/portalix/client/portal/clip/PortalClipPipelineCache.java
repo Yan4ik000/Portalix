@@ -1,7 +1,9 @@
 package dev.portalix.client.portal.clip;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import dev.portalix.client.compat.iris.IrisShaders;
+import dev.portalix.client.compat.minecraft.MinecraftShaderAbi;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -15,8 +17,8 @@ public final class PortalClipPipelineCache {
 
   private PortalClipPipelineCache() {}
 
-  public static void retainVariantsFor(List<RenderPipeline> active) {
-    VARIANTS.keySet().retainAll(active);
+  public static void retainVariantsFor(List<RenderPipeline> required, List<RenderPipeline> optional) {
+    VARIANTS.keySet().removeIf(source -> !required.contains(source) && !optional.contains(source));
   }
 
   public static RenderPipeline select(RenderPipeline pipeline) {
@@ -26,6 +28,8 @@ public final class PortalClipPipelineCache {
   }
 
   public static RenderPipeline clipped(RenderPipeline pipeline) {
+    // Screen quads have no world position to clip. Their fragment shaders need no extra inputs.
+    if (MinecraftShaderAbi.SCREEN_QUAD.equals(pipeline.getShaders().get(ShaderType.VERTEX))) return pipeline;
     if (pipeline.getShaderDefines().flags().contains("PORTALIX_CLIP")) return pipeline;
     return VARIANTS.computeIfAbsent(
         pipeline,

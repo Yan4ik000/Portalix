@@ -36,7 +36,7 @@ public final class GunUpgradeRecipe implements CraftingRecipe {
           CraftingBookCategory.CODEC.fieldOf("category").orElse(CraftingBookCategory.MISC)
               .forGetter(GunUpgradeRecipe::category),
           TransmuteResult.CODEC.validate(result ->
-              result.item().value() instanceof PortalixItem && result.count() == 1
+              result.item().value() instanceof PortalGunItem && result.count() == 1
                   ? DataResult.success(result)
                   : DataResult.error(() -> "A Portalix upgrade must produce one Portalix"))
               .fieldOf("result").forGetter(recipe -> recipe.output),

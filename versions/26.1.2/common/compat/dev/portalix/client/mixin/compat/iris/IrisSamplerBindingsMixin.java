@@ -20,7 +20,8 @@ abstract class IrisSamplerBindingsMixin implements RenderPassBackend {
   @Inject(method = {"draw", "drawIndexed", "drawMultipleIndexed"}, at = @At("HEAD"))
   private void portalix$irisDefaultTextures(CallbackInfo ci) {
     if (pipeline == null || !(pipeline.program() instanceof ExtendedShader shader)) return;
-    // Iris provides these defaults after the encoder validates the sampler bindings.
+    // Iris supplies these defaults after OpenGL validation. Emissive draws such
+    // as eyes omit both bindings even when the shader pack still samples them.
     var uniforms = shader.getUniforms();
     var iris = ((IrisExtendedShaderAccessor) shader).portalix$pipeline();
     if (!samplers.containsKey("Sampler1") && uniforms.get("Sampler1") instanceof Uniform.Sampler) {

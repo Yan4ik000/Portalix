@@ -49,7 +49,7 @@ public abstract class PortalGameRendererMixin {
     var mode = client.options.enableVsync().get() ? client.getWindow().getActiveVideoMode() : null;
     int refreshRate = mode == null ? 0 : Math.round(mode.getRefreshRate());
     PortalFrameTerrainBudget.beginFrame(client, now, refreshRate);
-    if (client.level != null) PortalixClient.carryController().beginRenderFrame();
+    if (client.level != null) PortalixClient.beginRenderFrame();
   }
 
   @WrapOperation(method = "extractCamera", at = @At(value = "INVOKE",

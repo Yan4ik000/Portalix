@@ -78,6 +78,11 @@ public final class IrisEffectTarget {
 
   public static void clear() {
     if (ShaderBackend.INSTANCE != null) ShaderBackend.INSTANCE.clearEffects();
+  }
+
+  // The device cache keys compiled pipelines by identity. Level resets release
+  // framebuffers but must keep the same descriptors until the shader cache changes.
+  public static void clearPipelines() {
     pipelines.clear();
   }
 

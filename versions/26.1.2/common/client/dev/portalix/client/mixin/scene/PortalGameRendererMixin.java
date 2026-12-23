@@ -47,7 +47,7 @@ public abstract class PortalGameRendererMixin {
     var client = Minecraft.getInstance();
     int refreshRate = client.options.enableVsync().get() ? client.getWindow().getRefreshRate() : 0;
     PortalFrameTerrainBudget.beginFrame(client, now, refreshRate);
-    if (client.level != null) PortalixClient.carryController().beginRenderFrame();
+    if (client.level != null) PortalixClient.beginRenderFrame();
   }
 
   @WrapOperation(method = "extractCamera", at = @At(value = "INVOKE",

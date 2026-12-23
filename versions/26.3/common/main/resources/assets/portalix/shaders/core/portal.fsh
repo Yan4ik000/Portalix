@@ -22,7 +22,7 @@ uniform sampler2D PortalHandDepth;
 #endif
 
 #define PORTALIX_SURFACE_FRAGMENT
-#include <portalix:source_portal.glsl>
+#include <portalix:portal_surface.glsl>
 
 void main() {
     portalixSurfaceFragment();

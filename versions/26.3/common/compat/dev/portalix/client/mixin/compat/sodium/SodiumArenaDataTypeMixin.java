@@ -20,6 +20,8 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class SodiumArenaDataTypeMixin {
   @Shadow @Final int stride;
 
+  @Shadow abstract long getDeviceUsedMemory();
+
   @ModifyExpressionValue(
       method = "ensureSharedArena(JI)Lnet/caffeinemc/mods/sodium/client/gpu/arena/SharedBufferArena;",
       at = @At(value = "INVOKE", target =
@@ -28,7 +30,10 @@ abstract class SodiumArenaDataTypeMixin {
       allow = 1)
   private long portalix$demandSize(
       long nativeCapacity, @Local(argsOnly = true) long requiredCapacity) {
-    return SodiumArenaCapacity.calculate(requiredCapacity * stride, nativeCapacity, stride);
+    // The request only covers one region. Grow shared storage geometrically as chunks arrive,
+    // targeting 25-50% of live data after rounding, bounded by Sodium's own allocation limit.
+    long demand = Math.max(requiredCapacity * stride, getDeviceUsedMemory() / 4);
+    return SodiumArenaCapacity.calculate(demand, nativeCapacity, stride);
   }
 
   @ModifyExpressionValue(

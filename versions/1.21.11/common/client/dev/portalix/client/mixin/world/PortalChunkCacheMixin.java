@@ -5,10 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
 import dev.portalix.client.world.PortalChunkStorageAccess;
-import dev.portalix.client.portal.terrain.PortalTerrainColumns;
-import dev.portalix.client.world.RetainedChunkAccess;
 import dev.portalix.compat.minecraft.ChunkPositions;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -27,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ClientChunkCache.class)
-abstract class PortalChunkCacheMixin implements RetainedChunkAccess, MinecraftPortalChunks.Access {
+abstract class PortalChunkCacheMixin implements MinecraftPortalChunks.Access {
   @Shadow @Final private ClientLevel level;
   @Shadow @Final private LevelChunk emptyChunk;
   @Shadow private volatile ClientChunkCache.Storage storage;
@@ -42,16 +39,6 @@ abstract class PortalChunkCacheMixin implements RetainedChunkAccess, MinecraftPo
   @Override
   public MinecraftPortalChunks portalix$chunks() {
     return portalix$chunks;
-  }
-
-  @Override
-  public PortalTerrainColumns portalix$terrainColumns() {
-    return portalix$chunks.columns();
-  }
-
-  @Override
-  public List<LevelChunk> portalix$retainedChunks() {
-    return portalix$chunks.loaded(((PortalChunkStorageAccess) (Object) storage).portalix$slots());
   }
 
   /**

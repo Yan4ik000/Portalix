@@ -63,7 +63,7 @@ abstract class PortalViewCamera extends Camera {
   }
 
   boolean fullScreenRender() {
-    return arrival && rasterCulling.equals(culling);
+    return arrival && rasterCulling.equals(culling, 0);
   }
 
   boolean frustumChanged() {

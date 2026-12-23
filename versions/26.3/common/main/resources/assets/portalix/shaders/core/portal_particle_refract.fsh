@@ -7,7 +7,6 @@ layout(location = 1) in vec4 vertexColor;
 layout(location = 2) in vec4 projected;
 layout(location = 3) in vec3 worldPosition;
 #include <portalix:portal_particle_output.glsl>
-#include <portalix:color_space.glsl>
 void main() {
     vec4 normal = texture(Sampler0, texCoord);
     float alpha = normal.a * vertexColor.a;

@@ -3,7 +3,7 @@ package dev.portalix.client.mixin.gun;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.portalix.PortalixMod;
 import dev.portalix.client.PortalixClient;
-import dev.portalix.client.gun.render.PortalixItemRenderer;
+import dev.portalix.client.gun.render.PortalGunItemRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -50,7 +50,7 @@ public abstract class GunHandRenderMixin {
     if (hand == InteractionHand.MAIN_HAND) {
       ItemStack displayed = PortalixClient.displayedGun();
       if (!displayed.isEmpty()) {
-        PortalixItemRenderer.hand(
+        PortalGunItemRenderer.hand(
             pose, collector, light, partial, player.getMainArm() == HumanoidArm.LEFT, displayed);
         ci.cancel();
       } else if (PortalixMod.isPortalix(stack)) {

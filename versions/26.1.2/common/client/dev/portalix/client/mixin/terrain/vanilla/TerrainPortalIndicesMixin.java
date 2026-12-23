@@ -34,11 +34,9 @@ abstract class TerrainPortalIndicesMixin implements PortalViewIndicesAccess {
   @Shadow private ViewArea viewArea;
   @Unique private PortalTranslucentIndices portalix$indices = new PortalTranslucentIndices();
 
-  @Shadow public abstract SectionRenderDispatcher getSectionRenderDispatcher();
-
   @Inject(method = "prepareChunkRenders", at = @At("HEAD"))
   private void portalix$uploadIndices(Matrix4fc matrix, CallbackInfoReturnable<?> cir) {
-    portalix$indices.prepare(getSectionRenderDispatcher());
+    portalix$indices.prepare();
   }
 
   @ModifyExpressionValue(

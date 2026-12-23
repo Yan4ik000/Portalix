@@ -190,8 +190,9 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
       if (visible) camera.extractRenderState(state.cameraRenderState, camera.getCameraEntityPartialTicks(delta));
       if (visible || !PortalTerrainBackend.usesVanillaChunkEvents())
         state.cameraRenderState.fogData = camera.extractFog(fog, delta, game.getBossOverlayWorldDarkening(partialTick));
-      // Iris moves the terrain cull to renderLevel, which hidden views omit.
-      if (!visible && IrisShaders.active())
+      // Iris defers culling until renderLevel. Sodium needs this view's section
+      // tree and render lists earlier, for both entities and block entities.
+      if (IrisShaders.active())
         access.portalix$cullTerrain(camera, camera.getCullFrustum(), client.player.isSpectator());
       renderer.update(camera);
       if (!visible) return;
