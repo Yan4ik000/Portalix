@@ -10,8 +10,7 @@ import net.minecraft.world.level.chunk.DataLayer;
 import org.junit.jupiter.api.Test;
 
 class LightSectionSnapshotTest {
-  @Test
-  void recentlyReadColumnSurvivesOnlyInTheSnapshotThatStillOwnsIt() {
+  @Test void recentlyReadColumnSurvivesOnlyInTheSnapshotThatStillOwnsIt() {
     var before = new DataLayer(9);
     var after = new DataLayer(6);
     var writable = new LightSectionSnapshot(new Long2ObjectOpenHashMap<>());
@@ -30,8 +29,7 @@ class LightSectionSnapshotTest {
     assertSame(before, published.get(-1));
   }
 
-  @Test
-  void independentSnapshotsRetainEveryColumnAcrossUpdatesAndRemovals() {
+  @Test void independentSnapshotsRetainEveryColumnAcrossUpdatesAndRemovals() {
     var initial = new Long2ObjectOpenHashMap<DataLayer>();
     for (int i = -100; i <= 100; i++) initial.put(i * 8192L + (i & 31), new DataLayer(i & 15));
     var current = new LightSectionSnapshot(initial);
@@ -59,8 +57,7 @@ class LightSectionSnapshotTest {
     }
   }
 
-  @Test
-  void skyLightCacheTracksCopiedAndSubdividedColumns() {
+  @Test void skyLightCacheTracksCopiedAndSubdividedColumns() {
     var columns = new Long2IntOpenHashMap();
     columns.defaultReturnValue(-3);
     for (int i = -5000; i <= 5000; i++) columns.put((long) i << 20, i);

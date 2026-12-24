@@ -8,8 +8,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class StateSyncSchedulerTest {
-  @Test
-  void burstsCoalesceWithoutLosingTheLastUpdateOrStarvingOtherOwners() {
+  @Test void burstsCoalesceWithoutLosingTheLastUpdateOrStarvingOtherOwners() {
     int interval = 20;
     var scheduler = new StateSyncScheduler(interval);
     UUID first = new UUID(1, 1), second = new UUID(2, 2), forgotten = new UUID(3, 3);

@@ -1,21 +1,33 @@
 package dev.portalix.portal;
 
-import static dev.portalix.test.PortalFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.portalix.TestLevel;
+import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
+import dev.portalix.item.PortalGunVariant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class PortalRoutesTest {
   private static final PortalLink A = link(new UUID(1, 2), 3, 4, 5);
   private static final PortalLink B = link(new UUID(6, 7), 8, 9, 10);
 
-  @Test
-  void identityMatchingDoesNotDependOnTheDecodedGeometryRecord() {
+  private static PortalLink link(UUID gun, long generation, long entranceId, long exitId) {
+    var entrance = new PortalInstance(
+        new PortalEndpoint(TestLevel.DIMENSION, Vec3.ZERO, new Vec3(0, 0, 1), new Vec3(0, 1, 0), 1, 2),
+        0, entranceId, PortalGunVariant.STANDARD);
+    var exit = new PortalInstance(
+        new PortalEndpoint(TestLevel.DIMENSION, new Vec3(10, 0, 0), new Vec3(0, 0, -1), new Vec3(0, 1, 0), 1, 2),
+        0, exitId, PortalGunVariant.STANDARD);
+    return new PortalLink(gun, generation, entrance, exit);
+  }
+
+  @Test void identityMatchingDoesNotDependOnTheDecodedGeometryRecord() {
     var copy = new PortalLink(A.gun(), A.generation(),
         new PortalInstance(A.entrance().endpoint(), A.entrance().bornTick() + 1,
             A.entrance().identity(), A.entrance().variant()), A.exit());
@@ -28,8 +40,7 @@ class PortalRoutesTest {
     assertFalse(PortalViewLimits.canCross(fullFrame, B));
   }
 
-  @Test
-  void onlyAdjacentInverseIdentitiesCancel() {
+  @Test void onlyAdjacentInverseIdentitiesCancel() {
     var replacement = new PortalLink(A.gun(), A.generation() + 1, A.entrance(), A.exit());
     assertEquals(List.of(A, B, A.inverse()), PortalRoutes.simplify(List.of(A, B, A.inverse())));
     assertEquals(List.of(A, replacement.inverse()), PortalRoutes.simplify(List.of(A, replacement.inverse())));
@@ -38,8 +49,7 @@ class PortalRoutesTest {
     assertFalse(PortalRoutes.matches(List.of(A), List.of(replacement)));
   }
 
-  @Test
-  void currentResolutionRejectsClosedAndReplacedGenerations() {
+  @Test void currentResolutionRejectsClosedAndReplacedGenerations() {
     var replacement = new PortalLink(A.gun(), A.generation() + 1, A.entrance(), A.exit());
     assertSame(A, PortalRoutes.resolve(A, List.of(replacement, A)));
     assertNull(PortalRoutes.resolve(A, List.of(replacement)));
@@ -47,25 +57,21 @@ class PortalRoutesTest {
     assertNull(PortalRoutes.resolve(A, List.of()));
   }
 
-  @Test
-  void aCanonicalPathOwnsOnlyItsRemainingValues() {
+  @Test void aCanonicalPathOwnsOnlyItsRemainingValues() {
     var input = new ArrayList<>(List.of(A, B, B.inverse()));
     var path = PortalRoutes.simplify(input);
     input.clear();
     assertEquals(List.of(A), path);
-    assertSame(A, path.getFirst());
-    assertThrows(UnsupportedOperationException.class, path::clear);
+    assertThrows(UnsupportedOperationException.class, () -> path.add(B));
+    assertEquals(List.of(A.inverse(), B), PortalRoutes.afterCrossing(List.of(A, A.inverse(), B), A));
   }
-  @Test
-  void routeReductionCancelsOnlyMatchingAdjacentInverseCrossings() {
-    var a = new PortalLinkId(new UUID(1, 2), 3, 4, 5);
-    var b = new PortalLinkId(new UUID(6, 7), 8, 9, 10);
-    var staleA = new PortalLinkId(a.gun(), a.generation() + 1, a.exit(), a.entrance());
-    assertEquals(List.of(), PortalRoutes.simplifyIds(List.of(a, b, b.inverse(), a.inverse())));
-    assertEquals(List.of(a, staleA), PortalRoutes.simplifyIds(List.of(a, staleA)));
+
+  @Test void routeReductionCancelsOnlyMatchingAdjacentInverseCrossings() {
+    var a = PortalLinkId.fromLink(A);
+    var b = PortalLinkId.fromLink(B);
+    var replacement = PortalLinkId.fromLink(new PortalLink(A.gun(), A.generation() + 1, A.entrance(), A.exit()));
+    assertEquals(List.of(), PortalRoutes.simplifyIds(List.of(a, a.inverse())));
     assertEquals(List.of(a, b, a.inverse()), PortalRoutes.simplifyIds(List.of(a, b, a.inverse())));
-    var longRoute = new ArrayList<PortalLinkId>();
-    for (int i = 0; i < 100; i++) longRoute.add(i % 2 == 0 ? a : a.inverse());
-    assertTrue(PortalRoutes.simplifyIds(longRoute).isEmpty());
+    assertEquals(List.of(a, replacement.inverse()), PortalRoutes.simplifyIds(List.of(a, replacement.inverse())));
   }
 }

@@ -6,8 +6,7 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class PlayerPortalMoveStateTest {
-  @Test
-  void catchUpAndLateTickMarkersPreserveNativePacing() {
+  @Test void catchUpAndLateTickMarkersPreserveNativePacing() {
     var replay = new PlayerPortalMoveState(1000);
     for (int tick = 0; tick < 10; tick++) {
       assertTrue(replay.beginMovement(1000, Vec3.ZERO), "A first-frame catch-up tick was rejected");
@@ -28,8 +27,7 @@ class PlayerPortalMoveStateTest {
     }
   }
 
-  @Test
-  void idleTicksAndAcceleratedInputCannotBankTime() {
+  @Test void idleTicksAndAcceleratedInputCannotBankTime() {
     var idle = new PlayerPortalMoveState(1000);
     for (int tick = 0; tick < 200; tick++) idle.endClientTick(1000 + tick * 50L);
     for (int tick = 0; tick < 10; tick++) {
@@ -56,8 +54,7 @@ class PlayerPortalMoveStateTest {
     }
   }
 
-  @Test
-  void pongBoundsTimeWithoutDiscardingOlderQueuedMovement() {
+  @Test void pongBoundsTimeWithoutDiscardingOlderQueuedMovement() {
     var synchronizedClock = new PlayerPortalMoveState(1000);
     var probe = synchronizedClock.clockProbe(101_000);
     assertNotNull(probe);
@@ -86,8 +83,7 @@ class PlayerPortalMoveStateTest {
     assertTrue(synchronizedClock.beginMovement(105_050, Vec3.ZERO), "A late Pong blocked the next regular tick");
   }
 
-  @Test
-  void keepAliveReplacesAWithheldPongWithoutReplenishingTime() {
+  @Test void keepAliveReplacesAWithheldPongWithoutReplenishingTime() {
     var withheldClock = new PlayerPortalMoveState(1000);
     var withheldProbe = withheldClock.clockProbe(1000);
     assertNotNull(withheldProbe, "The withheld-Pong fixture has no clock probe");
@@ -121,8 +117,7 @@ class PlayerPortalMoveStateTest {
         "A withheld-Pong burst blocked the next normally paced tick");
   }
 
-  @Test
-  void queuedTicksConsumeOnlyElapsedTimeAroundKeepAlive() {
+  @Test void queuedTicksConsumeOnlyElapsedTimeAroundKeepAlive() {
     int queuedTicks = 80;
     long sentAt = 1050;
     long delivery = sentAt + queuedTicks * 50L;
@@ -152,8 +147,7 @@ class PlayerPortalMoveStateTest {
     assertFalse(beforeHeartbeat.beginMovement(delivery, Vec3.ZERO), "Changing worlds erased movement debt");
   }
 
-  @Test
-  void nativeAndReplayedMovementShareOneTickBudget() {
+  @Test void nativeAndReplayedMovementShareOneTickBudget() {
     var mixed = new PlayerPortalMoveState(1000);
     for (int tick = 0; tick < 10; tick++) {
       mixed.recordNativeMovement(6, 0);
