@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "dev.portalix.gametest.movement.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ServerSessionAccess",
+    "RegistryAccess"
+  ],
+  "client": [
+    "SceneSamples",
+    "HorizonSamples",
+    "PreviewSettings"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

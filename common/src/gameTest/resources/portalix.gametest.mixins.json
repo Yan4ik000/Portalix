@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "package": "dev.portalix.gametest.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ClientLoopMixin",
+    "CaptureMixin",
+    "BenchmarkTimerMixin",
+    "FrameLimitMixin",
+    "QuietToastsMixin",
+    "NoAdvancementsMixin",
+    "KeyboardMixin",
+    "MouseMixin",
+    "KeyboardProbe",
+    "ScrollProbe",
+    "PhysicalInputMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

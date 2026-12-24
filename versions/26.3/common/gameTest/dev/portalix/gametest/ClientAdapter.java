@@ -1,0 +1,1 @@
+../../../../../../26.2/common/gameTest/dev/portalix/gametest/ClientAdapter.java

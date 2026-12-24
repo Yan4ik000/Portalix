@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.portalix.gametest.gun.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "AnimatorProbe",
+    "BeamIndicator",
+    "CarryBeamIsolation",
+    "CommandIsolation",
+    "IndicatorProbe",
+    "ModelHud",
+    "ParticleLayer",
+    "PlacementIsolation",
+    "PortalBackdrop",
+    "ShotProbe",
+    "SurfaceLayer",
+    "VoiceProbe"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}
