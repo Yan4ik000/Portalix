@@ -167,7 +167,7 @@ public final class GunShotEffects {
   public void submit(ParticleView view, OrderedSubmitNodeCollector collector) {
     Minecraft mc = this.client;
     if (mc.level != null && mc.player != null) {
-      double time = mc.player.tickCount + mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+      double time = mc.player.tickCount + (double) mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
       Vec3 camera = view.position();
 
       for (Shot shot : this.shots) {

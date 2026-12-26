@@ -29,7 +29,7 @@ public final class SoundVoiceLimiter {
     if (client.level == null) return null;
     event = forListener(event);
     double now =
-        (client.level.getGameTime() + client.getDeltaTracker().getGameTimeDeltaPartialTick(false))
+        (client.level.getGameTime() + (double) client.getDeltaTracker().getGameTimeDeltaPartialTick(false))
             / 20.0;
     tick();
     if (event == GunSounds.PORTAL_OPEN_BLUE

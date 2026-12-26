@@ -51,7 +51,7 @@ public final class ClientPortalRegistry {
   public double time() {
     return client.level == null
         ? 0
-        : (client.level.getGameTime() + client.getTimer().getGameTimeDeltaPartialTick(false))
+        : (client.level.getGameTime() + (double) client.getTimer().getGameTimeDeltaPartialTick(false))
             / 20.0;
   }
 
