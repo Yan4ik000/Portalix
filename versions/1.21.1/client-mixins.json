@@ -68,6 +68,7 @@
   "entity.PortalEntitySubmitMixin",
   "gun.GunHandRenderMixin",
   "gun.GunInputMixin",
+  "gun.GunHotbarMixin",
   "gun.PlayerGunPoseMixin",
   "carry.HeldEntityMixin",
   "carry.HeldLivingAnimationMixin",
