@@ -79,6 +79,21 @@ class PortalCoordinateTest {
     }
   }
 
+  @Test void aReplicaStaysOnTheFrontSideWhileMovementToleratesRoundingAtThePlane() {
+    var entry = new PortalInstance(opening(Vec3.ZERO, Z, Y), 0, 1, PortalGunVariant.STANDARD);
+    var exit = new PortalInstance(opening(Z.scale(2), Z.scale(-1), Y), 0, 2, PortalGunVariant.STANDARD);
+    var link = new PortalLink(new UUID(0, 1), 1, entry, exit);
+    var links = List.of(link.inverse(), link);
+    var body = AABB.ofSize(Vec3.ZERO, .5, 1, .5);
+    var model = body.expandTowards(0, 0, 2);
+    var behind = Z.scale(-PortalAperture.PLANE_EPSILON / 2);
+    assertNull(PortalAperture.selectIntersectingPortal(links, body, body, behind, null));
+    assertSame(link, PortalAperture.selectMovementPortal(links, body, Vec3.ZERO, behind, null, l -> true));
+    assertSame(link, PortalAperture.selectIntersectingPortal(links, body, model, Vec3.ZERO, link.inverse()));
+    var extended = body.expandTowards(0, 0, 1);
+    assertSame(link, PortalAperture.selectIntersectingPortal(links, body.move(Z), extended, Z, null));
+  }
+
   @Test void crossingRequiresEntryIntoThePassableRegion() {
     var wall = opening(Vec3.ZERO, Z, Y);
     var motion = new Vec3(.4, 0, -2);

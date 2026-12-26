@@ -18,7 +18,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -131,13 +130,7 @@ public final class PortalEntityScenes {
     var anchor = projectedAnchor;
     var candidates = PortalTopology.intersecting(
         level, bounds.minmax(body).inflate(PortalAperture.RIM_THICKNESS));
-    Predicate<PortalLink> facesAnchor =
-        link -> PortalAperture.signedDistance(link.entrance().endpoint(), anchor) >= 0;
-    var selected = PortalAperture.selectIntersectingPortal(
-        candidates, body, anchor, preferred, facesAnchor);
-    if (selected == null)
-      selected = PortalAperture.selectIntersectingPortal(
-          candidates, bounds, anchor, preferred, facesAnchor);
+    var selected = PortalAperture.selectIntersectingPortal(candidates, body, bounds, anchor, preferred);
     if (selected != null || !history.isEmpty())
       SLICES_BY_ENTITY.put(
           entity,

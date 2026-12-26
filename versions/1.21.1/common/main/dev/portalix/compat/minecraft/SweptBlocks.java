@@ -10,6 +10,11 @@ import net.minecraft.world.phys.Vec3;
 public final class SweptBlocks {
   private SweptBlocks() {}
 
+  public static void visitNeighbors(AABB body, Vec3 movement, Consumer<BlockPos> visit) {
+    var search = body.inflate(1 + 1e-7);
+    visit(search, search.move(movement), visit);
+  }
+
   public static void visit(AABB start, AABB end, Consumer<BlockPos> visit) {
     Vec3 movement = end.getCenter().subtract(start.getCenter());
     int pieces = Math.max(1, Mth.ceil(movement.length() / 4));

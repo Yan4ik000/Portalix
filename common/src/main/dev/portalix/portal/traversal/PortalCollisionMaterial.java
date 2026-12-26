@@ -16,23 +16,20 @@ import org.jspecify.annotations.Nullable;
 final class PortalCollisionMaterial {
   private PortalCollisionMaterial() {}
 
-  static void collect(
-      PortalLink link, List<Plane> opening, List<AABB> local, List<AABB> remote,
-      List<ConvexPolyhedron> obstacles, List<ConvexPolyhedron> floorMaterial) {
-    var entrance = link.entrance().endpoint();
+  static void local(PortalEndpoint entrance, List<Plane> opening, List<AABB> local,
+      List<ConvexPolyhedron> obstacles) {
     boolean aligned = aligned(entrance);
-    if (entrance.normal().y == 1) {
-      floor(entrance, local, obstacles, floorMaterial);
-    } else {
-      for (var box : local) {
-        if (aligned && stable(box, opening)) cutBox(box, opening, obstacles, false);
-        else obstacles.addAll(PortalCollisionOpening.subtract(ConvexPolyhedron.box(box), opening));
-      }
+    for (var box : local) {
+      if (aligned && stable(box, opening)) cutBox(box, opening, obstacles, false);
+      else obstacles.addAll(PortalCollisionOpening.subtract(ConvexPolyhedron.box(box), opening));
     }
+  }
 
+  static void remote(PortalLink link, List<Plane> opening, List<AABB> remote,
+      List<ConvexPolyhedron> obstacles) {
     if (remote.isEmpty()) return;
     var inverse = link.transform().inverse();
-    boolean mapsBoxes = aligned && aligned(link.exit().endpoint());
+    boolean mapsBoxes = aligned(link.entrance().endpoint()) && aligned(link.exit().endpoint());
     for (var box : remote) {
       if (mapsBoxes) {
         var transformed = transformBox(box, inverse);
@@ -62,7 +59,7 @@ final class PortalCollisionMaterial {
     return new AABB(first, last);
   }
 
-  private static void floor(
+  static void horizontal(
       PortalEndpoint entrance, List<AABB> local,
       List<ConvexPolyhedron> obstacles, List<ConvexPolyhedron> floorMaterial) {
     if (local.isEmpty()) return;
@@ -70,7 +67,7 @@ final class PortalCollisionMaterial {
     var top = Plane.through(normal, entrance.center());
     var bottom = Plane.through(normal, entrance.center().subtract(normal.scale(PortalAperture.CAVITY_DEPTH)));
     for (var box : local) {
-      if (axial(normal) && stable(box, top) && stable(box, bottom)) {
+      if (normal.y == 1 && stable(box, top) && stable(box, bottom)) {
         add(obstacles, half(box, Axis.Y, top.offset(), false));
         add(obstacles, half(box, Axis.Y, bottom.offset(), true));
         var below = half(box, Axis.Y, top.offset(), true);

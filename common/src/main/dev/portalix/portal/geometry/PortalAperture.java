@@ -16,6 +16,7 @@ public final class PortalAperture {
   public static final double MAX_APERTURE_EXTENT = 1.5 + 1e-9;
   public static final float SURFACE_UV_SCALE = 1.075F;
   private static final double FLOOR_PASSAGE_SCALE = .9;
+  private static final Predicate<PortalLink> ANY_LINK = link -> true;
   private static final Vec3[] WORLD_AXES = {
     Vectors.X_AXIS, Vectors.Y_AXIS, Vectors.Z_AXIS
   };
@@ -23,25 +24,29 @@ public final class PortalAperture {
   private PortalAperture() {}
 
   public static PortalLink selectIntersectingPortal(
-      List<PortalLink> links,
-      AABB hull,
-      Vec3 anchor,
-      PortalLink preferred,
-      Predicate<PortalLink> eligible) {
-    return selectPortal(links, hull, anchor, preferred, eligible, true);
+      List<PortalLink> links, AABB body, AABB bounds, Vec3 anchor, PortalLink preferred) {
+    if (links.isEmpty()) return null;
+    // A held item can reach a different opening. Split at the body first and
+    // use the wider model bounds only when the body touches no opening.
+    var selected = selectPortal(links, body.inflate(RIM_THICKNESS), body, anchor, preferred, 0, ANY_LINK);
+    return selected != null ? selected
+        : selectPortal(links, bounds.inflate(RIM_THICKNESS), bounds, anchor, preferred, 0, ANY_LINK);
   }
 
-  public static PortalLink selectTouchingPortal(
-      List<PortalLink> links, AABB hull, Vec3 anchor, PortalLink preferred,
+  public static PortalLink selectMovementPortal(
+      List<PortalLink> links, AABB hull, Vec3 movement, Vec3 anchor, PortalLink preferred,
       Predicate<PortalLink> eligible) {
-    return selectPortal(links, hull, anchor, preferred, eligible, false);
+    if (movement.lengthSqr() == 0)
+      return selectPortal(links, hull, hull, anchor, preferred, -PLANE_EPSILON, eligible);
+    // The leading face can enter another opening before the center crosses its plane.
+    // Prefer that contact over the last exit left behind in the same sweep.
+    return selectPortal(links, hull.expandTowards(movement), hull.move(movement),
+        anchor, preferred, -PLANE_EPSILON, eligible);
   }
 
   private static PortalLink selectPortal(
-      List<PortalLink> links, AABB hull, Vec3 anchor, PortalLink preferred,
-      Predicate<PortalLink> eligible, boolean includeRim) {
-    if (links.isEmpty()) return null;
-    AABB expanded = includeRim ? hull.inflate(RIM_THICKNESS) : hull;
+      List<PortalLink> links, AABB search, AABB hull, Vec3 anchor, PortalLink preferred,
+      double minDistance, Predicate<PortalLink> eligible) {
     PortalLink selected = null;
     int bestRank = Integer.MAX_VALUE;
     double bestDistance = Double.POSITIVE_INFINITY;
@@ -49,9 +54,9 @@ public final class PortalAperture {
       var entrance = link.entrance().endpoint();
       // The center belongs to the entrance space until movement transfers it across the plane.
       double distance = signedDistance(entrance, anchor);
-      if (distance < -PLANE_EPSILON || !touches(entrance, expanded) || !eligible.test(link))
+      if (distance < minDistance || !touches(entrance, search) || !eligible.test(link))
         continue;
-      int rank = (!includeRim || touches(entrance, hull) ? 0 : 4)
+      int rank = (search == hull || touches(entrance, hull) ? 0 : 4)
           + (contains(entrance, anchor) ? 0 : 2) + (link.equals(preferred) ? 0 : 1);
       distance = Math.abs(distance);
       if (rank < bestRank || rank == bestRank && Double.compare(distance, bestDistance) < 0) {

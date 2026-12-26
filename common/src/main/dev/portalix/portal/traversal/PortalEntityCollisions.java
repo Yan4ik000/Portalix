@@ -59,14 +59,15 @@ public final class PortalEntityCollisions {
   static PortalLink intersectingPortal(Entity entity, AABB hull, Vec3 movement, Vec3 anchor) {
     var links = PortalTopology.intersecting(entity.level(), hull, movement);
     if (links.isEmpty()) return null;
-    var sweep = movement == Vec3.ZERO ? hull : hull.expandTowards(movement);
     var last = EntityPortalState.of(entity).lastCrossing();
-    return PortalAperture.selectTouchingPortal(
+    var selected = PortalAperture.selectMovementPortal(
         links,
-        sweep,
+        hull,
+        movement,
         anchor,
         last == null ? null : last.link().inverse(),
         link -> convoyReady(entity, link));
+    return selected;
   }
 
   private static boolean convoyReady(Entity entity, PortalLink link) {
@@ -146,10 +147,12 @@ public final class PortalEntityCollisions {
 
   private static List<AABB> suffocating(Entity entity, AABB query) {
     var result = new ArrayList<AABB>();
-    for (var pos : BlockPos.betweenClosed(query)) {
+    for (var pos : BlockPos.betweenClosed(
+        BlockPos.containing(query.minX, query.minY, query.minZ),
+        BlockPos.containing(query.maxX, query.maxY, query.maxZ))) {
       var block = entity.level().getBlockState(pos);
       if (!block.isAir() && block.isSuffocating(entity.level(), pos))
-        result.addAll(block.getCollisionShape(entity.level(), pos).move(pos).toAabbs());
+        result.addAll(block.getCollisionShape(entity.level(), pos).move(pos.getX(), pos.getY(), pos.getZ()).toAabbs());
     }
     return result;
   }

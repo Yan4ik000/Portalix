@@ -18,6 +18,7 @@
     "traversal.ItemPortalPushOutMixin",
     "traversal.ItemPortalRotationMixin",
     "traversal.PlayerPortalPoseMixin",
+    "traversal.PortalEdgeSupportMixin",
     "traversal.PortalServerPoseMixin",
     "traversal.PortalServerMountMixin",
     "traversal.PortalNativeMovementValidationMixin",
