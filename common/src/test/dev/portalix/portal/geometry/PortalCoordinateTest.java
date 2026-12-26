@@ -4,7 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.portalix.TestLevel;
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.api.PortalInstance;
+import dev.portalix.item.PortalGunVariant;
+import dev.portalix.portal.PortalLink;
+import java.util.List;
 import java.util.Random;
+import java.util.UUID;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
@@ -86,6 +91,23 @@ class PortalCoordinateTest {
     assertTrue(PortalAperture.crossing(wall, new Vec3(.401, 0, .5), motion).isEmpty());
     assertFalse(PortalAperture.containsPassage(opening(Vec3.ZERO, Y, Z), new Vec3(.38, 0, .7)));
     assertTrue(PortalAperture.containsPassage(opening(Vec3.ZERO, Y, Z), new Vec3(.17, 0, .3)));
+  }
+
+  @Test void projectedPivotStaysInsideTiltedHorizontalOpeningsAtTheWorldBorder() {
+    for (double coordinate : new double[]{31.5, 18_000_000.5, -29_999_800.5}) {
+      var center = new Vec3(coordinate, 80, coordinate);
+      for (int angle = 0; angle < 360; angle += 5) {
+        var up = new Vec3(Math.sin(Math.toRadians(angle)), 0, Math.cos(Math.toRadians(angle)));
+        var floor = opening(center, Y, up);
+        var ceiling = opening(center, Y.scale(-1), up);
+        var outside = center.add(ceiling.right()).add(ceiling.up().scale(1.3));
+        var confined = PortalAperture.confine(ceiling, outside);
+        var hull = AABB.ofSize(confined, .98, 1, .98);
+        assertTrue(PortalAperture.containsPassage(ceiling, hull.getCenter()));
+        var projected = PortalAperture.fitHull(floor, hull, outside).orElseThrow();
+        assertTrue(PortalAperture.containsPassage(floor, projected));
+      }
+    }
   }
 
   @Test void sweptBodyDoesNotTunnelThroughThinObstaclesOrStickWhenMovingAway() {

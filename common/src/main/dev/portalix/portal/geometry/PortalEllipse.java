@@ -36,7 +36,7 @@ public record PortalEllipse(PortalEndpoint portal, double margin) {
     double metric = metric(point);
     if (metric < 1 - 1e-9) return point;
     Vec3 relative = point.subtract(portal.center());
-    double correction = (1 - 1e-9) / Math.sqrt(metric) - 1;
+    double correction = PortalAperture.projectionScale(portal) / Math.sqrt(metric) - 1;
     return point
         .add(portal.right().scale(relative.dot(portal.right()) * correction))
         .add(portal.up().scale(relative.dot(portal.up()) * correction));

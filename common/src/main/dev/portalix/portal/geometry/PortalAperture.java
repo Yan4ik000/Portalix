@@ -137,12 +137,27 @@ public final class PortalAperture {
     double right = portal.width() / 2 - supportRadius(hull, portal.right());
     double up = portal.height() / 2 - supportRadius(hull, portal.up());
     if (right < 0 || up < 0) return Optional.empty();
+    return Optional.of(confine(portal, center, right, up));
+  }
+
+  public static Vec3 confine(PortalEndpoint portal, Vec3 center) {
+    double scale = projectionScale(portal);
+    return confine(portal, center, portal.width() * scale / 2, portal.height() * scale / 2);
+  }
+
+  static double projectionScale(PortalEndpoint portal) {
+    // At the world border a single coordinate ULP exceeds the floor's usual inset.
+    // Leave room for both basis additions and the round trip through the hull center.
+    var center = portal.center();
+    double ulp = Math.ulp(Math.max(Math.abs(center.x), Math.abs(center.z)));
+    return 1 - Math.max(1e-9, 8 * ulp);
+  }
+
+  private static Vec3 confine(PortalEndpoint portal, Vec3 center, double right, double up) {
     Vec3 relative = center.subtract(portal.center());
     double x = relative.dot(portal.right()), y = relative.dot(portal.up());
-    return Optional.of(
-        center
-            .add(portal.right().scale(Math.clamp(x, -right, right) - x))
-            .add(portal.up().scale(Math.clamp(y, -up, up) - y)));
+    return center.add(portal.right().scale(Math.clamp(x, -right, right) - x))
+        .add(portal.up().scale(Math.clamp(y, -up, up) - y));
   }
 
   public static double passageHeight(PortalEndpoint portal, double width, double preferred) {
