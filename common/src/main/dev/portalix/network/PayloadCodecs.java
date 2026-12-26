@@ -2,6 +2,7 @@ package dev.portalix.network;
 
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
+import dev.portalix.compat.minecraft.Vectors;
 import dev.portalix.item.PortalGunVariant;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.gun.GunEventKind;
@@ -17,14 +18,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
 
 public final class PayloadCodecs {
-  public static final StreamCodec<FriendlyByteBuf, Vec3> VEC3 =
-      StreamCodec.of(FriendlyByteBuf::writeVec3, FriendlyByteBuf::readVec3);
+  public static final StreamCodec<FriendlyByteBuf, Vec3> VEC3 = Vectors.STREAM_CODEC;
   public static final StreamCodec<ByteBuf, PortalGunVariant> VARIANT = wireIds(List.of(
       PortalGunVariant.STANDARD, PortalGunVariant.POTATO, PortalGunVariant.ORANGE, PortalGunVariant.BLUE,
       PortalGunVariant.GREEN, PortalGunVariant.AMETHYST, PortalGunVariant.NEON, PortalGunVariant.MONOCHROME));
@@ -57,18 +56,18 @@ public final class PayloadCodecs {
   private static <E extends Enum<E>> StreamCodec<ByteBuf, E> wireIds(List<E> protocolOrder) {
     var ids = new IdMapper<E>(protocolOrder.size());
     protocolOrder.forEach(ids::add);
-    return ByteBufCodecs.idMapper(ids);
+    return ByteBufCodecs.idMapper(ids::byIdOrThrow, ids::getIdOrThrow);
   }
 
   private static StreamCodec<ByteBuf, Pose> poseCodec() {
     var ids = new IdMapper<Pose>();
     for (var pose : Pose.values()) ids.addMapping(pose, pose.id());
-    return ByteBufCodecs.idMapper(ids);
+    return ByteBufCodecs.idMapper(ids::byIdOrThrow, ids::getIdOrThrow);
   }
 
   public static void writePortal(FriendlyByteBuf buffer, PortalInstance member) {
     var endpoint = member.endpoint();
-    buffer.writeResourceLocation(endpoint.dimension().location());
+    buffer.writeResourceKey(endpoint.dimension());
     VEC3.encode(buffer, endpoint.center());
     VEC3.encode(buffer, endpoint.normal());
     VEC3.encode(buffer, endpoint.up());
@@ -82,7 +81,7 @@ public final class PayloadCodecs {
   public static PortalInstance readPortal(FriendlyByteBuf buffer) {
     return new PortalInstance(
         new PortalEndpoint(
-            ResourceKey.create(Registries.DIMENSION, buffer.readResourceLocation()),
+            buffer.readResourceKey(Registries.DIMENSION),
             VEC3.decode(buffer),
             VEC3.decode(buffer),
             VEC3.decode(buffer),

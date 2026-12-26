@@ -13,8 +13,6 @@ import dev.portalix.network.portal.EntityPortalInitPayload;
 import dev.portalix.network.portal.PlayerPortalMoveAckPayload;
 import dev.portalix.network.portal.PlayerPortalMovePayload;
 import dev.portalix.network.portal.PortalCameraViewDemandPayload;
-import dev.portalix.network.portal.PortalClientTickEndPayload;
-import dev.portalix.network.portal.PortalEntityCorrectionPayload;
 import dev.portalix.network.portal.PortalOwnedStatePayload;
 import dev.portalix.network.portal.PortalPickupPayload;
 import dev.portalix.network.portal.PortalPositionCorrectionPayload;
@@ -39,7 +37,8 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class ModNetworking {
-  public static final int PROTOCOL_VERSION = 3;
+  // All incompatible changes in one release share a single version bump.
+  public static final int PROTOCOL_VERSION = 4;
 
   private ModNetworking() {}
 
@@ -65,8 +64,6 @@ public final class ModNetworking {
   }
 
   public static void register(Registration registration) {
-    registration.serverbound(PortalClientTickEndPayload.TYPE, PortalClientTickEndPayload.CODEC,
-        PortalClientTickEndPayload::receive);
     registration.clientbound(GunEventPayload.TYPE, GunEventPayload.CODEC);
     registration.clientbound(GunShotPayload.TYPE, GunShotPayload.CODEC);
     registration.clientbound(GunStatePayload.TYPE, GunStatePayload.CODEC);
@@ -80,7 +77,7 @@ public final class ModNetworking {
     registration.clientbound(EntityPortalInitPayload.TYPE, EntityPortalInitPayload.CODEC);
     registration.clientbound(PortalStatePayload.TYPE, PortalStatePayload.CODEC);
     registration.optionalClientbound(PortalPositionCorrectionPayload.TYPE, PortalPositionCorrectionPayload.CODEC);
-    registration.optionalClientbound(PortalEntityCorrectionPayload.TYPE, PortalEntityCorrectionPayload.CODEC);
+    LegacyMovementPayloads.register(registration);
     registration.optionalClientbound(PortalOwnedStatePayload.TYPE, PortalOwnedStatePayload.CODEC);
     registration.optionalClientbound(PortalViewLimitsPayload.TYPE, PortalViewLimitsPayload.CODEC);
     registration.optionalClientbound(PortalPickupPayload.TYPE, PortalPickupPayload.CODEC);

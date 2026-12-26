@@ -12,7 +12,6 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -46,7 +45,7 @@ public final class PortalEntityInitialization {
     if (!ModNetworking.canPlayerReceive(observer, EntityPortalInitPayload.TYPE)) return;
     if (entity instanceof FishingHook hook && hook.getPlayerOwner() != null)
       PortalCrossingSync.sendPending(hook.getPlayerOwner(), observer, packets);
-    var pose = new PositionMoveRotation(entity.position(), entity.getDeltaMovement(), entity.getYRot(), entity.getXRot());
+    var pose = new EntityPortalInitPayload.Pose(entity.position(), entity.getDeltaMovement(), entity.getYRot(), entity.getXRot());
     packets.accept(new ClientboundCustomPayloadPacket(new EntityPortalInitPayload(entity.getId(), entity.getUUID(),
         EntityPortalState.of(entity).sequence, pose, entity.onGround(), state)));
   }

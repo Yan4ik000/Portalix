@@ -11,6 +11,7 @@ import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.gun.GunShotPayload;
 import dev.portalix.network.gun.GunStatePayload;
 import dev.portalix.network.gun.PortalImpactPayload;
+import dev.portalix.network.portal.EntityPortalInitPayload;
 import dev.portalix.network.portal.PlayerPortalMoveAckPayload;
 import dev.portalix.network.portal.PlayerPortalMovePayload;
 import dev.portalix.network.portal.PortalCameraViewDemandPayload;
@@ -95,6 +96,47 @@ final class PortalWireTest {
       roundTrip(PlayerPortalMovePayload.CODEC, new PlayerPortalMovePayload(
           EVENT, 510, PLAYER, MoverType.PLAYER, ORIGIN, new Vec3(1, 2, 3), SPEED, pose == Pose.CROUCHING,
           new Vec3(.25, 81, 5), .75f, -179, -20, 88, 30, true, pose, .95f));
+    }
+  }
+
+  @Test void entitySpawnPosePreservesTheWireLayoutBeforeTheTether() {
+    var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+    try {
+      buffer.writeVarInt(295);
+      buffer.writeUUID(PLAYER);
+      buffer.writeVarLong(EVENT);
+      PayloadCodecs.VEC3.encode(buffer, ORIGIN);
+      PayloadCodecs.VEC3.encode(buffer, SPEED);
+      buffer.writeFloat(-179.95f);
+      buffer.writeFloat(34.25f);
+      buffer.writeBoolean(true);
+      buffer.writeByte(1);
+      buffer.writeVarInt(0);
+      buffer.writeVarLong(EVENT + 1);
+      buffer.writeVarInt(0);
+
+      var pose = new EntityPortalInitPayload.Pose(ORIGIN, SPEED, -179.95f, 34.25f);
+      var tether = new EntityPortalInitPayload.FishingTether(List.of(), EVENT + 1, List.of());
+      var packet = new EntityPortalInitPayload(295, PLAYER, EVENT, pose, true, tether);
+      assertEquals(packet, EntityPortalInitPayload.CODEC.decode(buffer));
+      assertFalse(buffer.isReadable());
+      roundTrip(EntityPortalInitPayload.CODEC, packet);
+    } finally {
+      buffer.release();
+    }
+  }
+
+  @Test void portalCoordinatesFollowTheDimensionNameAsFullPrecisionDoubles() {
+    var endpoint = new PortalEndpoint(TestLevel.DIMENSION, ORIGIN, new Vec3(1, 0, 0), new Vec3(0, 1, 0), 1, 2);
+    var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+    try {
+      PayloadCodecs.writePortal(buffer, new PortalInstance(endpoint, 0, EVENT, PortalGunVariant.STANDARD));
+      assertEquals("portalix:scenario", buffer.readUtf());
+      assertEquals(ORIGIN.x, buffer.readDouble());
+      assertEquals(ORIGIN.y, buffer.readDouble());
+      assertEquals(ORIGIN.z, buffer.readDouble());
+    } finally {
+      buffer.release();
     }
   }
 
