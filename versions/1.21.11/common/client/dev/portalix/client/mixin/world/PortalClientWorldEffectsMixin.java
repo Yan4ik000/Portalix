@@ -79,28 +79,18 @@ abstract class PortalClientWorldEffectsMixin {
     var level = (ClientLevel) (Object) this;
     var camera = MinecraftRenderAccess.camera(Minecraft.getInstance());
     var animation = PortalEffectObservers.animation(level, camera.position(), new BlockPos(x, y, z));
-    if (animation == null) {
+    if (animation != null && animation.filtersLocal()) {
+      portalix$animation.set(animation);
+      try {
+        original.call(x, y, z);
+      } finally {
+        portalix$animation.remove();
+      }
+    } else {
       original.call(x, y, z);
-      return;
     }
-    portalix$animation.set(animation);
-    try {
-      original.call(x, y, z);
-    } finally {
-      portalix$animation.remove();
-    }
-    var marker = getMarkerParticleTarget();
-    var pos = new BlockPos.MutableBlockPos();
-    var random = RandomSource.create();
-    try {
-      animation.animateRemote(level.getRandom(), (observer, bx, by, bz) -> {
-        portalix$observer.set(observer);
-        // A radius of one keeps vanilla's block, fluid and ambient effects at the chosen position.
-        level.doAnimateTick(bx, by, bz, 1, random, marker, pos);
-      });
-    } finally {
-      portalix$observer.remove();
-    }
+    if (animation == null) return;
+    animation.animateRemote(level, getMarkerParticleTarget(), portalix$observer);
   }
 
   @Inject(

@@ -1,6 +1,7 @@
 package dev.portalix.portal;
 
 import com.google.common.base.Suppliers;
+import com.google.common.collect.ImmutableList;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
 import dev.portalix.portal.audio.PortalSoundPropagation;
@@ -38,7 +39,7 @@ public final class PortalTopology {
       Map<PortalEndpoint, Opening> openings,
       Supplier<PortalSoundPropagation.Routes> soundRoutes) {
     private static final Topology EMPTY =
-        new Topology(List.of(), new EntranceIndex(List.of()), Map.of(), Map.of(), Map.of(),
+        new Topology(ImmutableList.of(), new EntranceIndex(ImmutableList.of()), Map.of(), Map.of(), Map.of(),
             Suppliers.memoize(() -> PortalSoundPropagation.prepare(List.of())));
   }
 
@@ -89,8 +90,11 @@ public final class PortalTopology {
   }
 
   public static void updateLinks(Level level, List<PortalLink> links) {
-    var state = ((Access) level).portalix$links();
-    var current = state.topology;
+    ((Access) level).portalix$links().update(links);
+  }
+
+  public void update(List<PortalLink> links) {
+    var current = topology;
     var ordered = new ArrayList<>(links);
     ordered.sort(
         Comparator.comparing(PortalLink::gun)
@@ -108,10 +112,16 @@ public final class PortalTopology {
         return previous == null ? new Opening(endpoint) : previous;
       });
     }
-    List<PortalLink> snapshot = List.copyOf(ordered);
-    state.topology = snapshot.isEmpty() ? Topology.EMPTY : new Topology(
+    // The empty list and a pair use the same Guava implementation. Switching
+    // list classes on the first link invalidates inlined movement and camera checks.
+    List<PortalLink> snapshot = ImmutableList.copyOf(ordered);
+    topology = snapshot.isEmpty() ? Topology.EMPTY : new Topology(
         snapshot, new EntranceIndex(snapshot), Map.copyOf(byEntrance), Map.copyOf(byId),
         Map.copyOf(openings), Suppliers.memoize(() -> PortalSoundPropagation.prepare(snapshot)));
+  }
+
+  public PortalSoundPropagation.Routes soundRoutes() {
+    return topology.soundRoutes().get();
   }
 
   public static List<PortalLink> linkPair(UUID gun, PortalInstance blue, PortalInstance orange) {
@@ -137,7 +147,7 @@ public final class PortalTopology {
     EntranceIndex(List<PortalLink> links) {
       this.links = links;
       singles = new ArrayList<>(links.size());
-      for (var link : links) singles.add(List.of(link));
+      for (var link : links) singles.add(ImmutableList.of(link));
       if (links.size() <= 2) {
         byX = byZ = IntArrays.EMPTY_ARRAY;
         return;
@@ -151,22 +161,23 @@ public final class PortalTopology {
 
     List<PortalLink> query(double minX, double minZ, double maxX, double maxZ) {
       if (links.isEmpty()) return links;
-      if (links.size() == 1) return inside(center(0), minX, minZ, maxX, maxZ) ? links : List.of();
+      if (links.size() == 1)
+        return inside(center(0), minX, minZ, maxX, maxZ) ? links : ImmutableList.of();
       // Most worlds have a single pair. Its four possible results are immutable
       // and already in traversal order, including when both centers coincide.
       if (links.size() == 2) {
         boolean first = inside(center(0), minX, minZ, maxX, maxZ);
         boolean second = inside(center(1), minX, minZ, maxX, maxZ);
-        if (first == second) return first ? links : List.of();
+        if (first == second) return first ? links : ImmutableList.of();
         return singles.get(first ? 0 : 1);
       }
       int startX = bound(byX, minX, true, false);
       int endX = bound(byX, maxX, true, true);
-      if (startX >= endX) return List.of();
+      if (startX >= endX) return ImmutableList.of();
       int startZ = bound(byZ, minZ, false, false);
       int endZ = bound(byZ, maxZ, false, true);
       int countX = endX - startX, countZ = endZ - startZ;
-      if (countZ <= 0) return List.of();
+      if (countZ <= 0) return ImmutableList.of();
       if (countX == links.size() && countZ == links.size()) return links;
       boolean x = countX <= countZ;
       int[] axis = x ? byX : byZ;
@@ -188,7 +199,7 @@ public final class PortalTopology {
         }
         selected.add(index);
       }
-      if (selected == null) return first < 0 ? List.of() : singles.get(first);
+      if (selected == null) return first < 0 ? ImmutableList.of() : singles.get(first);
       selected.sort(null);
       var result = new ArrayList<PortalLink>(selected.size());
       for (int i = 0; i < selected.size(); i++) result.add(links.get(selected.getInt(i)));

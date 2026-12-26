@@ -4,8 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.audio.Channel;
-import dev.portalix.client.gun.sound.PositionalGunSound;
 import dev.portalix.client.compat.minecraft.MinecraftAudioChannels;
+import dev.portalix.client.gun.sound.PositionalGunSound;
 import dev.portalix.client.portal.audio.PortalAudioChannelAccess;
 import dev.portalix.client.portal.audio.PortalAudioRouter;
 import java.util.Map;
@@ -27,12 +27,13 @@ abstract class PortalSoundEngineMixin {
   @Shadow @Final private ChannelAccess channelAccess;
 
   @WrapOperation(
-      method = "play",
+      method = {"play", "playWithoutEvent"},
       at =
           @At(
               value = "INVOKE",
               target =
-                  "Lnet/minecraft/client/sounds/ChannelAccess$ChannelHandle;execute(Ljava/util/function/Consumer;)V"))
+                  "Lnet/minecraft/client/sounds/ChannelAccess$ChannelHandle;execute(Ljava/util/function/Consumer;)V"),
+      require = 1, allow = 1)
   private void portalix$bind(
       ChannelAccess.ChannelHandle handle,
       Consumer<Channel> setup,

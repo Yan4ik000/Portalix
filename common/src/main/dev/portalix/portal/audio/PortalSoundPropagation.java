@@ -1,6 +1,7 @@
 package dev.portalix.portal.audio;
 
 import com.google.common.base.Suppliers;
+import com.google.common.collect.ImmutableList;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalRoutes;
@@ -51,7 +52,7 @@ public final class PortalSoundPropagation {
               first.entranceBounds, second.exitBounds, distance(first.exitBounds, second.entranceBounds)));
       }
     }
-    return new Routes(List.copyOf(routes));
+    return new Routes(ImmutableList.copyOf(routes));
   }
 
   private static double distance(AABB first, AABB second) {

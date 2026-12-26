@@ -1,5 +1,8 @@
 package dev.portalix.client.gun.sound;
 
+import dev.portalix.client.compat.minecraft.MinecraftCamera;
+import dev.portalix.client.compat.minecraft.MinecraftEntityMotion;
+import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.client.portal.camera.PortalCameraEnvironment;
 import dev.portalix.sound.GunSounds;
 import java.util.ArrayList;
@@ -27,9 +30,7 @@ public final class SoundVoiceLimiter {
   public PositionalGunSound play(GunSounds event, Entity emitter, Vec3 position) {
     if (client.level == null) return null;
     event = forListener(event);
-    double now =
-        (client.level.getGameTime() + (double) client.getTimer().getGameTimeDeltaPartialTick(false))
-            / 20.0;
+    double now = (client.level.getGameTime() + (double) MinecraftEntityMotion.partial(client)) / 20.0;
     tick();
     if (event == GunSounds.PORTAL_OPEN_BLUE
         || event == GunSounds.PORTAL_OPEN_ORANGE
@@ -69,8 +70,9 @@ public final class SoundVoiceLimiter {
       default -> null;
     };
     if (submerged == null) return sound;
-    var camera = client.gameRenderer.getMainCamera();
-    return camera.isInitialized() && PortalCameraEnvironment.inFluidAt(client.level, camera.getPosition(), FluidTags.WATER)
+    var camera = MinecraftRenderAccess.camera(client);
+    return camera.isInitialized()
+        && PortalCameraEnvironment.inFluidAt(client.level, MinecraftCamera.position(camera), FluidTags.WATER)
         ? submerged : sound;
   }
 

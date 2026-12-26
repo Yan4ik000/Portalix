@@ -1,5 +1,6 @@
 package dev.portalix.client.compat.minecraft;
 
+import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.compat.minecraft.LevelHeights;
 import dev.portalix.portal.audio.PortalSoundPropagation;
 import dev.portalix.sound.SoundAttenuation;
@@ -9,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -66,18 +68,21 @@ public final class MinecraftSoundOcclusion implements PortalSoundPropagation.Tra
 
   private boolean clear(Vec3 start, Vec3 end, BlockPos emitter,
       SoundColumns.@Nullable Snapshot chunks) {
-    if (chunks == null) return clear(start, end, emitter);
+    var context = new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, listener);
+    if (chunks == null) return clear(start, end, emitter, context, null);
     var ray = new SoundColumnRay(start, end, LevelHeights.minY(level), LevelHeights.maxY(level) + 1);
-    return chunks.clear(ray, (from, to) -> clear(from, to, emitter));
+    return chunks.clear(ray, (x, z, from, to) ->
+        clear(from, to, emitter, context, level.getChunkSource().getChunk(x, z, false)));
   }
 
-  private boolean clear(Vec3 start, Vec3 end, BlockPos emitter) {
-    var context = new ClipContext(start, end, ClipContext.Block.COLLIDER,
-        ClipContext.Fluid.NONE, listener);
+  private boolean clear(Vec3 start, Vec3 end, BlockPos emitter, ClipContext context, @Nullable LevelChunk chunk) {
     return BlockGetter.traverseBlocks(start, end, context, (ray, pos) -> {
       // A sound emitted inside a solid block must not be occluded by that block itself.
       if (pos.equals(emitter)) return null;
-      var state = level.getBlockState(pos);
+      // Traversal expands both ends slightly and may visit a neighboring column.
+      var state = chunk != null && ChunkPositions.pack(pos) == ChunkPositions.pack(chunk.getPos())
+          && pos.getY() >= LevelHeights.minY(level) && pos.getY() <= LevelHeights.maxY(level)
+          ? chunk.getBlockState(pos) : level.getBlockState(pos);
       var shape = ray.getBlockShape(state, level, pos);
       return level.clipWithInteractionOverride(start, end, pos, shape, state) == null ? null : false;
     }, ray -> true);

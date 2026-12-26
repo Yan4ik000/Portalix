@@ -20,6 +20,33 @@ final class EffectGrid {
   private final int vertical;
   private final int size;
 
+  // The difference of squared distances is affine. If each remote observer loses at
+  // its best block center in the far cube, it also loses everywhere in the near cube.
+  static boolean canDisplaceLocal(List<Observer> observers, BlockPos primary, int radius) {
+    var local = observers.getFirst().position();
+    for (int i = 1; i < observers.size(); i++) {
+      var observer = observers.get(i);
+      var p = observer.position();
+      var n = observer.exit().normal();
+      var center = observer.exit().center();
+      double x = primary.getX() + .5 + Math.copySign(radius, p.x - local.x);
+      double y = primary.getY() + .5 + Math.copySign(radius, p.y - local.y);
+      double z = primary.getZ() + .5 + Math.copySign(radius, p.z - local.z);
+      // For a tilted exit the whole cube is a conservative bound.
+      if (n.y == 0 && n.z == 0) x = front(x, center.x, n.x);
+      if (n.x == 0 && n.z == 0) y = front(y, center.y, n.y);
+      if (n.x == 0 && n.y == 0) z = front(z, center.z, n.z);
+      if (p.distanceToSqr(x, y, z) <= local.distanceToSqr(x, y, z) + DISTANCE_SQUARED_EPSILON) return true;
+    }
+    return false;
+  }
+
+  private static double front(double point, double plane, double normal) {
+    double first = Math.floor(plane) + .5;
+    if ((first - plane) * normal < -PortalAperture.PLANE_EPSILON) first += normal;
+    return normal > 0 ? Math.max(point, first) : Math.min(point, first);
+  }
+
   static EffectGrid animation(List<Observer> observers, BlockPos primary, int radius) {
     return new EffectGrid(observers, primary, radius - 1, radius - 1, radius / 2);
   }

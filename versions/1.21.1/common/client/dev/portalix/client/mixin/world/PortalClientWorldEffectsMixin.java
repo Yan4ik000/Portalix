@@ -29,16 +29,17 @@ abstract class PortalClientWorldEffectsMixin {
     var level = (ClientLevel) (Object) this;
     var camera = MinecraftRenderAccess.camera(Minecraft.getInstance());
     var animation = PortalEffectObservers.animation(level, camera.getPosition(), new BlockPos(x, y, z));
-    if (animation == null) {
+    if (animation != null && animation.filtersLocal()) {
+      portalix$animation.set(animation);
+      try {
+        original.call(x, y, z);
+      } finally {
+        portalix$animation.remove();
+      }
+    } else {
       original.call(x, y, z);
-      return;
     }
-    portalix$animation.set(animation);
-    try {
-      original.call(x, y, z);
-    } finally {
-      portalix$animation.remove();
-    }
+    if (animation == null) return;
     PortalBlockEffects.animateRemote(level, animation, getMarkerParticleTarget());
   }
 
