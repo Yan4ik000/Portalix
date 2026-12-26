@@ -39,8 +39,11 @@ public final class GunAnimator {
   }
 
   public GunAnimator(IntSupplier target, GunModel mesh) {
+    this(target, Objects.requireNonNull(mesh).animations());
+  }
+
+  GunAnimator(IntSupplier target, GunAnimationSet library) {
     this.target = Objects.requireNonNull(target);
-    GunAnimationSet library = Objects.requireNonNull(mesh).animations();
     neutral = library.pose(GunAnimationClip.IDLE.asset(), 0.0F, true);
     pose = new float[neutral.length];
     layerPose = new float[neutral.length];
@@ -121,8 +124,9 @@ public final class GunAnimator {
         carry.play(GunAnimationClip.CARRY_IDLE, now());
     } else if (carry.clip() == GunAnimationClip.GRAB
         || carry.clip() == GunAnimationClip.CARRY_IDLE) {
+      // RESET can arrive while the drop is still pending. Only the snapshot ends the hold.
       releaseStart = now();
-      carry.play(GunAnimationClip.RELEASE, now());
+      carry.play(GunAnimationClip.RELEASE, releaseStart);
     }
     updatePosture();
   }
@@ -158,12 +162,8 @@ public final class GunAnimator {
   }
 
   public void onGunEvent(GunEventKind event) {
-    if (isHolstering()) return;
-    if (event.endsHold()) {
-      releaseStart = event.waterReset() ? INACTIVE_RELEASE_TIME : now();
-      carry.play(GunAnimationClip.RELEASE, now());
-    }
-    if (!equipped) return;
+    if (event.waterReset()) releaseStart = INACTIVE_RELEASE_TIME;
+    if (isHolstering() || !equipped) return;
     switch (event) {
       case FIRE_BLUE, FIRE_ORANGE, THROWN -> play(GunAnimationClip.FIRE);
       case GRABBED -> {

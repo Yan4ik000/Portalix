@@ -15,10 +15,6 @@ public enum GunEventKind {
     return orange ? FIRE_ORANGE : FIRE_BLUE;
   }
 
-  public boolean endsHold() {
-    return this == RELEASED || this == RESET || waterReset() || this == THROWN;
-  }
-
   public boolean waterReset() {
     return this == WATER_RESET || this == WATER_RESET_WITH_RELEASE;
   }

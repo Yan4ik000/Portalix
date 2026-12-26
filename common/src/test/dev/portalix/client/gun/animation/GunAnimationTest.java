@@ -3,6 +3,7 @@ package dev.portalix.client.gun.animation;
 import static dev.portalix.client.gun.animation.GunAnimationClip.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.portalix.network.gun.GunEventKind;
 import java.util.Map;
 import org.joml.Quaternionf;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,10 @@ class GunAnimationTest {
   private static final GunAnimationSet CLIPS = new GunAnimationSet(Map.of(
       FIRE.asset(), new float[][]{REST, RECOIL, REST},
       IDLE.asset(), new float[][]{REST},
+      RESET.asset(), new float[][]{REST, RECOIL, REST},
+      GRAB.asset(), new float[][]{REST, RECOIL},
+      CARRY_IDLE.asset(), new float[][]{RECOIL},
+      RELEASE.asset(), new float[][]{RECOIL, REST},
       DRAW.asset(), new float[][]{RECOIL, REST}), 4);
 
   @Test void loopWrapsAtTheLastFrameWhileOneShotClamps() {
@@ -63,5 +68,59 @@ class GunAnimationTest {
     assertFalse(channel.active(.6875));
     channel.sample(.6875, after);
     assertArrayEquals(REST, after, EPS);
+  }
+
+  @Test void resettingAnEmptyGunPlaysOnlyTheResetAction() {
+    var animation = new GunAnimator(() -> -1, CLIPS);
+    float inactive = animation.releaseAge(0);
+    animation.synchronizeHold(0);
+    animation.onGunEvent(GunEventKind.RESET);
+    assertEquals(inactive, animation.releaseAge(0));
+    animation.tick();
+    animation.tick();
+    assertArrayEquals(CLIPS.pose(RESET.asset(), .1f, false), animation.sample(0), EPS);
+  }
+
+  @Test void onlyTheDropSnapshotStartsTheBeamTail() {
+    int[] target = {42};
+    var animation = new GunAnimator(() -> target[0], CLIPS);
+    animation.synchronizeHold(10);
+    animation.onGunEvent(GunEventKind.RESET);
+    animation.tick();
+    target[0] = -1;
+    animation.synchronizeHold(0);
+    assertEquals(.55f, animation.holdStopAge(), EPS);
+    assertEquals(0f, animation.releaseAge(0));
+    animation.tick();
+    animation.onGunEvent(GunEventKind.RELEASED);
+    animation.synchronizeHold(0);
+    assertEquals(.05f, animation.releaseAge(0), EPS);
+  }
+
+  @Test void throwingDuringGrabKeepsTheBeamTailUntilWaterExtinguishesIt() {
+    int[] target = {42};
+    var animation = new GunAnimator(() -> target[0], CLIPS);
+    float inactive = animation.releaseAge(0);
+    animation.synchronizeHold(0);
+    animation.onGunEvent(GunEventKind.GRABBED);
+    target[0] = -1;
+    animation.synchronizeHold(0);
+    animation.tick();
+    animation.onGunEvent(GunEventKind.THROWN);
+    assertEquals(.05f, animation.releaseAge(0), EPS);
+    animation.onGunEvent(GunEventKind.WATER_RESET);
+    assertTrue(animation.releaseAge(0) >= inactive);
+  }
+
+  @Test void droppingUnderwaterCancelsTheBeamTailImmediately() {
+    int[] target = {42};
+    var animation = new GunAnimator(() -> target[0], CLIPS);
+    float inactive = animation.releaseAge(0);
+    animation.synchronizeHold(10);
+    target[0] = -1;
+    animation.synchronizeHold(0);
+    assertEquals(0f, animation.releaseAge(0));
+    animation.onGunEvent(GunEventKind.WATER_RESET_WITH_RELEASE);
+    assertEquals(inactive, animation.releaseAge(0));
   }
 }
