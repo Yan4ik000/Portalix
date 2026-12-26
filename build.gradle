@@ -10,8 +10,8 @@ plugins {
 def minecraftVersion = minecraft_version
 def versionDirectory = minecraftSourcesDir
 
-def versionProperties = new Properties()
-new File(versionDirectory, 'gradle.properties').withReader('UTF-8') { versionProperties.load(it) }
+def versionProperties = minecraftProperties
+ext.modLoaders = subprojects.findAll { it.name != 'common' }
 ['java_version', 'neoforge_loader_major'].each { name ->
     if (!versionProperties.containsKey(name)) {
         versionProperties.setProperty(name, providers.gradleProperty("default_${name}").get())
@@ -21,6 +21,9 @@ versionProperties.each { name, value -> ext.set(name, providers.gradleProperty(n
 
 ext.remappedMinecraft = versionProperties.getProperty('minecraft_remap', 'false').toBoolean()
 ext.fabricLoomPlugin = remappedMinecraft ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+ext.testJvmArgs = ['-XX:+UseZGC']
+// ZGC is generational by default from Java 23 onward.
+if ((java_version as int) in 21..22) testJvmArgs.add('-XX:+ZGenerational')
 layout.buildDirectory = layout.projectDirectory.dir("build/${minecraftVersion}")
 apply from: 'gradle/minecraft-sources.gradle'
 
@@ -41,6 +44,20 @@ if (clientMixins.size() != clientMixins.toSet().size()) {
     throw new GradleException("Duplicate client mixin for Minecraft ${minecraftVersion}.")
 }
 def clientMixinTemplate = [clientMixins: groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(clientMixins))]
+
+// Only a clean checkout can identify the release inputs by commit. Source ZIPs still build locally.
+def revision = providers.provider { 'unknown' }
+if (file('.git').exists()) {
+    revision = providers.exec {
+        commandLine 'git', '--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--untracked-files=normal',
+            '--', 'common', 'fabric', 'neoforge', 'paper', 'versions', 'gradle', 'build.gradle', 'settings.gradle',
+            'gradle.properties', 'LICENSE.md'
+    }.standardOutput.asText.map { output ->
+        def lines = output.readLines()
+        if (lines.any { !it.startsWith('# ') }) return 'dirty'
+        lines.find { it.startsWith('# branch.oid ') }.substring('# branch.oid '.length())
+    }
+}
 
 subprojects {
     apply plugin: 'java-library'
@@ -73,12 +90,15 @@ subprojects {
             java_version: rootProject.java_version,
             loader_version: rootProject.findProperty('loader_min_version') ?: rootProject.loader_version,
             fabric_api_version: rootProject.findProperty('fabric_api_min_version') ?: rootProject.fabric_api_version.split('\\+')[0],
-            neoforge_version: rootProject.findProperty('neoforge_min_version') ?: rootProject.neoforge_version,
             neoforge_loader_major: rootProject.neoforge_loader_major,
+            neoforge_icon_key: rootProject.findProperty('neoforge_icon_key') ?: 'iconFile',
             sodium_min_version: rootProject.sodium_min_version,
             iris_min_version: rootProject.iris_min_version,
             render_dependency_reason: 'Portalix integrates with the rendering API in this version range.'
         ]
+        if (project.name == 'neoforge') {
+            metadata.neoforge_version = rootProject.findProperty('neoforge_min_version') ?: rootProject.neoforge_version
+        }
         inputs.properties(metadata)
         inputs.properties(compatMixinTemplate)
         inputs.properties(clientMixinTemplate)
@@ -86,12 +106,13 @@ subprojects {
         filesMatching('data/portalix/advancement/recipes/*.json') {
             expand(recipe_unlock_condition: rootProject.recipe_unlock_condition)
         }
-        filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml', '*.mixins.json']) {
+        filesMatching(['fabric.mod.json', 'horizon.plugin.json', 'paper-plugin.yml', 'META-INF/neoforge.mods.toml', '*.mixins.json']) {
             expand(metadata + compatMixinTemplate + clientMixinTemplate)
         }
     }
     tasks.withType(Jar).configureEach {
         from(rootProject.file('LICENSE.md'))
+        manifest.attributes('Portalix-Revision': revision)
         preserveFileTimestamps = false
         reproducibleFileOrder = true
     }
@@ -113,7 +134,10 @@ subprojects {
     }
     tasks.withType(Test).configureEach {
         useJUnitPlatform()
-        jvmArgs '-XX:+UseZGC'
+        // Minecraft initializes logs and mod configs relative to the test process.
+        workingDir layout.buildDirectory.dir('test-game')
+        doFirst { workingDir.mkdirs() }
+        jvmArgs rootProject.testJvmArgs
         systemProperty 'portalix.mc', minecraftVersion
         systemProperty 'portalix.seed', providers.gradleProperty('seed').getOrElse('381254')
         maxHeapSize = '1G'
@@ -122,8 +146,8 @@ subprojects {
 
 tasks.register('test') {
     group = 'verification'
-    description = 'Runs the shared contracts on both mod loaders.'
-    dependsOn ':fabric:test', ':neoforge:test'
+    description = 'Runs the shared contracts on the supported mod loaders.'
+    dependsOn modLoaders.collect { "${it.path}:test" }
 }
 tasks.named('check') { dependsOn 'test' }
 
@@ -164,7 +188,8 @@ tasks.named('wrapper', Wrapper) {
 }
 
 def releaseDirectory = layout.projectDirectory.dir('common/build/libs')
-[project(':fabric'), project(':neoforge')].each { loader ->
+modLoaders.each { loader ->
+    if (providers.gradleProperty('gameTestLoader').isPresent()) return
     def releaseJars = fileTree(releaseDirectory) {
         include "${loader.base.archivesName.get()}-*.jar"
     }
@@ -191,15 +216,15 @@ def releaseDirectory = layout.projectDirectory.dir('common/build/libs')
 }
 
 tasks.named('assemble') {
-    dependsOn ":fabric:${project(':fabric').releaseArchiveTask}", ':neoforge:jar'
+    dependsOn modLoaders.collect { "${it.path}:${it.releaseArchiveTask}" }
 }
 
 defaultTasks 'build'
 
 def singleVersion = providers.gradleProperty('mcVersion').isPresent()
 tasks.named('build') {
-    description = singleVersion ? "Builds both loaders for Minecraft ${minecraftVersion}." :
-        'Builds both loaders for all supported Minecraft versions.'
+    description = singleVersion ? "Builds supported loaders for Minecraft ${minecraftVersion}." :
+        'Builds supported loaders for all Minecraft versions.'
 }
 def invocation = gradle.startParameter
 supportedMinecraftVersions.each { target ->
@@ -207,9 +232,9 @@ supportedMinecraftVersions.each { target ->
     def current = target == minecraftVersion
     def versionBuild = tasks.register(taskName, current ? DefaultTask : JavaExec) {
         group = 'build'
-        description = "Builds Fabric and NeoForge for Minecraft ${target}."
+        description = "Builds supported loaders for Minecraft ${target}."
         if (current) {
-            dependsOn 'assemble', ':common:build', ':fabric:build', ':neoforge:build'
+            dependsOn 'assemble', subprojects.collect { "${it.path}:build" }
         } else {
             classpath = files('gradle/wrapper/gradle-wrapper.jar')
             mainClass = 'org.gradle.wrapper.GradleWrapperMain'

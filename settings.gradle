@@ -7,6 +7,8 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
         maven { url = 'https://maven.neoforged.net/releases' }
+        maven { url = 'https://maven.canvasmc.io/releases' }
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
     }
 }
 
@@ -30,12 +32,24 @@ if (cacheDirectory.parentFile == wrapperCacheRoot && cacheDirectory.name != mine
     throw new GradleException("Project cache '${cacheDirectory}' does not match Minecraft ${minecraftVersion}.")
 }
 
+def profiles = versionDirectories.collectEntries { directory ->
+    def profile = new Properties()
+    new File(directory, 'gradle.properties').withReader('UTF-8') { profile.load(it) }
+    [(directory.name): profile]
+}
+def neoForgeVersions = supportedVersions.findAll { profiles[it].containsKey('neoforge_version') }
+def paperVersions = supportedVersions.findAll { profiles[it].containsKey('paper_dev_bundle') }
 gradle.rootProject { project ->
+    project.ext.minecraftProperties = profiles[minecraftVersion]
     project.ext.minecraft_version = minecraftVersion
     project.ext.minecraftSourcesDir = versionDirectory
     project.ext.supportedMinecraftVersions = supportedVersions
+    project.ext.neoForgeMinecraftVersions = neoForgeVersions
+    project.ext.paperMinecraftVersions = paperVersions
     project.ext.minecraftCacheRoot = wrapperCacheRoot
 }
 
 rootProject.name = 'Portalix'
-include 'common', 'fabric', 'neoforge'
+include 'common', 'fabric'
+if (minecraftVersion in neoForgeVersions) include 'neoforge'
+if (minecraftVersion in paperVersions) include 'paper'

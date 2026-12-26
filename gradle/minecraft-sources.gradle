@@ -80,8 +80,13 @@ tasks.register('sourceOrigins') {
     def requestedFile = providers.gradleProperty('sourceFile')
     def compareVersions = requestedFile.getOrElse('') && !providers.gradleProperty('mcVersion').isPresent()
     if (prepare != null && !compareVersions) dependsOn prepare
-    def loaders = [project(':fabric'), project(':neoforge')]
+    def loaders = modLoaders
     doLast {
+        def versionsForSource = { String path ->
+            if (path.startsWith('neoforge/src/')) return neoForgeMinecraftVersions
+            if (path.startsWith('paper/src/')) return paperMinecraftVersions
+            supportedMinecraftVersions
+        }
         def query = requestedFile.getOrElse('').replace('\\', '/')
         if (compareVersions) {
             def origins = new TreeMap<String, List>().withDefault { [] }
@@ -92,14 +97,15 @@ tasks.register('sourceOrigins') {
                     def path = relativePath(entry.file).replace('\\', '/')
                     if (path != query && !path.endsWith('/' + query)) return
                     if (candidate == null) {
-                        origins[path] << 'all versions'
+                        def versions = versionsForSource(path)
+                        origins[path] << (versions == supportedMinecraftVersions ? 'all versions' : versions.join(', '))
                     } else {
                         def owner = linkOwner(candidate, entry.path)
                         origins[entry.path] << (owner ? "$candidate -> $owner" : "$candidate [original]")
                     }
                 }
             }
-            subprojects.each { inspect(it.file('src'), null) }
+            ['common', 'fabric', 'neoforge', 'paper'].each { inspect(file("${it}/src"), null) }
             supportedMinecraftVersions.each { inspect(version.parent.resolve(it).toFile(), it) }
             if (!origins) throw new GradleException("No source matches '${query}' in any Minecraft version.")
             origins.each { name, rows ->
@@ -127,7 +133,7 @@ tasks.register('sourceOrigins') {
             def target = resolvedLinks[name]
             if (target) origin += ' -> ' + relativePath(target).replace('\\', '/')
             if (query) {
-                def versions = name ? users(name, target?.toPath() ?: version.resolve(name)) : supportedMinecraftVersions
+                def versions = name ? users(name, target?.toPath() ?: version.resolve(name)) : versionsForSource(origin)
                 origin += " [${versions.join(', ')}]"
             }
             matches.add("${scope}: ${origin}")
