@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "O protocolo de rede do Portalix é incompatível. Usa a mesma versão do Portalix no cliente e no servidor.",
   "message.portalix.access.denied": "Não podes usar a arma de portais neste servidor.",
-  "message.portalix.update.available": "Portalix: Está disponível uma atualização do mod. Versão atual: %1$s. Nova versão: %2$s",
+  "message.portalix.update.available": "Atualização disponível",
+  "message.portalix.update.download": "Transferir",
   "commands.portalix.limits": "Limites em chunks: os teus portais %s, os dos outros %s. Níveis de aninhamento: %s.",
   "commands.portalix.limits.unavailable": "Os limites dos portais requerem um servidor dedicado.",
   "commands.portalix.limits.save_failed": "Não foi possível guardar os limites dos portais. Consulta o registo do servidor.",

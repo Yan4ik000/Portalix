@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Portalix 網路通訊協定不相容。請在用戶端和伺服器上使用相同版本的 Portalix。",
   "message.portalix.access.denied": "你無權在此伺服器上使用傳送門槍。",
-  "message.portalix.update.available": "Portalix: 模組有可用更新。目前版本：%1$s。新版本：%2$s",
+  "message.portalix.update.available": "有可用更新",
+  "message.portalix.update.download": "下載",
   "commands.portalix.limits": "傳送門視距上限（區塊）：自己 %s，其他玩家 %s。巢狀層數上限：%s。",
   "commands.portalix.limits.unavailable": "只能在專用伺服器上設定傳送門上限。",
   "commands.portalix.limits.save_failed": "無法儲存傳送門上限。請查看伺服器記錄。",

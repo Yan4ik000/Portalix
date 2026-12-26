@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Die Netzwerkprotokolle von Portalix sind nicht kompatibel. Verwende auf dem Client und dem Server dieselbe Version von Portalix.",
   "message.portalix.access.denied": "Du darfst die Portalkanone auf diesem Server nicht benutzen.",
-  "message.portalix.update.available": "Portalix: Ein Update für die Mod ist verfügbar. Aktuelle Version: %1$s. Neue Version: %2$s",
+  "message.portalix.update.available": "Update verfügbar",
+  "message.portalix.update.download": "Herunterladen",
   "commands.portalix.limits": "Portallimits in Chunks: Eigene %s, andere %s. Verschachtelungstiefe: %s.",
   "commands.portalix.limits.unavailable": "Portallimits sind nur auf dedizierten Servern verfügbar.",
   "commands.portalix.limits.save_failed": "Portallimits konnten nicht gespeichert werden. Siehe Serverprotokoll.",

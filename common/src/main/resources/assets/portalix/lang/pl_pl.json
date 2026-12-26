@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Protokoły sieciowe Portalix są niezgodne. Użyj tej samej wersji Portalix na kliencie i serwerze.",
   "message.portalix.access.denied": "Na tym serwerze nie możesz używać działa portalowego.",
-  "message.portalix.update.available": "Portalix: Dostępna jest aktualizacja moda. Bieżąca wersja: %1$s. Nowa wersja: %2$s",
+  "message.portalix.update.available": "Dostępna aktualizacja",
+  "message.portalix.update.download": "Pobierz",
   "commands.portalix.limits": "Limity w chunkach: własne portale %s, pozostałe %s. Głębokość zagnieżdżenia: %s.",
   "commands.portalix.limits.unavailable": "Limity portali wymagają serwera dedykowanego.",
   "commands.portalix.limits.save_failed": "Nie udało się zapisać limitów portali. Sprawdź dziennik serwera.",

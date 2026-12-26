@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Portalix 네트워크 프로토콜이 호환되지 않습니다. 클라이언트와 서버에서 같은 버전의 Portalix를 사용하세요.",
   "message.portalix.access.denied": "이 서버에서는 포털 건을 사용할 수 없습니다.",
-  "message.portalix.update.available": "Portalix: 모드 업데이트가 있습니다. 현재 버전: %1$s. 새 버전: %2$s",
+  "message.portalix.update.available": "업데이트가 있습니다",
+  "message.portalix.update.download": "다운로드",
   "commands.portalix.limits": "포털 제한(청크): 내 포털 %s, 다른 사용자의 포털 %s. 중첩 깊이: %s.",
   "commands.portalix.limits.unavailable": "포털 제한은 전용 서버에서만 설정할 수 있습니다.",
   "commands.portalix.limits.save_failed": "포털 제한을 저장할 수 없습니다. 서버 로그를 확인하세요.",

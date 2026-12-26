@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Мережеві протоколи Portalix несумісні. Установіть однакову версію Portalix на клієнті й сервері.",
   "message.portalix.access.denied": "На цьому сервері ви не маєте права користуватися портальною гарматою.",
-  "message.portalix.update.available": "Portalix: доступне оновлення мода. Поточна версія: %1$s. Нова версія: %2$s",
+  "message.portalix.update.available": "Доступне оновлення",
+  "message.portalix.update.download": "Завантажити",
   "commands.portalix.limits": "Ліміти порталів у чанках: свої %s, чужі %s. Глибина вкладеності: %s.",
   "commands.portalix.limits.unavailable": "Ліміти порталів доступні лише на виділеному сервері.",
   "commands.portalix.limits.save_failed": "Не вдалося зберегти ліміти порталів. Подробиці в журналі сервера.",

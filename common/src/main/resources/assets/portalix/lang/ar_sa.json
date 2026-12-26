@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "بروتوكول شبكة Portalix غير متوافق. استخدم الإصدار نفسه من Portalix على جهازك وعلى الخادم.",
   "message.portalix.access.denied": "لا يمكنك استخدام مدفع البوابات على هذا الخادم.",
-  "message.portalix.update.available": "Portalix: يتوفر تحديث للمود. الإصدار الحالي: %1$s. الإصدار الجديد: %2$s",
+  "message.portalix.update.available": "يتوفر تحديث",
+  "message.portalix.update.download": "تنزيل",
   "commands.portalix.limits": "حدود البوابات بالقطع: بواباتك %s، بوابات الآخرين %s. عمق التداخل %s.",
   "commands.portalix.limits.unavailable": "تتطلب حدود البوابات خادمًا مخصصًا.",
   "commands.portalix.limits.save_failed": "تعذر حفظ حدود البوابات. راجع سجل الخادم.",

@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Сетевые протоколы Portalix несовместимы. Установите одинаковую версию Portalix на клиенте и сервере.",
   "message.portalix.access.denied": "На этом сервере у вас нет права пользоваться портальной пушкой.",
-  "message.portalix.update.available": "Portalix: доступно обновление мода. Текущая версия: %1$s. Новая версия: %2$s",
+  "message.portalix.update.available": "Доступно обновление",
+  "message.portalix.update.download": "Скачать",
   "commands.portalix.limits": "Лимиты порталов в чанках: свои %s, чужие %s. Глубина вложенности: %s.",
   "commands.portalix.limits.unavailable": "Лимиты порталов доступны только на выделенном сервере.",
   "commands.portalix.limits.save_failed": "Не удалось сохранить лимиты порталов. Подробности в журнале сервера.",

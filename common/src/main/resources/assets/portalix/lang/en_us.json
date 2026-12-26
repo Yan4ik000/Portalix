@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Incompatible Portalix network protocol. Use matching Portalix versions on the client and server.",
   "message.portalix.access.denied": "You cannot use the portal gun on this server.",
-  "message.portalix.update.available": "Portalix: A mod update is available. Current version: %1$s. New version: %2$s",
+  "message.portalix.update.available": "Update available",
+  "message.portalix.update.download": "Download",
   "commands.portalix.limits": "Portal limits: yours %s chunks, others %s chunks, nested layers %s.",
   "commands.portalix.limits.unavailable": "Portal limits require a dedicated server.",
   "commands.portalix.limits.save_failed": "Could not save portal limits. See the server log.",

@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Portalix ağ protokolleri uyumsuz. İstemcide ve sunucuda aynı Portalix sürümünü kullan.",
   "message.portalix.access.denied": "Bu sunucuda portal silahını kullanamazsın.",
-  "message.portalix.update.available": "Portalix: Mod için bir güncelleme var. Mevcut sürüm: %1$s. Yeni sürüm: %2$s",
+  "message.portalix.update.available": "Güncelleme mevcut",
+  "message.portalix.update.download": "İndir",
   "commands.portalix.limits": "Yığın cinsinden sınırlar: senin portalların %s, diğerlerininkiler %s. İç içe geçme derinliği: %s.",
   "commands.portalix.limits.unavailable": "Portal sınırları yalnızca özel sunucularda kullanılabilir.",
   "commands.portalix.limits.save_failed": "Portal sınırları kaydedilemedi. Sunucu günlüğüne bakın.",

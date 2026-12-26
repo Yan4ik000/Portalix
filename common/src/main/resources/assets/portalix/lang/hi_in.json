@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Portalix के नेटवर्क प्रोटोकॉल आपस में मेल नहीं खाते। क्लाइंट और सर्वर पर Portalix के एक ही संस्करण का इस्तेमाल करें।",
   "message.portalix.access.denied": "आप इस सर्वर पर पोर्टल गन का इस्तेमाल नहीं कर सकते।",
-  "message.portalix.update.available": "Portalix: मॉड का अपडेट उपलब्ध है। मौजूदा संस्करण: %1$s। नया संस्करण: %2$s",
+  "message.portalix.update.available": "अपडेट उपलब्ध है",
+  "message.portalix.update.download": "डाउनलोड करें",
   "commands.portalix.limits": "पोर्टल की सीमा (चंक में): अपने %s, दूसरों के %s। नेस्टिंग की गहराई: %s।",
   "commands.portalix.limits.unavailable": "पोर्टल की सीमाएँ केवल समर्पित सर्वर पर उपलब्ध हैं।",
   "commands.portalix.limits.save_failed": "पोर्टल की सीमाएँ सेव नहीं हो सकीं। सर्वर लॉग देखें।",

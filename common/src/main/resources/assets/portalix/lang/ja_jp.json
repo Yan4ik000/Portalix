@@ -1,7 +1,8 @@
 {
   "message.portalix.protocol.incompatible": "Portalixのネットワークプロトコルに互換性がありません。クライアントとサーバーで同じバージョンのPortalixを使用してください。",
   "message.portalix.access.denied": "このサーバーではポータルガンを使用できません。",
-  "message.portalix.update.available": "Portalix: MODのアップデートが利用可能です。現在のバージョン：%1$s。新しいバージョン：%2$s",
+  "message.portalix.update.available": "アップデートがあります",
+  "message.portalix.update.download": "ダウンロード",
   "commands.portalix.limits": "ポータルの上限（チャンク）: 自分 %s、他の人 %s。入れ子の深さ: %s。",
   "commands.portalix.limits.unavailable": "ポータルの上限は専用サーバーでのみ設定できます。",
   "commands.portalix.limits.save_failed": "ポータルの上限を保存できませんでした。サーバーログを確認してください。",
