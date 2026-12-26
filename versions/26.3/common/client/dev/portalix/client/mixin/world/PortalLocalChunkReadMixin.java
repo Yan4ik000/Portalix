@@ -2,7 +2,7 @@ package dev.portalix.client.mixin.world;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import dev.portalix.world.snapshot.LocalChunkPalettes;
+import dev.portalix.client.world.snapshot.LocalChunkPalettes;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;

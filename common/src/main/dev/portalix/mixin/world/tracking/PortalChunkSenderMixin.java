@@ -15,7 +15,6 @@ import dev.portalix.world.chunk.ChunkDeliveryAccess;
 import dev.portalix.world.chunk.ChunkDeliveryQueue;
 import dev.portalix.world.chunk.ChunkSendQueue;
 import dev.portalix.world.chunk.PortalChunkObservers;
-import dev.portalix.world.snapshot.LocalChunkPalettes;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -47,7 +46,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(PlayerChunkSender.class)
 abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
   @Shadow @Final private LongSet pendingChunks;
-  @Shadow @Final private boolean memoryConnection;
   @Shadow private float batchQuota;
   @Shadow private float desiredChunksPerTick;
   @Unique private final ChunkDeliveryQueue portalix$delivery = new ChunkDeliveryQueue();
@@ -197,9 +195,7 @@ abstract class PortalChunkSenderMixin implements ChunkDeliveryAccess {
       portalix$retirementQuota = 0;
     }
     portalix$selected = false;
-    if (memoryConnection && !pendingChunks.isEmpty())
-      LocalChunkPalettes.send(() -> original.call(player));
-    else original.call(player);
+    original.call(player);
     // The client only acknowledges full-chunk batches. Retirement must also progress between them.
     int limit = Mth.floor(portalix$retirementQuota);
     if (!portalix$selected && limit > 0 && portalix$delivery.hasRetirements())

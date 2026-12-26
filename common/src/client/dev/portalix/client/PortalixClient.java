@@ -15,6 +15,7 @@ import dev.portalix.client.portal.PortalViewReadiness;
 import dev.portalix.client.portal.audio.PortalAudioRouter;
 import dev.portalix.client.portal.camera.PortalCameraController;
 import dev.portalix.client.portal.scene.PortalSceneManager;
+import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.PortalViewLimits;
@@ -60,6 +61,14 @@ public final class PortalixClient {
 
   public static ClientPortalRegistry portals() {
     return current.portals;
+  }
+
+  public static boolean hasPortalTerrain(ClientLevel level) {
+    if (!PortalTopology.links(level).isEmpty()) return true;
+    // The server prepares the first endpoint before the player fires the second shot.
+    if (current == null || current.level != level || current.player == null) return false;
+    var gun = PortalGunIdentity.get(current.player.getMainHandItem());
+    return gun != null && current.portals.activeMask(gun) != 0;
   }
 
   public static PortalViewLimits viewLimits() {

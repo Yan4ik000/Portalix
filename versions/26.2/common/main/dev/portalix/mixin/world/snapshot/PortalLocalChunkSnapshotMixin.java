@@ -1,1 +1,0 @@
-../../../../../../../../1.21.1/common/main/dev/portalix/mixin/world/snapshot/PortalLocalChunkSnapshotMixin.java

@@ -1,0 +1,1 @@
+../../../../../../../../../1.21.1/common/client/dev/portalix/client/mixin/world/snapshot/PortalLocalPacketEncoderMixin.java

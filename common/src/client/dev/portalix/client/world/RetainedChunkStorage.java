@@ -27,6 +27,10 @@ public final class RetainedChunkStorage<T> {
     return (int) HashCommon.mix(key) & (capacity - 1);
   }
 
+  public synchronized boolean isEmpty() {
+    return size == 0;
+  }
+
   public T get(long key) {
     var table = buckets;
     for (var entry = table.get(bucket(key, table.length())); entry != null; entry = entry.next)

@@ -59,13 +59,15 @@ abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
       require = 1, allow = 1)
   private Object portalix$place(AtomicReferenceArray<LevelChunk> slots, int index,
       Object value, Operation<Object> original) {
+    if (value == null) return original.call(slots, index, null);
     var chunk = (LevelChunk) value;
     var chunks = ((MinecraftPortalChunks.Access) this$0).portalix$chunks();
     var pos = chunk.getPos();
     if (portalix$inRange(pos.x(), pos.z())) {
       var displaced = slots.get(index);
       // A ring slot can still hold a delivered chunk from the previous center.
-      if (displaced != null) chunks.retain(displaced);
+      if (displaced == null || !chunks.hasRemoteView()) return original.call(slots, index, chunk);
+      chunks.retain(displaced);
       original.call(slots, index, chunk);
     } else {
       chunks.retain(chunk);
@@ -91,7 +93,7 @@ abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
       require = 1, allow = 1)
   private boolean portalix$loadedSection(ClientChunkCache.Storage storage, int x, int z,
       Operation<Boolean> original) {
-    return this$0.getChunk(x, z, false) != null;
+    return original.call(storage, x, z) || this$0.getChunk(x, z, false) != null;
   }
 
   @WrapOperation(

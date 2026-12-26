@@ -1,1 +1,0 @@
-../../../../../../../../26.1.2/common/main/dev/portalix/mixin/world/snapshot/PortalStateCodecMixin.java

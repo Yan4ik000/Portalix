@@ -1,0 +1,1 @@
+../../../../../../../../1.21.1/common/client/dev/portalix/client/world/snapshot/StateCodecAccess.java

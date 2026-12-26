@@ -1,0 +1,1 @@
+../../../../../../../../1.21.11/common/client/dev/portalix/client/world/snapshot/PaletteSnapshot.java

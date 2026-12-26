@@ -1,69 +1,54 @@
 package dev.portalix.client.mixin.world;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Share;
-import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
-import dev.portalix.world.snapshot.SectionLightUpdates;
-import java.util.Deque;
+import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
+import dev.portalix.client.world.SectionLightUpdates;
+import dev.portalix.portal.PortalTopology;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.core.SectionPos;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientLevel.class)
 abstract class PortalLightUpdatesMixin {
   @Shadow @Final private LevelRenderer levelRenderer;
-  @Unique private final SectionLightUpdates portalix$dirtyLightSections = new SectionLightUpdates();
-  @Unique private boolean portalix$batchingLight;
+  @Unique private @Nullable SectionLightUpdates portalix$lightUpdates;
 
   @WrapMethod(method = "pollLightUpdates")
   private void portalix$lightBatch(Operation<Void> original) {
-    portalix$batchingLight = true;
+    var level = (ClientLevel) (Object) this;
+    if (portalix$lightUpdates != null || PortalTopology.links(level).isEmpty()) {
+      original.call();
+      return;
+    }
+    var chunks = ((MinecraftPortalChunks.Access) level.getChunkSource()).portalix$chunks();
+    var updates = chunks.remoteLightUpdates();
+    portalix$lightUpdates = updates;
     try {
       original.call();
     } finally {
-      portalix$batchingLight = false;
-      for (long section : portalix$dirtyLightSections)
-        levelRenderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
-      portalix$dirtyLightSections.clear();
+      portalix$lightUpdates = null;
+      if (updates != null) updates.drain(levelRenderer::setSectionDirty);
     }
   }
 
-  @Inject(method = "setSectionDirtyWithNeighbors", at = @At("HEAD"), cancellable = true)
-  private void portalix$mergeLightNeighbors(int x, int y, int z, CallbackInfo ci) {
-    if (!portalix$batchingLight) return;
-    portalix$dirtyLightSections.addNeighbors(SectionPos.asLong(x, y, z));
-    ci.cancel();
+  @WrapWithCondition(method = "setSectionDirtyWithNeighbors", at = @At(value = "INVOKE",
+      target = "Lnet/minecraft/client/renderer/LevelRenderer;setSectionDirtyWithNeighbors(III)V"))
+  private boolean portalix$mergeLightNeighbors(LevelRenderer renderer, int x, int y, int z) {
+    return portalix$lightUpdates == null
+        || !portalix$lightUpdates.collect(x - 1, y - 1, z - 1, x + 1, y + 1, z + 1);
   }
 
-  @ModifyExpressionValue(
-      method = "pollLightUpdates",
-      at = @At(value = "INVOKE", target = "Ljava/util/Deque;size()I"),
-      allow = 1)
-  private int portalix$lightBudget(int queued, @Share("remaining") LocalIntRef remaining) {
-    remaining.set(Math.max(10, queued / 10));
-    return queued;
-  }
-
-  @WrapOperation(
-      method = "pollLightUpdates",
-      at = @At(value = "INVOKE", target = "Ljava/util/Deque;poll()Ljava/lang/Object;"),
-      allow = 1)
-  private Object portalix$continuousLighting(
-      Deque<Runnable> queue,
-      Operation<Object> original,
-      @Share("remaining") LocalIntRef remaining) {
-    if (remaining.get() == 0) return null;
-    remaining.set(remaining.get() - 1);
-    return original.call(queue);
+  // Keep the regular per-frame budget when a remote view pushes the queue past the drain threshold.
+  @ModifyExpressionValue(method = "pollLightUpdates", at = @At(value = "CONSTANT", args = "intValue=1000"))
+  private int portalix$drainThreshold(int threshold) {
+    return portalix$lightUpdates == null ? threshold : Integer.MAX_VALUE;
   }
 }

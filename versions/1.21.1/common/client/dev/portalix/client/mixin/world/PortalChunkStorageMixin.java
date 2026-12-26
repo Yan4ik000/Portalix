@@ -60,7 +60,13 @@ abstract class PortalChunkStorageMixin implements PortalChunkStorageAccess {
     if (portalix$inRange(ChunkPositions.x(pos), ChunkPositions.z(pos))) {
       var displaced = slots.get(index);
       // A ring slot can still hold a delivered chunk from the previous center.
-      if (displaced != null) chunks.retain(displaced);
+      if (displaced != null) {
+        if (!chunks.hasRemoteView()) {
+          chunks.removed(displaced.getPos());
+          return original.call(slots, index, chunk);
+        }
+        chunks.retain(displaced);
+      }
       original.call(slots, index, chunk);
     } else {
       chunks.retain(chunk);
