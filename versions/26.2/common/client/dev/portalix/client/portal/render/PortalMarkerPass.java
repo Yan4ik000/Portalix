@@ -11,6 +11,7 @@ import dev.portalix.client.platform.ClientPlatform;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
 
 final class PortalMarkerPass {
   static final RenderPipeline PIPELINE =
@@ -25,6 +26,10 @@ final class PortalMarkerPass {
           .build();
 
   private PortalMarkerPass() {}
+
+  static RenderSetup.RenderSetupBuilder setup() {
+    return RenderSetup.builder(PIPELINE);
+  }
 
   static void submit(OrderedSubmitNodeCollector collector, PortalMarker marker) {
     ClientPlatform.INSTANCE.submit(collector, ClientPlatform.Phase.SOLID,

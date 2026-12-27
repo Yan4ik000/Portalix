@@ -2,7 +2,9 @@ package dev.portalix.client.gun.render;
 
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.config.PortalixClientSettings;
+import dev.portalix.client.particle.ParticleCollector;
 import dev.portalix.client.platform.ClientPlatform;
+import dev.portalix.client.portal.PortalCollector;
 import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.client.render.ParticleView;
 import dev.portalix.gun.GunPermissions;
@@ -29,8 +31,8 @@ public final class GunRenderEvents {
         new Vec3(camera.orientation.transform(new Vector3f(0, 1, 0))),
         sceneCamera != null && sceneCamera.cullFrustum != null
             ? sceneCamera.cullFrustum::isVisible : bounds -> true);
-    PortalixClient.portals().submit(view, collector);
-    PortalixClient.shotEffects().submit(view, collector.order(0));
+    PortalixClient.portals().submit(view, new PortalCollector(collector));
+    PortalixClient.shotEffects().submit(view, new ParticleCollector(collector.order(0)));
   }
 
   public static void renderCrosshair(GuiGraphics graphics) {

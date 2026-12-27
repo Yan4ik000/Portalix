@@ -1,13 +1,14 @@
 package dev.portalix.client.portal.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.portalix.PortalixMod;
 import dev.portalix.TestLevel;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.client.particle.PortalParticleMesh.Batch;
 import dev.portalix.client.particle.PortalParticleMesh.Extent;
+import dev.portalix.client.particle.ParticleTexture;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
@@ -23,6 +24,38 @@ class PortalScreenRegionTest {
     return new PortalEndpoint(TestLevel.DIMENSION, center, normal, up, 1, 2);
   }
 
+  @Test void coveredOpeningHidesEveryScenePixelEvenWithCustomNoise() {
+    var animation = new PortalOpeningAnimation(0, false);
+    animation.link(true, .05);
+    assertTrue(animation.coversView(.15));
+    assertFalse(animation.coversView(.5));
+    // The centre has the weakest rim. Check both ends of the noise range
+    // and the fade between them against the blend in portal_surface.glsl.
+    for (int step = 50; step <= 500; step++) {
+      double time = step / 1000.0;
+      if (!animation.coversView(time)) continue;
+      float radius = PortalOpeningAnimation.apertureScale(animation.openingProgress(time));
+      double opacity = animation.unlinkedOpacity(time);
+      double rim = Math.max(0, 1 - radius / .3) * Math.max(opacity, Math.min(1, 2.5 * Math.sqrt(radius)));
+      for (int green = 0; green <= 255; green++) {
+        double noise = green / 255.0;
+        double edge = 1 - smoothstep((noise - rim + .875) / 1.75);
+        double fade = 1 - smoothstep((1 - opacity) / Math.max(1.0e-30, noise));
+        assertTrue(1.5 * (rim * edge + fade) >= 1);
+      }
+    }
+
+    var existing = new PortalOpeningAnimation(0, false);
+    existing.link(true, 1);
+    assertTrue(existing.coversView(1));
+    assertFalse(existing.coversView(1.01));
+  }
+
+  private static double smoothstep(double t) {
+    t = Math.clamp(t, 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
   @Test void deferredGeometrySurvivesPreparingAnotherSurface() {
     var surfaces = new PortalSurfaceMesh();
     var projection = new Matrix4f().perspective(1.1F, 1, .05F, 128);
@@ -36,7 +69,7 @@ class PortalScreenRegionTest {
 
   @Test void croppedParticleBatchesKeepCrossingQuadsAndDrawOrder() {
     var surfaces = new PortalSurfaceMesh();
-    var texture = PortalixMod.id("test");
+    var texture = ParticleTexture.portalix("test");
     var wide = new Batch(texture, false, false, List.of(), new Extent(1, .1F, 0), null);
     var small = new Batch(texture, false, false, List.of(), new Extent(.1F, .1F, 0), null);
     var tall = new Batch(texture, false, false, List.of(), new Extent(.1F, 1, 0), null);

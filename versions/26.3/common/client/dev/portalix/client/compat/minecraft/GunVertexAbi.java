@@ -1,42 +1,42 @@
 package dev.portalix.client.compat.minecraft;
 
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+import dev.portalix.client.compat.minecraft.GunVertexFormat.Layout;
 import java.nio.ByteBuffer;
 
 public final class GunVertexAbi {
-  public static final VertexFormat FORMAT = VertexFormat.builder(0)
+  public static final Layout FORMAT = GunVertexFormat.layout(GunVertexFormat.builder()
       .addAttribute("Position", GpuFormat.RGB32_FLOAT)
       .addAttribute("Color", GpuFormat.RGBA8_UNORM)
       .addAttribute("UV0", GpuFormat.RG32_FLOAT)
       .addAttribute("UV1", GpuFormat.RG16_SINT)
       .addAttribute("Normal", GpuFormat.RGBA8_SNORM)
-      .build();
+      .build());
 
   private GunVertexAbi() {}
 
-  public static boolean mutableAttributes(VertexFormat format) {
-    var light = format.getElement("UV2");
-    var entity = format.getElement("iris_Entity");
-    validate(format, light, GpuFormat.RG16_SINT);
-    validate(format, entity, GpuFormat.RGBA16_UINT);
-    return light != null || entity != null;
+  public static boolean mutableAttributes(Layout format) {
+    boolean light = validate(format, "UV2", GpuFormat.RG16_SINT);
+    boolean entity = validate(format, "iris_Entity", GpuFormat.RGBA16_UINT);
+    return light || entity;
   }
 
-  private static void validate(VertexFormat format, VertexFormatElement element, GpuFormat expected) {
-    if (element != null && (element.format() != expected || element.offset() < 0
+  private static boolean validate(Layout format, String name, GpuFormat expected) {
+    var element = format.vertex().getElement(name);
+    if (element == null) return false;
+    if (element.format() != expected || element.offset() < 0
         || element.offset() % Short.BYTES != 0
-        || element.offset() > format.getVertexSize() - expected.blockSize())) {
+        || element.offset() > format.getVertexSize() - expected.blockSize()) {
       throw new IllegalArgumentException("Unsupported gun vertex attribute " + element
           + "; expected " + expected + " within vertex stride " + format.getVertexSize());
     }
+    return true;
   }
 
-  public static boolean update(ByteBuffer encoded, VertexFormat format,
+  public static boolean update(ByteBuffer encoded, Layout format,
       int light, int nextLight, long context, long nextContext) {
-    var lightElement = light != nextLight ? format.getElement("UV2") : null;
-    var entityElement = context != nextContext ? format.getElement("iris_Entity") : null;
+    var lightElement = light != nextLight ? format.vertex().getElement("UV2") : null;
+    var entityElement = context != nextContext ? format.vertex().getElement("iris_Entity") : null;
     if (lightElement == null && entityElement == null) return false;
     for (int vertex = 0; vertex < encoded.remaining(); vertex += format.getVertexSize()) {
       if (lightElement != null) {

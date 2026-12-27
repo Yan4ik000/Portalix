@@ -33,6 +33,14 @@ public final class PortalOpeningAnimation {
     return smooth * smooth;
   }
 
+  public boolean coversView(double time) {
+    float opacity = unlinkedOpacity(time);
+    // Inside this small aperture portalRim's radial factor is at least .75.
+    // For average noise <= .2 that term alone saturates the mix. Above .2
+    // the link fade contributes at least .5, so the view is still invisible.
+    return opacity == 1 || opacity >= .9F && apertureScale(openingProgress(time)) <= .05F;
+  }
+
   public float unlinkedOpacity(double time) {
     return linked ? (float) Math.clamp(1 - (time - linkedAt) / LINK_SECONDS, 0, 1) : 1;
   }

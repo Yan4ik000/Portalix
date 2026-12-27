@@ -10,15 +10,17 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
 public record PortalMarker(PortalEndpoint endpoint, Vec3 camera, ResourceLocation texture) {
-  public static ResourceLocation texture(PortalGunVariant variant, boolean secondary) {
-    return PortalixMod.id("textures/portals/markers/" + variant.palette()
-        + (secondary ? "_secondary.png" : "_primary.png"));
+  public record Texture(ResourceLocation id) {}
+
+  public static Texture texture(PortalGunVariant variant, boolean secondary) {
+    return new Texture(PortalixMod.id("textures/portals/markers/" + variant.palette()
+        + (secondary ? "_secondary.png" : "_primary.png")));
   }
 
   public static void submit(PortalRenderQueue collector, PortalEndpoint endpoint,
-      ResourceLocation texture, Vec3 camera) {
+      Texture texture, Vec3 camera) {
     if (!IrisShaders.shadowPass())
-      PortalMarkerPass.submit(collector, new PortalMarker(endpoint, camera, texture));
+      PortalMarkerPass.submit(collector, new PortalMarker(endpoint, camera, texture.id()));
   }
 
   void draw(VertexConsumer vertices) {

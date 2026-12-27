@@ -55,6 +55,10 @@ public final class GunMaterialTypes {
 
   private GunMaterialTypes() {}
 
+  public static RenderPipeline hudTexture() {
+    return RenderPipelines.GUI_TEXTURED;
+  }
+
   static RenderType world(Identifier texture) {
     return worlds.computeIfAbsent(
         texture,
@@ -122,9 +126,5 @@ public final class GunMaterialTypes {
     emissiveTypes.clear();
     additiveTypes.clear();
     indicators.clear();
-  }
-
-  public static RenderPipeline hudTexture() {
-    return RenderPipelines.GUI_TEXTURED;
   }
 }

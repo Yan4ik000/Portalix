@@ -102,6 +102,7 @@
   "gun.GunGameModeAccessor",
   "gun.GunHotbarMixin",
   "gun.PlayerGunPoseMixin",
+  "gun.PlayerGunArmMixin",
   "carry.HeldEntityMixin",
   "carry.HeldLivingAnimationMixin",
   "carry.HeldItemMixin",

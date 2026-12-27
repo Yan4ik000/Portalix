@@ -7,6 +7,7 @@ import dev.portalix.client.gun.animation.GunAnimator;
 import dev.portalix.client.gun.model.GunModels;
 import dev.portalix.client.gun.model.GunPose;
 import dev.portalix.client.particle.CarryParticleRenderer;
+import dev.portalix.client.particle.ParticleCollector;
 import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.item.PortalGunVariant;
@@ -32,30 +33,12 @@ public final class PortalGunItemRenderer implements PortalGunItemSubmission {
       boolean left,
       ItemStack stack) {
     try (var ignored = IrisDrawContext.forItem(stack.getItem())) {
-      PortalGunVariant variant = PortalGunVariant.of(stack);
       var gun = PortalGunIdentity.get(stack);
       var animation = PortalixClient.localAnimation();
       animation.synchronizePortals(
           PortalixClient.portals().activeMask(gun),
           PortalixClient.portals().secondaryActive(gun));
-      float[] sample = animation.sample(partial);
-      Matrix4f[] matrices = GunModels.view().skinMatrices(sample);
-      pose.pushPose();
-      GunModels.view().applyPresentation(GunPose.HAND, pose, left);
-      Minecraft mc = Minecraft.getInstance();
-      if (mc.player != null) {
-        float time = mc.player.tickCount + partial;
-        double speed = Math.min(mc.player.getDeltaMovement().horizontalDistance() * 4.0, 1.0);
-        pose.translate(
-            Math.sin(time * 0.4) * speed * 0.07, Math.sin(time * 0.8) * speed * 0.045, 0.0);
-      }
-
-      var indicator = GunGlowRenderer.light(GunMoisture.dryingSince(stack), mc.level.getGameTime(),
-          variant, animation.hasEnergy(), animation.orange());
-      GunModels.view().submitAnimated(pose, collector, sample, matrices, light, variant, indicator.surface());
-      GunGlowRenderer.submit(GunModels.view(), matrices, pose, collector, indicator);
-      CarryParticleRenderer.hand(GunModels.view(), matrices, pose, collector, partial);
-      pose.popPose();
+      GunHandRenderer.submit(pose, new ParticleCollector(collector), light, partial, left, stack, animation);
     }
   }
 
@@ -64,38 +47,28 @@ public final class PortalGunItemRenderer implements PortalGunItemSubmission {
       Argument argument, ItemDisplayContext context, PoseStack pose,
       SubmitNodeCollector collector, int light) {
     try (var ignored = IrisDrawContext.forItem(argument.item())) {
+      var model = GunModels.world();
+      Matrix4f[] matrices = model.idleMatrices();
       pose.pushPose();
       if (context != ItemDisplayContext.THIRD_PERSON_LEFT_HAND
           && context != ItemDisplayContext.THIRD_PERSON_RIGHT_HAND) {
-        GunModels.world()
-            .applyPresentation(
-                context == ItemDisplayContext.GUI
-                    ? GunPose.ICON
-                    : (context == ItemDisplayContext.GROUND ? GunPose.GROUND : GunPose.ITEM),
-                pose,
-                false);
-        Matrix4f[] matrices = GunModels.world().idleMatrices();
-        GunModels.world()
-            .submit(
-                pose,
-                collector,
-                matrices,
-                light,
-                context == ItemDisplayContext.GUI,
-                argument.variant(),
-                0);
+        boolean icon = context == ItemDisplayContext.GUI;
+        model.applyPresentation(
+            icon ? GunPose.ICON : (context == ItemDisplayContext.GROUND ? GunPose.GROUND : GunPose.ITEM),
+            pose, false);
+        model.renderer().submit(pose, collector, matrices, light, icon, argument.variant(), argument.potato(), 0);
       } else {
         GunAnimator animation = PortalixClient.animation(argument.playerId());
-        Matrix4f[] matrices = GunModels.world().idleMatrices();
-        Vector3f grip = GunModels.world().grip(matrices);
-        GunModels.world().applyPresentation(GunPose.WORLD_HAND, pose, context.leftHand());
-        GunModels.world().alignGrip(pose, grip);
+        Vector3f grip = model.grip(matrices);
+        model.applyPresentation(GunPose.WORLD_HAND, pose, context.leftHand());
+        model.alignGrip(pose, grip);
         var indicator = GunGlowRenderer.light(argument.dryingSince(), Minecraft.getInstance().level.getGameTime(),
             argument.variant(), animation.hasEnergy(), animation.orange());
-        GunModels.world().submit(pose, collector, matrices, light, false, argument.variant(), indicator.surface());
-        GunGlowRenderer.submit(GunModels.world(), matrices, pose, collector, indicator);
-        CarryParticleRenderer.world(
-            argument.playerId(), GunModels.world(), matrices, pose, collector);
+        model.renderer().submit(pose, collector, matrices, light, false,
+            argument.variant(), argument.potato(), indicator.surface());
+        var particles = new ParticleCollector(collector);
+        GunGlowRenderer.submit(model, matrices, pose, particles, indicator);
+        CarryParticleRenderer.world(argument.playerId(), model, matrices, pose, particles);
       }
 
       pose.popPose();
@@ -104,14 +77,18 @@ public final class PortalGunItemRenderer implements PortalGunItemSubmission {
 
   @Override
   public void getExtents(Consumer<Vector3fc> out) {
-    GunModels.world().getExtents(out);
+    GunModels.world().bounds().getExtents(out);
   }
 
   @Override
   public Argument extractArgument(ItemStack stack) {
-    return new Argument(ItemDisplayContext.NONE, -1, PortalGunVariant.of(stack), stack.getItem(), GunMoisture.dryingSince(stack));
+    return new Argument(ItemDisplayContext.NONE, -1, stack);
   }
 
   public record Argument(
-      ItemDisplayContext context, int playerId, PortalGunVariant variant, Item item, long dryingSince) {}
+      ItemDisplayContext context, int playerId, PortalGunVariant variant, boolean potato, Item item, long dryingSince) {
+    public Argument(ItemDisplayContext context, int playerId, ItemStack stack) {
+      this(context, playerId, PortalGunVariant.of(stack), PortalGunVariant.of(stack).potato(), stack.getItem(), GunMoisture.dryingSince(stack));
+    }
+  }
 }

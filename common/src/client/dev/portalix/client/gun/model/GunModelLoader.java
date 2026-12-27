@@ -8,14 +8,17 @@ import dev.portalix.client.gun.model.GunModelAsset.Group;
 import dev.portalix.client.gun.model.GunModelAsset.MaterialMode;
 import dev.portalix.gun.GunMuzzle;
 import dev.portalix.resource.ModAssetLoader;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -26,6 +29,7 @@ import org.joml.Vector3f;
 
 final class GunModelLoader {
   private static final int MESH_MAGIC = 0x50474d32;
+  private static final int VERTEX_SIZE = 14;
   private static final JsonObject PRESENTATION_METADATA =
       ModAssetLoader.json("/assets/portalix/meshes/presentation.json");
 
@@ -108,13 +112,7 @@ final class GunModelLoader {
 
       for (int i = 0; i < groupCount; i++) {
         String material = readString(in);
-        float[] vertices = new float[count(in, 300000, "vertices") * 14];
-
-        for (int j = 0; j < vertices.length; j++) {
-          vertices[j] = finite(in);
-        }
-
-        meshGroups.add(new MeshGroup(material, vertices));
+        readQuads(in, material, bones, meshGroups);
       }
 
       int animations = count(in, 128, "animations");
@@ -167,30 +165,6 @@ final class GunModelLoader {
       for (Entry<String, float[][]> entry : clips.entrySet()) {
         if (entry.getValue().length == 0) {
           throw new IOException("Empty animation " + entry.getKey());
-        }
-      }
-
-      for (MeshGroup group : meshGroups) {
-        if (group.vertices().length % 42 != 0) {
-          throw new IOException("Incomplete triangle " + group.material());
-        }
-
-        for (int i = 0; i < group.vertices().length; i += 14) {
-          float weights = 0.0F;
-
-          for (int j = 8; j < 14; j += 2) {
-            float bone = group.vertices()[i + j];
-            float weight = group.vertices()[i + j + 1];
-            if (bone != (int) bone || bone < 0.0F || bone >= bones || weight < 0.0F) {
-              throw new IOException("Invalid vertex skin");
-            }
-
-            weights += weight;
-          }
-
-          if (Math.abs(weights - 1.0F) > 0.001) {
-            throw new IOException("Invalid vertex weight sum");
-          }
         }
       }
     } catch (IOException | RuntimeException e) {
@@ -251,7 +225,7 @@ final class GunModelLoader {
         String texture = description.has("texture")
             ? description.get("texture").getAsString()
             : group.material().toLowerCase(Locale.ROOT);
-        groups.add(new Group(group.material(), texture, mode, group.vertices()));
+        groups.add(new Group(group.material(), texture, mode, group.bone(), group.vertices()));
       }
     } catch (IOException | RuntimeException e) {
       throw new IllegalStateException("Cannot load Portalix " + kind + " metadata", e);
@@ -311,7 +285,52 @@ final class GunModelLoader {
     return new Matrix4f[] {right, left};
   }
 
-  private record MeshGroup(String material, float[] vertices) {}
+  private static void readQuads(DataInputStream in, String material, int bones, List<MeshGroup> groups)
+      throws IOException {
+    int count = count(in, 300000, "vertices");
+    if (count == 0 || count % 6 != 0) throw new IOException("Incomplete quad " + material);
+
+    Map<Integer, FloatArrayList> parts = new LinkedHashMap<>();
+    float[] face = new float[6 * VERTEX_SIZE];
+    for (int i = 0; i < count; i += 6) {
+      for (int j = 0; j < face.length; j++) face[j] = finite(in);
+      // PGM2 stores ABC, ACD. Compare all attributes so a UV or skin seam is never lost.
+      if (!sameCorner(face, 0, 3) || !sameCorner(face, 2, 4))
+        throw new IOException("Mismatched quad corners " + material);
+
+      System.arraycopy(face, 5 * VERTEX_SIZE, face, 3 * VERTEX_SIZE, VERTEX_SIZE);
+      int bone = rigidBone(face, 0, bones);
+      for (int corner = 1; corner < 4; corner++) {
+        if (rigidBone(face, corner * VERTEX_SIZE, bones) != bone) bone = -1;
+      }
+      var part = parts.computeIfAbsent(bone, ignored -> new FloatArrayList());
+      part.addElements(part.size(), face, 0, 4 * VERTEX_SIZE);
+    }
+    parts.forEach((bone, part) -> groups.add(new MeshGroup(material, bone, part.toFloatArray())));
+  }
+
+  private static boolean sameCorner(float[] face, int a, int b) {
+    return Arrays.equals(face, a * VERTEX_SIZE, (a + 1) * VERTEX_SIZE,
+        face, b * VERTEX_SIZE, (b + 1) * VERTEX_SIZE);
+  }
+
+  private static int rigidBone(float[] face, int offset, int bones) throws IOException {
+    int rigid = -1;
+    float weights = 0;
+    for (int j = 8; j < VERTEX_SIZE; j += 2) {
+      float bone = face[offset + j];
+      float weight = face[offset + j + 1];
+      if (bone != (int) bone || bone < 0 || bone >= bones || weight < 0)
+        throw new IOException("Invalid vertex skin");
+      if (weight == 0) continue;
+      rigid = weights == 0 && weight == 1 ? (int) bone : -1;
+      weights += weight;
+    }
+    if (Math.abs(weights - 1) > 0.001) throw new IOException("Invalid vertex weight sum");
+    return rigid;
+  }
+
+  private record MeshGroup(String material, int bone, float[] vertices) {}
 
   private static String readString(DataInputStream in) throws IOException {
     int length = count(in, 4096, "string bytes");

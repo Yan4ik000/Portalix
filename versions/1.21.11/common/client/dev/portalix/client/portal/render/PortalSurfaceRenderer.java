@@ -416,7 +416,7 @@ public final class PortalSurfaceRenderer {
                   PortalSurfaceMesh.particleTextureTransform(
                       basis, plane, submit.open, submit.active, tintedRim, MinecraftRenderAccess.zeroToOneDepth()));
       for (var batch : batches) {
-        var texture = client.getTextureManager().getTexture(batch.texture());
+        var texture = client.getTextureManager().getTexture(batch.texture().id());
         List<PortalDraw.Texture> bindings = new ArrayList<>();
         bindings.add(
             new PortalDraw.Texture(

@@ -1,8 +1,12 @@
 package dev.portalix.client.gun.render;
 
 import dev.portalix.client.PortalixClient;
+import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.config.PortalixClientSettings;
+import dev.portalix.client.gun.model.GunModels;
+import dev.portalix.client.particle.ParticleCollector;
 import dev.portalix.client.platform.ClientPlatform;
+import dev.portalix.client.portal.PortalCollector;
 import dev.portalix.client.render.ParticleView;
 import dev.portalix.client.render.PortalRenderQueue;
 import dev.portalix.gun.GunPermissions;
@@ -27,8 +31,8 @@ public final class GunRenderEvents {
         new Vec3(camera.rotation().transform(new Vector3f(1, 0, 0))),
         new Vec3(camera.rotation().transform(new Vector3f(0, 1, 0))),
         frustum == null ? bounds -> true : frustum::isVisible);
-    PortalixClient.portals().submit(view, collector);
-    PortalixClient.shotEffects().submit(view, collector);
+    PortalixClient.portals().submit(view, new PortalCollector(collector));
+    PortalixClient.shotEffects().submit(view, new ParticleCollector(collector));
     return collector;
   }
 

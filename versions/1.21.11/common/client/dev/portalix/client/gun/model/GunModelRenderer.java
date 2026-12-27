@@ -9,20 +9,18 @@ import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.MinecraftItemRendering;
 import dev.portalix.client.platform.ClientPlatform;
 import dev.portalix.item.PortalGunVariant;
-import java.util.ArrayList;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 
-final class GunModelRenderer {
+public final class GunModelRenderer {
   private static final String TEXTURE_DIRECTORY = "textures/model/";
   private final Matrix4f rigidTransform = new Matrix4f();
   private final List<PreparedGroup> groups;
@@ -32,13 +30,13 @@ final class GunModelRenderer {
 
   GunModelRenderer(GunModel model, List<GunModelAsset.Group> sourceGroups) {
     this.model = model;
-    this.groups = sourceGroups.stream().flatMap(group -> prepare(group).stream()).toList();
+    this.groups = sourceGroups.stream().map(PreparedGroup::new).toList();
     this.world = model.world;
     // Pipeline registration runs before TextureManager is available during client initialization.
     for (PreparedGroup group : groups) {
-      GunMeshFeatureRenderer.pipeline(group.createPass(0, true, world, group.baseTexture).pipeline());
+      GunMeshFeatureRenderer.preload(group.createPass(0, true, world, group.baseTexture));
       for (int pass = 0; pass < group.passCount(); pass++) {
-        GunMeshFeatureRenderer.pipeline(group.createPass(pass, false, world, group.baseTexture).pipeline());
+        GunMeshFeatureRenderer.preload(group.createPass(pass, false, world, group.baseTexture));
       }
     }
   }
@@ -50,7 +48,7 @@ final class GunModelRenderer {
       group.gpu.upload(vertices);
       group.mirroredGpu.upload(vertices);
       for (PortalGunVariant variant : PortalGunVariant.values()) {
-        if (!group.visible(variant)) continue;
+        if (group.requiresPotato && variant != PortalGunVariant.STANDARD) continue;
         for (int pass = 0; pass < group.passCount(); pass++) {
           textures.getTexture(group.textureForPass(pass, variant));
           group.pass(pass, false, world, variant);
@@ -66,27 +64,26 @@ final class GunModelRenderer {
 
   void warmupActiveShaders(Matrix4f[] matrices) {
     if (!IrisShaders.active()) return;
-    for (PreparedGroup group : groups) {
-      var vertices = group.bone >= 0 ? group.rigidVertices : skin(group.skinnedGroup, matrices);
-      for (int pass = 0; pass < group.passCount(); pass++) {
-        var type = group.pass(pass, false, world, PortalGunVariant.STANDARD);
-        group.gpu.upload(vertices, type);
-        group.mirroredGpu.upload(vertices, type);
+    try (var shaders = new GunShaderWarmup()) {
+      for (var group : groups) {
+        var vertices = group.bone >= 0 ? group.rigidVertices : skin(group.skinnedGroup, matrices);
+        shaders.upload(group, vertices, world);
       }
     }
   }
 
   public void submit(
       PoseStack pose,
-      SubmitNodeCollector collector,
+      OrderedSubmitNodeCollector collector,
       Matrix4f[] matrices,
       int light,
       boolean icon,
       PortalGunVariant variant,
+      boolean potato,
       int indicator) {
     var shaders = IrisDrawContext.capture();
     for (PreparedGroup prepared : this.groups) {
-      if (!prepared.visible(variant)) continue;
+      if (prepared.requiresPotato && !potato) continue;
       pose.pushPose();
       if (prepared.bone >= 0) {
         rigidTransform.set(AXIS_TO_MODEL).mul(matrices[prepared.bone]).mul(AXIS_TO_MODEL);
@@ -130,49 +127,14 @@ final class GunModelRenderer {
     }
   }
 
-  private static List<PreparedGroup> prepare(GunModelAsset.Group group) {
-
-    Map<Integer, List<Integer>> triangles = new LinkedHashMap<>();
-    float[] source = group.vertices();
-    for (int tri = 0; tri < source.length; tri += 42) {
-      int bone = rigidBone(source, tri);
-      if (bone != rigidBone(source, tri + 14) || bone != rigidBone(source, tri + 28)) bone = -1;
-      triangles.computeIfAbsent(bone, ignored -> new ArrayList<>()).add(tri);
-    }
-    List<PreparedGroup> prepared = new ArrayList<>(triangles.size());
-    for (var entry : triangles.entrySet()) {
-      float[] vertices = new float[entry.getValue().size() * 42];
-      int offset = 0;
-      for (int tri : entry.getValue()) {
-        System.arraycopy(source, tri, vertices, offset, 42);
-        offset += 42;
-      }
-      prepared.add(new PreparedGroup(
-          new GunModelAsset.Group(group.material(), group.texture(), group.mode(), vertices),
-          entry.getKey()));
-    }
-    return prepared;
-  }
-
-  private static int rigidBone(float[] vertices, int offset) {
-    int bone = -1;
-    for (int j = 8; j < 14; j += 2) {
-      float weight = vertices[offset + j + 1];
-      if (weight == 0) continue;
-      if (weight != 1 || bone >= 0) return -1;
-      bone = (int) vertices[offset + j];
-    }
-    return bone;
-  }
-
-  private static final class PreparedGroup {
+  static final class PreparedGroup {
     final GunModelAsset.Group skinnedGroup;
     final String skinTexture;
     final GunModelAsset.MaterialMode mode;
     final Identifier baseTexture;
     final int bone;
     final boolean requiresPotato;
-    final GunMeshFeatureRenderer.Vertices rigidVertices;
+    final GunMeshVertices rigidVertices;
     final RenderType[] passes = new RenderType[PortalGunVariant.values().length * 4];
     final GunMeshFeatureRenderer.Geometry gpu = new GunMeshFeatureRenderer.Geometry(false);
     final GunMeshFeatureRenderer.Geometry mirroredGpu = new GunMeshFeatureRenderer.Geometry(true);
@@ -181,7 +143,8 @@ final class GunModelRenderer {
       return mirrored ? mirroredGpu : gpu;
     }
 
-    PreparedGroup(GunModelAsset.Group group, int bone) {
+    PreparedGroup(GunModelAsset.Group group) {
+      this.bone = group.bone();
       this.skinnedGroup = bone < 0 ? group : null;
       String material = group.material();
       String textureName = group.texture();
@@ -189,10 +152,9 @@ final class GunModelRenderer {
           material.equals("v_portal_gun") || material.equals("w_portal_gun") ? textureName : null;
       this.mode = group.mode();
       this.baseTexture = PortalixMod.id(TEXTURE_DIRECTORY + textureName + ".png");
-      this.bone = bone;
       this.requiresPotato = material.toLowerCase(Locale.ROOT).contains("potat");
       if (bone >= 0) {
-        rigidVertices = new GunMeshFeatureRenderer.Vertices(new float[group.vertices().length / 14 * 8]);
+        rigidVertices = new GunMeshVertices(group);
         Matrix4f[] identity = new Matrix4f[bone + 1];
         identity[bone] = new Matrix4f();
         GunVertexSkinning.skin(group.vertices(), identity, rigidVertices.values);
@@ -207,10 +169,6 @@ final class GunModelRenderer {
 
     int passCount() {
       return mode == GunModelAsset.MaterialMode.SELF_ILLUMINATED ? 2 : 1;
-    }
-
-    boolean visible(PortalGunVariant variant) {
-      return !requiresPotato || variant.potato();
     }
 
     Identifier textureForPass(int index, PortalGunVariant variant) {
@@ -242,7 +200,7 @@ final class GunModelRenderer {
     }
   }
 
-  private GunMeshFeatureRenderer.Vertices skin(GunModelAsset.Group group, Matrix4f[] matrices) {
+  private GunMeshVertices skin(GunModelAsset.Group group, Matrix4f[] matrices) {
     SkinnedGroup result = this.skinned.computeIfAbsent(group, SkinnedGroup::new);
     long revision = this.model.revision(matrices);
     if (result.matrices != matrices || result.revision != revision) {
@@ -257,13 +215,13 @@ final class GunModelRenderer {
 
   private static final class SkinnedGroup {
     final GunVertexSkinning skinning;
-    final GunMeshFeatureRenderer.Vertices vertices;
+    final GunMeshVertices vertices;
     Matrix4f[] matrices;
     long revision = -1;
 
     SkinnedGroup(GunModelAsset.Group group) {
       this.skinning = new GunVertexSkinning(group.vertices());
-      this.vertices = new GunMeshFeatureRenderer.Vertices(new float[group.vertices().length / 14 * 8]);
+      this.vertices = new GunMeshVertices(group);
     }
   }
 }

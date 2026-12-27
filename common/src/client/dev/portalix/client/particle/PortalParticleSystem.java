@@ -36,6 +36,7 @@ public final class PortalParticleSystem {
     ParticleRandomTable.value(0);
     PortalNoiseField.sample(0, 0, 0);
     PortalShotParticleSystem.warmup();
+    GunIndicatorRenderer.warmup();
   }
 
   public PortalParticleSystem(PortalGunVariant variant, boolean orange, long identity, double age) {
@@ -101,6 +102,13 @@ public final class PortalParticleSystem {
 
   public void advance(double seconds) {
     if (!Float.isFinite(endcap) && seconds > warmup) {
+      collections.clear();
+      for (String root : roots) add(root, 0);
+      for (int i = 0; i < controls.length; i++) {
+        controls[i].zero();
+        rotations[i].identity();
+      }
+      initializeControls();
       warmStart(timeOffset + requestedTime + seconds);
       return;
     }
@@ -130,16 +138,9 @@ public final class PortalParticleSystem {
     long skippedSteps = Math.max(0, (long) Math.floor((age - warmup) / STEP));
     double duration = Math.max(0, age) - skippedSteps * (double) STEP;
 
-    collections.clear();
-    for (String root : roots) add(root, 0);
     clock = requestedTime = 0;
     timeOffset = skippedSteps * (double) STEP;
     revision++;
-    for (int i = 0; i < controls.length; i++) {
-      controls[i].zero();
-      rotations[i].identity();
-    }
-    initializeControls();
     if (skippedSteps > 0) {
       Map<Integer, Quaternionf> increments = new HashMap<>();
       for (Collection collection : collections)

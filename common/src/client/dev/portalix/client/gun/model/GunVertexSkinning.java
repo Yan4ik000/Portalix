@@ -16,7 +16,7 @@ final class GunVertexSkinning {
   GunVertexSkinning(float[] source) {
     this.source = source;
     firstCorner = new int[source.length / 14];
-    // The renderer needs triangle order even when adjacent faces share a weighted vertex.
+    // The renderer needs quad order even when adjacent faces share a weighted vertex.
     // Include UVs, normals and all bone weights so seams remain independent.
     var corners = new HashMap<Vertex, Integer>();
     for (int i = 0; i < firstCorner.length; i++) {

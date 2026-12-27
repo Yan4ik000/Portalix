@@ -15,11 +15,11 @@ layout(location = 2) in vec2 UV0;
 layout(location = 3) in ivec2 UV1;
 layout(location = 4) in vec3 Normal;
 
-#ifndef NO_OVERLAY
+#if !defined(NO_OVERLAY) && !defined(OIT_ALPHA_ONLY)
 uniform sampler2D Sampler1;
 #endif
 
-#ifndef EMISSIVE
+#if !defined(EMISSIVE) && !defined(OIT_ALPHA_ONLY)
 uniform sampler2D Sampler2;
 #endif
 
@@ -62,15 +62,13 @@ void main() {
     vertexColor = minecraft_mix_light(Light0_Direction, Light1_Direction, gunNormal, Color);
 #endif
 
-#ifndef EMISSIVE
+#if !defined(EMISSIVE) && !defined(OIT_ALPHA_ONLY)
     lightMapColor = sample_lightmap(Sampler2, ivec2(ModelOffset.xy));
 #endif
 
-#ifndef NO_OVERLAY
+#if !defined(NO_OVERLAY) && !defined(OIT_ALPHA_ONLY)
     overlayColor = texelFetch(Sampler1, UV1, 0);
 #endif
 
     texCoord0 = UV0;
-
-
 }

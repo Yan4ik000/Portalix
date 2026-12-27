@@ -1,5 +1,6 @@
 package dev.portalix.client.platform;
 
+import dev.portalix.client.render.PortalRenderQueue;
 import java.util.ServiceLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.resources.model.BakedModel;
@@ -31,6 +32,10 @@ public interface ClientPlatform {
   void registerKeyMapping(KeyMapping mapping);
 
   boolean canServerReceive(CustomPacketPayload.Type<?> type);
+
+  default void submit(PortalRenderQueue collector, Phase phase, PortalRenderQueue.Submission node) {
+    collector.submit(phase, node);
+  }
 
   void registerRenderEvents();
 

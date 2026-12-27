@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import dev.portalix.client.compat.TerrainIntegration;
 import dev.portalix.client.compat.iris.IrisEffectTarget;
-import dev.portalix.client.gun.model.GunMeshFeatureRenderer;
+import dev.portalix.client.gun.model.GunMeshMaterials;
 import dev.portalix.client.portal.clip.PortalClipPipelineCache;
 import dev.portalix.client.render.ParticleRenderTypes;
 import java.util.ArrayList;
@@ -42,7 +42,7 @@ abstract class PortalClipPrecompileMixin {
         pipelines.add(set.transmittancePipeline());
         pipelines.add(set.accumulatePipeline());
       };
-      GunMeshFeatureRenderer.visitOit(add);
+      GunMeshMaterials.visitOit(add);
       ParticleRenderTypes.visitOit(add);
     }
     // In 26.3 several item pipelines share a location. The registry keeps only

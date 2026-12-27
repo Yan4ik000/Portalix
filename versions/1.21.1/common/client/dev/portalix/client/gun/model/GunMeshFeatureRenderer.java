@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -39,7 +38,7 @@ final class GunMeshFeatureRenderer {
 
   private GunMeshFeatureRenderer() {}
 
-  record Submit(Matrix4f pose, GunMaterialTypes pass, Geometry geometry, Supplier<Vertices> vertices,
+  record Submit(Matrix4f pose, GunMaterialTypes pass, Geometry geometry, Supplier<GunMeshVertices> vertices,
       int light, GunModel.PoseLease lease, IrisDrawContext shaders, SurfaceLight surfaceLight)
       implements PortalRenderQueue.Submission {
     @Override
@@ -117,7 +116,7 @@ final class GunMeshFeatureRenderer {
     }
   }
 
-  private static void indicator(PortalDraw draw, Submit submit, int texture, Vertices vertices) {
+  private static void indicator(PortalDraw draw, Submit submit, int texture, GunMeshVertices vertices) {
     var light = submit.surfaceLight;
     int rgb = light.color;
     var tint = new Vector4f((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
@@ -133,15 +132,6 @@ final class GunMeshFeatureRenderer {
     submit.geometry.bind(vertices, GunVertexAbi.FORMAT, 0).draw();
   }
 
-  static final class Vertices {
-    final float[] values;
-    long revision;
-
-    Vertices(float[] values) {
-      this.values = values;
-    }
-  }
-
   static final class Geometry implements AutoCloseable {
     private final boolean mirrored;
     private final Map<VertexFormat, Uploaded> uploads = new IdentityHashMap<>();
@@ -150,34 +140,28 @@ final class GunMeshFeatureRenderer {
       this.mirrored = mirrored;
     }
 
-    void upload(Vertices vertices) {
+    void upload(GunMeshVertices vertices) {
       bind(vertices, GunVertexAbi.FORMAT, 0);
       VertexBuffer.unbind();
     }
 
-    private VertexBuffer bind(Vertices dataVertices, VertexFormat format, int light) {
+    VertexFormat upload(GunMeshVertices vertices, GunMaterialTypes pass) {
+      var format = pass.irisType().format();
+      bind(vertices, format, 0);
+      VertexBuffer.unbind();
+      return uploads.get(format).format;
+    }
+
+    private VertexBuffer bind(GunMeshVertices dataVertices, VertexFormat format, int light) {
       Uploaded geometry = uploads.computeIfAbsent(format, ignored -> new Uploaded());
-      float[] vertices = dataVertices.values;
       long shaderContext = IrisDrawContext.vertexKey();
       geometry.buffer.bind();
       if (geometry.previous != dataVertices
           || geometry.revision != dataVertices.revision) {
         try (ByteBufferBuilder storage =
-            new ByteBufferBuilder(vertices.length / 24 * 4 * format.getVertexSize())) {
+            new ByteBufferBuilder(dataVertices.count() * format.getVertexSize())) {
           BufferBuilder builder = new BufferBuilder(storage, VertexFormat.Mode.QUADS, format);
-          for (int tri = 0; tri < vertices.length; tri += 24) {
-            for (int corner = 0; corner < 4; corner++) {
-              int vertex = mirrored ? (corner == 0 ? 0 : corner == 1 ? 2 : 1) : Math.min(corner, 2);
-              int offset = tri + vertex * 8;
-              builder
-                  .addVertex(vertices[offset], vertices[offset + 1], vertices[offset + 2])
-                  .setColor(-1)
-                  .setUv(vertices[offset + 6], vertices[offset + 7])
-                  .setOverlay(OverlayTexture.NO_OVERLAY)
-                  .setLight(light)
-                  .setNormal(vertices[offset + 3], vertices[offset + 4], vertices[offset + 5]);
-            }
-          }
+          dataVertices.write(builder, mirrored, light);
           MeshData data = builder.buildOrThrow();
           try {
             var vertexBuffer = data.vertexBuffer();
@@ -230,7 +214,7 @@ final class GunMeshFeatureRenderer {
       final VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
       ByteBuffer encoded;
       VertexFormat format;
-      Vertices previous;
+      GunMeshVertices previous;
       long revision;
       int light;
       long shaderContext;

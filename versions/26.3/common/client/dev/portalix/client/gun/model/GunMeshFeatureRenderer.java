@@ -1,24 +1,18 @@
 package dev.portalix.client.gun.model;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import dev.portalix.PortalixMod;
 import dev.portalix.client.compat.iris.IrisDrawContext;
 import dev.portalix.client.compat.iris.IrisEffectTarget;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.GunVertexAbi;
-import dev.portalix.client.compat.minecraft.PipelineVariant;
-import dev.portalix.client.mixin.feature.RenderSetupAccessor;
-import dev.portalix.client.mixin.feature.RenderTypeStateAccessor;
+import dev.portalix.client.compat.minecraft.GunVertexFormat;
+import dev.portalix.client.compat.minecraft.GunVertexFormat.Layout;
 import dev.portalix.client.render.StagingUpload;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -28,21 +22,15 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.FeatureRenderer;
 import net.minecraft.client.renderer.feature.FeatureRendererType;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
-import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -52,8 +40,6 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
   public static final FeatureRendererType<Submit> TYPE =
       FeatureRendererType.create("portalix_mesh");
 
-  private static final Map<RenderPipeline, RenderPipeline> PIPELINES = new IdentityHashMap<>();
-  private static final Map<OitPipelineSet, OitPipelineSet> OIT_PIPELINES = new IdentityHashMap<>();
   private static final Set<Geometry> GEOMETRY_WITH_SPARE_UPLOADS = new HashSet<>();
   private static long frame;
 
@@ -62,28 +48,8 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     GEOMETRY_WITH_SPARE_UPLOADS.removeIf(Geometry::releaseIdleUploads);
   }
 
-  static RenderPipeline pipeline(RenderPipeline source) {
-    return PIPELINES.computeIfAbsent(source, key -> RenderPipelines.register(meshPipeline(key)));
-  }
-
-  private static RenderPipeline meshPipeline(RenderPipeline source) {
-    IrisShaders.register(source);
-    var id = source.getLocation();
-    var location = PortalixMod.id("pipeline/mesh_" + id.getNamespace() + "_" + id.getPath());
-    return new PipelineVariant(source, location)
-        .vertexShader(PortalixMod.id("core/gun_mesh"))
-        .geometry(GunVertexAbi.FORMAT, PrimitiveTopology.QUADS)
-        .build();
-  }
-
-  static OitPipelineSet oitPipelines(OitPipelineSet source) {
-    return OIT_PIPELINES.computeIfAbsent(source, key -> new OitPipelineSet(
-        meshPipeline(key.depthBoundsPipeline()), meshPipeline(key.transmittancePipeline()),
-        meshPipeline(key.accumulatePipeline())));
-  }
-
-  public static void visitOit(Consumer<OitPipelineSet> visitor) {
-    OIT_PIPELINES.values().forEach(visitor);
+  static void preload(RenderType pass) {
+    GunMeshMaterials.preload(pass);
   }
 
   private final List<List<Prepared>> groups = new ArrayList<>();
@@ -94,7 +60,7 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
       Matrix4f pose,
       RenderType pass,
       Geometry geometry,
-      Supplier<Vertices> vertices,
+      Supplier<GunMeshVertices> vertices,
       int light,
       GunModel.PoseLease lease,
       IrisDrawContext shaders,
@@ -115,16 +81,10 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     boolean shaders = IrisShaders.active();
     List<Prepared> prepared = new ArrayList<>(submits.size());
     for (Submit submit : submits) {
-      var type = (RenderTypeStateAccessor) submit.pass;
-      var setup = type.portalix$state();
       var modelView = RenderSystem.getModelViewMatrixCopy();
       if (shaders) modelView.mul(submit.pose);
       var textureMatrix = shaders ? new Matrix4f() : submit.pose;
-      var oit = ((RenderSetupAccessor) (Object) setup).portalix$oitPipelines();
-      if (!shaders && oit != null) oit = oitPipelines(oit);
-      var pipeline = submit.pass.pipeline();
-      var material = prepareMaterial(
-          type, setup, shaders ? pipeline : pipeline(pipeline), oit,
+      var material = GunMeshMaterials.prepare(submit.pass, !shaders,
           RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(1),
               shaders ? new Vector3f() : new Vector3f(submit.light & 65535, submit.light >>> 16, 0),
               textureMatrix));
@@ -132,7 +92,7 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
       try (var ignored = submit.shaders == null ? null : submit.shaders.begin()) {
         var vertices = submit.vertices.get();
         var mesh = prepareDraw(material, submit.geometry, vertices,
-            shaders ? submit.pass.format() : GunVertexAbi.FORMAT, shaders ? submit.light : 0);
+            shaders ? GunVertexFormat.layout(submit.pass.format()) : GunVertexAbi.FORMAT, shaders ? submit.light : 0);
         Draw surfaceLight = surface == null ? null
             : prepareDraw(surface, submit.geometry, vertices, GunVertexAbi.FORMAT, 0);
         prepared.add(new Prepared(mesh, surfaceLight));
@@ -141,20 +101,8 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     groups.add(prepared);
   }
 
-  private static PreparedRenderType prepareMaterial(
-      RenderTypeStateAccessor type, RenderSetup setup, RenderPipeline pipeline,
-      OitPipelineSet oit, GpuBufferSlice transforms) {
-    var client = Minecraft.getInstance();
-    var game = client.gameRenderer;
-    var textures = setup.prepareTextures(
-        client.getTextureManager(), RenderSystem.getSamplerCache(),
-        game.overlayTexture().getTextureView(), game.lightmap());
-    return new PreparedRenderType(type.portalix$name(), pipeline, oit, transforms,
-        new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()), textures);
-  }
-
-  private Draw prepareDraw(PreparedRenderType material, Geometry geometry, Vertices vertices,
-                           VertexFormat format, int light) {
+  private Draw prepareDraw(PreparedRenderType material, Geometry geometry, GunMeshVertices vertices,
+                           Layout format, int light) {
     var upload = geometry.prepare(vertices, format, light);
     upload.lastUsedFrame = frame;
     upload.preparedDraws++;
@@ -165,10 +113,9 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
   private static PreparedRenderType prepareSurfaceLight(
       SurfaceLight light, Matrix4f modelView, Matrix4f textureMatrix) {
     if (light == null || IrisShaders.shadowPass()) return null;
-    var type = (RenderTypeStateAccessor) light.pass;
     int rgb = light.color;
     var tint = new Vector4f((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
-    return prepareMaterial(type, type.portalix$state(), light.pass.pipeline(), null,
+    return GunMeshMaterials.prepare(light.pass, false,
         RenderSystem.getDynamicUniforms().writeTransform(modelView, tint, light.origin, textureMatrix));
   }
 
@@ -227,35 +174,25 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     groups.clear();
   }
 
-  static final class Vertices {
-    final float[] values;
-    long revision;
-
-    Vertices(float[] values) {
-      this.values = values;
-    }
-  }
-
   static final class Geometry implements AutoCloseable {
     private static final int SPARE_UPLOAD_RETENTION_FRAMES = 120;
     private final boolean mirrored;
     // A prepared pass can refer to several different poses of the same mesh.
-    private final Map<VertexFormat, List<Uploaded>> uploads = new IdentityHashMap<>();
+    private final Map<Layout, List<Uploaded>> uploads = new IdentityHashMap<>();
 
     Geometry(boolean mirrored) {
       this.mirrored = mirrored;
     }
 
-    void upload(Vertices dataVertices) {
+    void upload(GunMeshVertices dataVertices) {
       prepare(dataVertices, GunVertexAbi.FORMAT, 0);
     }
 
-    void upload(Vertices dataVertices, RenderType pass) {
-      prepare(dataVertices, pass.format(), 0);
+    Layout upload(GunMeshVertices dataVertices, RenderType pass) {
+      return prepare(dataVertices, GunVertexFormat.layout(pass.format()), 0).format;
     }
 
-    private Uploaded prepare(Vertices dataVertices, VertexFormat format, int light) {
-      float[] vertices = dataVertices.values;
+    private Uploaded prepare(GunMeshVertices dataVertices, Layout format, int light) {
       long shaderContext = format == GunVertexAbi.FORMAT ? 0 : IrisDrawContext.vertexKey();
       var slots = uploads.computeIfAbsent(format, ignored -> new ArrayList<>());
       Uploaded geometry = null;
@@ -277,24 +214,12 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
           || geometry.previous != dataVertices
           || geometry.revision != dataVertices.revision) {
         try (ByteBufferBuilder storage =
-            new ByteBufferBuilder(vertices.length / 24 * 4 * format.getVertexSize())) {
-          BufferBuilder builder = new BufferBuilder(storage, PrimitiveTopology.QUADS, format);
-          for (int tri = 0; tri < vertices.length; tri += 24) {
-            for (int corner = 0; corner < 4; corner++) {
-              int vertex = mirrored ? (corner == 0 ? 0 : corner == 1 ? 2 : 1) : Math.min(corner, 2);
-              int offset = tri + vertex * 8;
-              builder
-                  .addVertex(vertices[offset], vertices[offset + 1], vertices[offset + 2])
-                  .setColor(-1)
-                  .setUv(vertices[offset + 6], vertices[offset + 7])
-                  .setOverlay(OverlayTexture.NO_OVERLAY)
-                  .setLight(light)
-                  .setNormal(vertices[offset + 3], vertices[offset + 4], vertices[offset + 5]);
-            }
-          }
+            new ByteBufferBuilder(dataVertices.count() * format.getVertexSize())) {
+          BufferBuilder builder = new BufferBuilder(storage, PrimitiveTopology.QUADS, format.vertex());
+          dataVertices.write(builder, mirrored, light);
           try (MeshData data = builder.buildOrThrow()) {
             var vertexBuffer = data.vertexBuffer();
-            geometry.format = data.drawState().format();
+            geometry.format = GunVertexFormat.encoded(builder, data);
             if (GunVertexAbi.mutableAttributes(geometry.format)) {
               if (geometry.encoded == null
                   || geometry.encoded.capacity() < vertexBuffer.remaining()) {
@@ -355,8 +280,8 @@ public final class GunMeshFeatureRenderer implements FeatureRenderer<GunMeshFeat
     long lastUsedFrame;
     GpuBuffer buffer;
     ByteBuffer encoded;
-    VertexFormat format;
-    Vertices previous;
+    Layout format;
+    GunMeshVertices previous;
     long revision;
     int light;
     long shaderContext;

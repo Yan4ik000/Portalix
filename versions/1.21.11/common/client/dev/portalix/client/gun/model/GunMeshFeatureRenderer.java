@@ -29,7 +29,6 @@ import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -43,7 +42,11 @@ public final class GunMeshFeatureRenderer {
   private GunMeshFeatureRenderer() {}
 
   private static final Map<RenderPipeline, RenderPipeline> PIPELINES = new HashMap<>();
-  static RenderPipeline pipeline(RenderPipeline source) {
+  static void preload(RenderType pass) {
+    pipeline(pass.pipeline());
+  }
+
+  private static RenderPipeline pipeline(RenderPipeline source) {
     return PIPELINES.computeIfAbsent(
         source,
         key -> {
@@ -66,14 +69,14 @@ public final class GunMeshFeatureRenderer {
       Matrix4f pose,
       RenderType pass,
       Geometry geometry,
-      Supplier<Vertices> vertices,
+      Supplier<GunMeshVertices> vertices,
       int light,
       GunModel.PoseLease lease,
       IrisDrawContext shaders,
       SurfaceLight surfaceLight,
       PortalEntityClipMask clip)
       implements PortalRenderQueue.Submission {
-    public Submit(Matrix4f pose, RenderType pass, Geometry geometry, Supplier<Vertices> vertices,
+    public Submit(Matrix4f pose, RenderType pass, Geometry geometry, Supplier<GunMeshVertices> vertices,
         int light, GunModel.PoseLease lease, IrisDrawContext shaders, SurfaceLight surfaceLight) {
       this(pose, pass, geometry, vertices, light, lease, shaders, surfaceLight, PortalEntityClipping.submitting());
     }
@@ -112,7 +115,7 @@ public final class GunMeshFeatureRenderer {
   }
 
   @SuppressWarnings("try")
-  private static void drawSurfaceLight(Geometry geometry, Vertices vertices, SurfaceLight light,
+  private static void drawSurfaceLight(Geometry geometry, GunMeshVertices vertices, SurfaceLight light,
       Matrix4f modelView, Matrix4f textureMatrix) {
     if (light == null || IrisShaders.shadowPass() || !IrisEffectTarget.supportsColorEffects()) return;
 
@@ -126,15 +129,6 @@ public final class GunMeshFeatureRenderer {
     }
   }
 
-  static final class Vertices {
-    final float[] values;
-    long revision;
-
-    Vertices(float[] values) {
-      this.values = values;
-    }
-  }
-
   static final class Geometry implements AutoCloseable {
     private final boolean mirrored;
     private final Map<VertexFormat, Uploaded> uploads = new IdentityHashMap<>();
@@ -143,7 +137,7 @@ public final class GunMeshFeatureRenderer {
       this.mirrored = mirrored;
     }
 
-    void draw(Vertices vertices, PortalDraw draw, VertexFormat format, int light) {
+    void draw(GunMeshVertices vertices, PortalDraw draw, VertexFormat format, int light) {
       Uploaded geometry = upload(vertices, format, light);
       var indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
       draw.draw(new PortalDraw.Geometry(
@@ -153,37 +147,24 @@ public final class GunMeshFeatureRenderer {
           geometry.indexCount));
     }
 
-    void upload(Vertices dataVertices) {
+    void upload(GunMeshVertices dataVertices) {
       upload(dataVertices, GunVertexAbi.FORMAT, 0);
     }
 
-    void upload(Vertices dataVertices, RenderType pass) {
-      upload(dataVertices, pass.format(), 0);
+    VertexFormat upload(GunMeshVertices dataVertices, RenderType pass) {
+      return upload(dataVertices, pass.format(), 0).format;
     }
 
-    private Uploaded upload(Vertices dataVertices, VertexFormat format, int light) {
+    private Uploaded upload(GunMeshVertices dataVertices, VertexFormat format, int light) {
       Uploaded geometry = uploads.computeIfAbsent(format, ignored -> new Uploaded());
-      float[] vertices = dataVertices.values;
       long shaderContext = IrisDrawContext.vertexKey();
       if (geometry.buffer == null
           || geometry.previous != dataVertices
           || geometry.revision != dataVertices.revision) {
         try (ByteBufferBuilder storage =
-            new ByteBufferBuilder(vertices.length / 24 * 4 * format.getVertexSize())) {
+            new ByteBufferBuilder(dataVertices.count() * format.getVertexSize())) {
           BufferBuilder builder = new BufferBuilder(storage, VertexFormat.Mode.QUADS, format);
-          for (int tri = 0; tri < vertices.length; tri += 24) {
-            for (int corner = 0; corner < 4; corner++) {
-              int vertex = mirrored ? (corner == 0 ? 0 : corner == 1 ? 2 : 1) : Math.min(corner, 2);
-              int offset = tri + vertex * 8;
-              builder
-                  .addVertex(vertices[offset], vertices[offset + 1], vertices[offset + 2])
-                  .setColor(-1)
-                  .setUv(vertices[offset + 6], vertices[offset + 7])
-                  .setOverlay(OverlayTexture.NO_OVERLAY)
-                  .setLight(light)
-                  .setNormal(vertices[offset + 3], vertices[offset + 4], vertices[offset + 5]);
-            }
-          }
+          dataVertices.write(builder, mirrored, light);
           try (MeshData data = builder.buildOrThrow()) {
             var vertexBuffer = data.vertexBuffer();
             geometry.format = data.drawState().format();
@@ -228,7 +209,7 @@ public final class GunMeshFeatureRenderer {
       GpuBuffer buffer;
       ByteBuffer encoded;
       VertexFormat format;
-      Vertices previous;
+      GunMeshVertices previous;
       long revision;
       int light;
       long shaderContext;

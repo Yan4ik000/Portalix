@@ -183,7 +183,7 @@ public final class PortalSurfaceRenderer {
       for (var batch : batches) {
         if (batch.refract()) backgroundRegion = PortalScreenRegion.full(width, height);
         draws.add(new PreparedDraw(null, batch, texture, new Vector4f(1), center.toVector3f(),
-            color, PortalTextures.id(batch.texture()), 0, false));
+            color, PortalTextures.id(batch.texture().id()), 0, false));
       }
     }
     if (draws.isEmpty()) return;

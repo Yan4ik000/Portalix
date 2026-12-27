@@ -12,7 +12,6 @@ import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
@@ -29,29 +28,31 @@ public record PortalMarker(PortalEndpoint endpoint, Vec3 camera, RenderType type
     IrisShaders.register(PortalMarkerPass.PIPELINE);
   }
 
-  public static Identifier texture(PortalGunVariant variant, boolean secondary) {
-    return PortalixMod.id("textures/portals/markers/" + variant.palette()
-        + (secondary ? "_secondary.png" : "_primary.png"));
+  public record Texture(Identifier id) {}
+
+  public static Texture texture(PortalGunVariant variant, boolean secondary) {
+    return new Texture(PortalixMod.id("textures/portals/markers/" + variant.palette()
+        + (secondary ? "_secondary.png" : "_primary.png")));
   }
 
   public static void warmup() {
     materials.clear();
     for (var variant : PortalGunVariant.values()) {
-      material(texture(variant, false));
-      material(texture(variant, true));
+      material(texture(variant, false).id());
+      material(texture(variant, true).id());
     }
   }
 
   private static RenderType material(Identifier texture) {
     return materials.computeIfAbsent(texture, id -> RenderType.create("portal_marker",
-        RenderSetup.builder(PortalMarkerPass.PIPELINE).withTexture("Sampler0", id)
+        PortalMarkerPass.setup().withTexture("Sampler0", id)
             .useOverlay().useLightmap().createRenderSetup()));
   }
 
   public static void submit(OrderedSubmitNodeCollector collector, PortalEndpoint endpoint,
-      Identifier texture, Vec3 camera) {
+      Texture texture, Vec3 camera) {
     if (IrisShaders.shadowPass()) return;
-    var type = material(texture);
+    var type = material(texture.id());
     Matrix4dc depthBias = null;
     if (IrisShaders.active()) {
       var state = PortalSceneFrame.currentCameraState();

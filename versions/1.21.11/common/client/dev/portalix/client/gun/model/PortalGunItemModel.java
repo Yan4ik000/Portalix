@@ -2,7 +2,6 @@ package dev.portalix.client.gun.model;
 
 import dev.portalix.PortalixMod;
 import dev.portalix.client.gun.render.PortalGunItemRenderer;
-import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.PortalGunVariant;
 import java.util.Arrays;
 import java.util.Set;
@@ -40,16 +39,14 @@ public final class PortalGunItemModel implements ItemModel {
       return;
     }
     var model = GunModels.world();
-    PortalGunVariant variant = PortalGunVariant.of(stack);
+    var argument = new PortalGunItemRenderer.Argument(context, owner instanceof Entity entity ? entity.getId() : -1, stack);
     state.appendModelIdentityElement(model);
-    state.appendModelIdentityElement(variant);
+    state.appendModelIdentityElement(argument.variant());
+    state.appendModelIdentityElement(argument.potato());
     var layer = state.newLayer();
-    layer.setupSpecialModel(
-        PortalGunItemRenderer.INSTANCE,
-        new PortalGunItemRenderer.Argument(
-            context, owner instanceof Entity entity ? entity.getId() : -1, variant, stack.getItem(), GunMoisture.dryingSince(stack)));
+    layer.setupSpecialModel(PortalGunItemRenderer.INSTANCE, argument);
     layer.setUsesBlockLight(context != ItemDisplayContext.GUI);
-    layer.setExtents(model::extents);
+    layer.setExtents(model.bounds()::extents);
     if (context != ItemDisplayContext.GUI) state.setAnimated();
   }
 }

@@ -60,7 +60,7 @@ public final class GunMaterialTypes {
           .withBindGroupLayout(BindGroupLayouts.PROJECTION)
           .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
           .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-          .withVertexBinding(0, GunVertexAbi.FORMAT)
+          .withVertexBinding(0, GunVertexAbi.FORMAT.vertex())
           .withPrimitiveTopology(PrimitiveTopology.QUADS)
           .withColorTargetState(new ColorTargetState(
               Optional.of(new BlendFunction(BlendFactor.SRC_ALPHA, BlendFactor.ONE)),
@@ -71,6 +71,10 @@ public final class GunMaterialTypes {
   private static final Map<Identifier, RenderType> indicators = new HashMap<>();
 
   private GunMaterialTypes() {}
+
+  public static RenderPipeline hudTexture() {
+    return RenderPipelines.GUI_TEXTURED;
+  }
 
   static RenderType world(Identifier texture) {
     return worlds.computeIfAbsent(
@@ -141,8 +145,8 @@ public final class GunMaterialTypes {
     register.accept(ADDITIVE);
     // The mesh renderer replaces all three OIT programs. Build them before shader reload
     // so the clip pass sees the same pipeline instances that prepareGroup will draw.
-    GunMeshFeatureRenderer.oitPipelines(RenderPipelines.OIT_EYES);
-    GunMeshFeatureRenderer.oitPipelines(OIT_ADDITIVE);
+    GunMeshMaterials.oitPipelines(RenderPipelines.OIT_EYES);
+    GunMeshMaterials.oitPipelines(OIT_ADDITIVE);
   }
 
   public static void clear() {
@@ -151,9 +155,5 @@ public final class GunMaterialTypes {
     emissiveTypes.clear();
     additiveTypes.clear();
     indicators.clear();
-  }
-
-  public static RenderPipeline hudTexture() {
-    return RenderPipelines.GUI_TEXTURED;
   }
 }

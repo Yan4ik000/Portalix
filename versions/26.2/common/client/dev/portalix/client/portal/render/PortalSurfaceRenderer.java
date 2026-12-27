@@ -481,7 +481,7 @@ public final class PortalSurfaceRenderer implements FeatureRenderer<PortalSurfac
                   PortalSurfaceMesh.particleTextureTransform(
                       basis, plane, submit.open, submit.active, tintedRim, MinecraftRenderAccess.zeroToOneDepth()));
       for (var batch : batches) {
-        var texture = context.textureManager().getTexture(batch.texture());
+        var texture = context.textureManager().getTexture(batch.texture().id());
         List<PreparedRenderType.Texture> bindings = new ArrayList<>();
         bindings.add(
             new PreparedRenderType.Texture(

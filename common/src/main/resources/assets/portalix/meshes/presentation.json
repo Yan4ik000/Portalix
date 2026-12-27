@@ -1,5 +1,5 @@
 {
-  "worldGripOffset": [0, -5.3, 1.5],
+  "worldGripOffset": [0, -4.98, 14.075],
   "presentation": {
     "hand": [
       {
@@ -43,7 +43,7 @@
       },
       {
         "kind": "scale",
-        "values": [0.038, 0.038, 0.038],
+        "values": [0.05, 0.05, 0.05],
         "mirror": true
       },
       {
@@ -83,7 +83,7 @@
       },
       {
         "kind": "scale",
-        "values": [0.025, 0.025, 0.025],
+        "values": [0.0625, 0.0625, 0.0625],
         "mirror": false
       },
       {

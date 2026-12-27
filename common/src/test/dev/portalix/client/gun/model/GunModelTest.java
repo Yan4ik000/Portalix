@@ -75,6 +75,24 @@ class GunModelTest {
 
   private record Size(int width, int height) {}
 
+  @Test void rigidDrawsTransformAllFourCornersWithTheSameBone() {
+    for (var model : List.of(VIEW, WORLD)) {
+      for (var group : model.groups()) {
+        float[] vertices = group.vertices();
+        assertEquals(0, vertices.length % (4 * 14), group.material());
+        if (group.bone() < 0) continue;
+
+        for (int i = 0; i < vertices.length; i += 14) {
+          for (int j = 8; j < 14; j += 2) {
+            if (vertices[i + j + 1] == 0) continue;
+            assertEquals(1, vertices[i + j + 1], group.material());
+            assertEquals(group.bone(), vertices[i + j], group.material());
+          }
+        }
+      }
+    }
+  }
+
   @Test void sharedCornersFollowTheCurrentPoseWithoutMergingSeams() {
     float[] source = {
         1, 2, 3, 1, 0, 0, .1f, .7f, 0, .5f, 1, .5f, 0, 0,

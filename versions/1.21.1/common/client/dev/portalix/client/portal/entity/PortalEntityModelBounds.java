@@ -69,7 +69,7 @@ final class PortalEntityModelBounds {
 
   private static double itemRadius(Entity entity, ItemStack item, ItemDisplayContext context) {
     if (item.isEmpty()) return 0;
-    if (PortalixMod.isPortalix(item)) return GunModels.world().itemRadius();
+    if (PortalixMod.isPortalix(item)) return GunModels.world().bounds().itemRadius();
     var model = Minecraft.getInstance().getItemRenderer().getModel(item, entity.level(),
         entity instanceof LivingEntity living ? living : null, entity.getId());
     // A renderer extension may generate different vertices for each stack using the same model.

@@ -1,10 +1,16 @@
 package dev.portalix.client.gun.render;
 
 import dev.portalix.client.PortalixClient;
+import dev.portalix.client.compat.iris.IrisShaders;
+import dev.portalix.client.compat.minecraft.GuiAccess;
 import dev.portalix.client.config.PortalixClientSettings;
+import dev.portalix.client.particle.ParticleCollector;
 import dev.portalix.client.platform.ClientPlatform;
+import dev.portalix.client.portal.PortalCollector;
 import dev.portalix.client.render.ParticleView;
 import dev.portalix.gun.GunPermissions;
+import dev.portalix.item.ModItems;
+import dev.portalix.item.PortalGunVariant;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -26,8 +32,8 @@ public final class GunRenderEvents {
         new Vec3(camera.orientation.transform(new Vector3f(1, 0, 0))),
         new Vec3(camera.orientation.transform(new Vector3f(0, 1, 0))),
         camera.initialized ? camera.cullFrustum::isVisible : bounds -> true);
-    PortalixClient.portals().submit(view, collector);
-    PortalixClient.shotEffects().submit(view, collector.order(0));
+    PortalixClient.portals().submit(view, new PortalCollector(collector));
+    PortalixClient.shotEffects().submit(view, new ParticleCollector(collector.order(0)));
   }
 
   public static void renderCrosshair(GuiGraphicsExtractor graphics) {

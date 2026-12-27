@@ -1,8 +1,9 @@
 package dev.portalix.client.mixin.gun;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.portalix.PortalixMod;
 import dev.portalix.client.PortalixClient;
+import dev.portalix.client.gun.render.GunHandRenderer;
 import dev.portalix.client.gun.render.PortalGunItemRenderer;
 import dev.portalix.client.mixin.entity.EntityRendererAccessor;
 import dev.portalix.client.portal.camera.PortalCameraController;
@@ -54,8 +55,10 @@ public abstract class GunHandRenderMixin {
     }
   }
 
-  @Inject(method = "renderArmWithItem", at = @At("HEAD"), cancellable = true)
-  private void portalix$hand(
+  @WrapWithCondition(method = "renderHandsWithItems", at = @At(value = "INVOKE", target =
+      "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderArmWithItem(Lnet/minecraft/client/player/AbstractClientPlayer;FFLnet/minecraft/world/InteractionHand;FLnet/minecraft/world/item/ItemStack;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
+  private boolean portalix$hand(
+      ItemInHandRenderer renderer,
       AbstractClientPlayer player,
       float partial,
       float pitch,
@@ -65,19 +68,9 @@ public abstract class GunHandRenderMixin {
       float equip,
       PoseStack pose,
       MultiBufferSource buffers,
-      int light,
-      CallbackInfo ci) {
-    if (hand == InteractionHand.MAIN_HAND) {
-      ItemStack displayed = PortalixClient.displayedGun();
-      if (!displayed.isEmpty()) {
+      int light) {
+    return GunHandRenderer.renderVanillaArm(hand, stack, player.getMainHandItem(), displayed ->
         PortalGunItemRenderer.hand(
-            pose, light, partial, player.getMainArm() == HumanoidArm.LEFT, displayed);
-        ci.cancel();
-      } else if (PortalixMod.isPortalix(stack)) {
-        ci.cancel();
-      }
-    } else if (PortalixMod.isHoldingPortalix(player) || PortalixMod.isPortalix(stack)) {
-      ci.cancel();
-    }
+            pose, light, partial, player.getMainArm() == HumanoidArm.LEFT, displayed));
   }
 }
