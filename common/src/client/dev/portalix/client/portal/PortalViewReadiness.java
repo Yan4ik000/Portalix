@@ -31,7 +31,12 @@ public final class PortalViewReadiness {
     registration.register(PortalViewStatusPayload.TYPE, (packet, client) -> {
       PortalixClient.ensureSession(client);
       var known = notified.get(packet.entrance());
-      if (known != null && known.generation == packet.generation()) known.confirmed = packet.ready();
+      if (known != null && known.generation == packet.generation()) {
+        known.confirmed = packet.ready();
+      } else if (packet.ready() && client.level != null) {
+        var link = PortalTopology.find(client.level, packet.entrance(), packet.generation());
+        if (link != null) registerIfLoaded(client.level, link, true);
+      }
     });
   }
 
@@ -44,7 +49,7 @@ public final class PortalViewReadiness {
    */
   public static boolean checkAndNotifyReady(PortalLink link) {
     var level = Minecraft.getInstance().level;
-    var registration = level == null ? null : notifyIfLoaded(level, link);
+    var registration = level == null ? null : registerIfLoaded(level, link, false);
     return registration != null && registration.confirmed;
   }
 
@@ -63,7 +68,7 @@ public final class PortalViewReadiness {
       return;
     }
     chunksChanged = false;
-    for (var link : links) notifyIfLoaded(client.level, link);
+    for (var link : links) registerIfLoaded(client.level, link, false);
   }
 
   public static void chunkLoaded() {
@@ -76,7 +81,7 @@ public final class PortalViewReadiness {
         ready.center.getChessboardDistance(position) <= PortalViewLimits.CORE_RADIUS);
   }
 
-  private static @Nullable Ready notifyIfLoaded(ClientLevel level, PortalLink link) {
+  private static @Nullable Ready registerIfLoaded(ClientLevel level, PortalLink link, boolean confirmed) {
     long entrance = link.entrance().identity(), generation = link.generation();
     var known = notified.get(entrance);
     if (known != null && known.generation == generation) return known;
@@ -85,8 +90,9 @@ public final class PortalViewReadiness {
     if (!PortalViewLimits.hasExitCore(center, key ->
         chunks.getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), ChunkStatus.FULL, false) != null)) return null;
     boolean serverConfirms = ClientNetworking.canServerReceive(PortalViewStatusPayload.TYPE);
-    known = new Ready(generation, center, !serverConfirms);
+    known = new Ready(generation, center, confirmed || !serverConfirms);
     notified.put(entrance, known);
+    if (confirmed) return known;
     ClientNetworking.sendToServer(serverConfirms
         ? new PortalViewStatusPayload(entrance, generation, true) : new PortalViewReadyPayload(entrance, generation));
     return known;
