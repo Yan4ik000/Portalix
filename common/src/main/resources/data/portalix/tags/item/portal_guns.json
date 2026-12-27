@@ -7,6 +7,9 @@
     "portalix:green_portal_gun",
     "portalix:amethyst_portal_gun",
     "portalix:neon_portal_gun",
-    "portalix:monochrome_portal_gun"
+    "portalix:monochrome_portal_gun",
+    "portalix:copper_portal_gun",
+    "portalix:ice_portal_gun",
+    "portalix:magma_portal_gun"
   ]
 }

@@ -1,0 +1,22 @@
+{
+  "type": "portalix:gun_upgrade",
+  "category": "equipment",
+  "ingredients": [
+    {
+      "tag": "portalix:portal_guns"
+    },
+    {
+      "item": "portalix:control_board"
+    },
+    {
+      "item": "minecraft:orange_dye"
+    },
+    {
+      "item": "minecraft:black_dye"
+    }
+  ],
+  "result": {
+    "id": "portalix:magma_portal_gun",
+    "count": 1
+  }
+}

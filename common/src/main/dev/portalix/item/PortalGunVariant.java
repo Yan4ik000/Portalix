@@ -17,7 +17,10 @@ public enum PortalGunVariant implements ModItems.GunVariant {
   GREEN("green"),
   AMETHYST("amethyst"),
   NEON("neon"),
-  MONOCHROME("monochrome");
+  MONOCHROME("monochrome"),
+  COPPER("copper"),
+  ICE("ice"),
+  MAGMA("magma");
 
   private final String palette;
   private final String skin;

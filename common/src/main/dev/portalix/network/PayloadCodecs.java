@@ -62,6 +62,9 @@ public final class PayloadCodecs {
     ids.addMapping(PortalGunVariant.AMETHYST, 5);
     ids.addMapping(PortalGunVariant.NEON, 6);
     ids.addMapping(PortalGunVariant.MONOCHROME, 7);
+    ids.addMapping(PortalGunVariant.COPPER, 8);
+    ids.addMapping(PortalGunVariant.ICE, 9);
+    ids.addMapping(PortalGunVariant.MAGMA, 10);
     return ByteBufCodecs.idMapper(ids::byIdOrThrow, ids::getIdOrThrow);
   }
 

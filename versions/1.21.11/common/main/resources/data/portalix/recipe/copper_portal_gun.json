@@ -1,0 +1,14 @@
+{
+  "type": "portalix:gun_upgrade",
+  "category": "equipment",
+  "ingredients": [
+    "#portalix:portal_guns",
+    "portalix:control_board",
+    "minecraft:orange_dye",
+    "minecraft:cyan_dye"
+  ],
+  "result": {
+    "id": "portalix:copper_portal_gun",
+    "count": 1
+  }
+}
