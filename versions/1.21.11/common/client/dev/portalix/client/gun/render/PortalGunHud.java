@@ -1,5 +1,7 @@
 package dev.portalix.client.gun.render;
 
+import static net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED;
+
 import dev.portalix.PortalixMod;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.item.PortalGunIdentity;
@@ -9,6 +11,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.Identifier;
 
 public final class PortalGunHud {
+  private static final Identifier RESET = PortalixMod.id("textures/gui/reset.png");
   private static final int CROSSHAIR_SIZE = 15;
   private static final float RETICLE_SCALE = 1.0F / 3.0F;
 
@@ -34,19 +37,20 @@ public final class PortalGunHud {
     g.pose().scale(1.0F / guiScale);
 
     int mask = activeMask();
-    boolean blue = (mask & 1) != 0;
-    boolean orange = (mask & 2) != 0;
-
-    String palette =
-        PortalGunVariant.of(Minecraft.getInstance().player.getMainHandItem()).palette();
-    Identifier blueTex =
-        PortalixMod.id("textures/gui/" + palette + "/reticle_" + (blue ? 2 : 0) + ".png");
-    Identifier orangeTex =
-        PortalixMod.id("textures/gui/" + palette + "/reticle_" + (orange ? 3 : 1) + ".png");
-
+    var gun = PortalGunVariant.of(Minecraft.getInstance().player.getMainHandItem());
+    var reset = PortalixClient.input().reset;
+    float open = reset.openness();
     float reticleScale = RETICLE_SCALE * guiScale;
-    drawReticle(g, blueTex, -30, -42, reticleScale);
-    drawReticle(g, orangeTex, -18, -22, reticleScale);
+    if (open > 0) {
+      ResetReticle.draw(reset, gun, mask, open, reticleScale, (x, y, size, u, v, argb) -> {
+        g.blit(GUI_TEXTURED, RESET, x, y, u, v, size, size, ResetReticle.TILE, ResetReticle.TILE,
+            ResetReticle.WIDTH, ResetReticle.HEIGHT, argb);
+      });
+    } else {
+      String path = "textures/gui/" + gun.palette() + "/reticle_";
+      drawReticle(g, PortalixMod.id(path + ((mask & 1) != 0 ? 2 : 0) + ".png"), -30, -42, reticleScale);
+      drawReticle(g, PortalixMod.id(path + ((mask & 2) != 0 ? 3 : 1) + ".png"), -18, -22, reticleScale);
+    }
 
     g.pose().popMatrix();
   }

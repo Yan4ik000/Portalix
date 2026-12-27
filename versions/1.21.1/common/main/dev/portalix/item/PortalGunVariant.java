@@ -49,6 +49,10 @@ public enum PortalGunVariant {
     return itemId;
   }
 
+  public int reticleColor(boolean secondary) {
+    return Palettes.BY_NAME.get(palette).reticle().select(secondary);
+  }
+
   public boolean potato() {
     return this == POTATO;
   }
@@ -97,7 +101,8 @@ public enum PortalGunVariant {
     }
   }
 
-  private record Palette(Colors particles, Colors rim, Colors glow, Colors indicator, Colors shot) {}
+  private record Palette(
+      Colors particles, Colors rim, Colors glow, Colors indicator, Colors shot, Colors reticle) {}
 
   private static final class Palettes {
     static final Map<String, Palette> BY_NAME = load();
@@ -118,7 +123,8 @@ public enum PortalGunVariant {
                   rim.isJsonNull() ? null : Colors.read(rim.getAsJsonArray()),
                   glow.isJsonNull() ? particles : Colors.read(glow.getAsJsonArray()),
                   entry.has("indicator") ? Colors.read(entry.getAsJsonArray("indicator")) : particles,
-                  entry.has("shot") ? Colors.read(entry.getAsJsonArray("shot")) : null);
+                  entry.has("shot") ? Colors.read(entry.getAsJsonArray("shot")) : null,
+                  Colors.read(entry.getAsJsonArray("reticle")));
             });
       }
       return Map.copyOf(palettes);

@@ -1,6 +1,7 @@
 package dev.portalix.server;
 
 import dev.portalix.PortalixMod;
+import dev.portalix.api.PortalColor;
 import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.gun.GunFireTiming;
 import dev.portalix.gun.GunMoisture;
@@ -76,12 +77,12 @@ final class GunCommandHandler {
       }
       return;
     }
-    if (command == GunCommand.RESET
+    if (command.resetting()
         && EntityPortalState.of(player).crossedWithin(GunFireTiming.RESET_CROSSING_COOLDOWN_NANOS))
       return;
     Map<UUID, Long> cooldown =
         command == GunCommand.TOGGLE_GRAB ? lastGrabTick : lastAcceptedCommandTick;
-    boolean immediate = command == GunCommand.RELEASE || command == GunCommand.RESET;
+    boolean immediate = command == GunCommand.RELEASE || command.resetting();
     if (!immediate) {
       Long previous = cooldown.get(owner);
       if (previous != null && tick - previous < GunFireTiming.ACTION_COOLDOWN_TICKS) {
@@ -105,6 +106,14 @@ final class GunCommandHandler {
       case TOGGLE_GRAB -> carryController.toggleGrab(player);
       case RELEASE -> carryController.requestRelease(player, false);
       case RESET -> reset(player, PortalGunIdentity.ensure(stack), false);
+      case RESET_BLUE, RESET_ORANGE -> {
+        UUID gun = PortalGunIdentity.get(stack);
+        var color = command == GunCommand.RESET_BLUE ? PortalColor.BLUE : PortalColor.ORANGE;
+        if (gun != null && portalRegistry.close(gun, color)) {
+          shots.cancel(gun, color);
+          broadcaster.sendEvent(player, GunEventKind.PORTAL_CLOSED);
+        } else stateSync.requestSync(player);
+      }
       case FIRE_BLUE, FIRE_ORANGE -> {
         if (carryController.isHolding(owner))
           carryController.requestRelease(player, command == GunCommand.FIRE_BLUE);

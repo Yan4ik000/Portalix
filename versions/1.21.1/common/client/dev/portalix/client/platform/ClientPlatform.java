@@ -24,6 +24,10 @@ public interface ClientPlatform {
 
   void registerReloadListener(ResourceLocation id, PreparableReloadListener listener);
 
+  default String registerKeyCategory(ResourceLocation id) {
+    return id.toLanguageKey("key.category");
+  }
+
   void registerKeyMapping(KeyMapping mapping);
 
   boolean canServerReceive(CustomPacketPayload.Type<?> type);

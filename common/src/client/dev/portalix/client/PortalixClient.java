@@ -43,6 +43,7 @@ public final class PortalixClient {
   }
 
   public static void beginRenderFrame() {
+    current.input.updateReset(Minecraft.getInstance());
     current.lastFramePartial = partialTick();
     current.carryController.beginRenderFrame(current.lastFramePartial);
   }

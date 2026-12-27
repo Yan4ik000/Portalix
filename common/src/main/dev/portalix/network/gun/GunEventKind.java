@@ -9,7 +9,8 @@ public enum GunEventKind {
   GRAB_FAILED,
   THROWN,
   WATER_RESET,
-  WATER_RESET_WITH_RELEASE;
+  WATER_RESET_WITH_RELEASE,
+  PORTAL_CLOSED;
 
   public static GunEventKind fire(boolean orange) {
     return orange ? FIRE_ORANGE : FIRE_BLUE;

@@ -49,7 +49,7 @@ final class PortalWireTest {
     var buffer = Unpooled.buffer();
     try {
       var wire = List.of(GunCommand.FIRE_BLUE, GunCommand.FIRE_ORANGE, GunCommand.TOGGLE_GRAB,
-          GunCommand.RELEASE, GunCommand.RESET, GunCommand.SYNC_STATE);
+          GunCommand.RELEASE, GunCommand.RESET, GunCommand.SYNC_STATE, GunCommand.RESET_BLUE, GunCommand.RESET_ORANGE);
       assertEquals(GunCommand.values().length, wire.size());
       for (int i = 0; i < wire.size(); i++) {
         PayloadCodecs.COMMAND.encode(buffer, wire.get(i));

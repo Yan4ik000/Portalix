@@ -129,4 +129,8 @@ public final class GunMaterialTypes {
     additiveTypes.clear();
     indicators.clear();
   }
+
+  public static RenderPipeline hudTexture() {
+    return RenderPipelines.GUI_TEXTURED;
+  }
 }

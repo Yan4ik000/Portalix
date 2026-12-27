@@ -60,11 +60,7 @@ public final class GunSoundPlayer {
         if (kind == GunEventKind.WATER_RESET_WITH_RELEASE) play(playerId, GunSounds.RELEASE);
         play(playerId, GunSounds.FIZZLE);
       }
-      case RESET -> {
-        if (holds.containsKey(playerId)) play(playerId, GunSounds.RELEASE);
-        stopHold(playerId);
-        play(playerId, GunSounds.FIZZLE);
-      }
+      case RESET, PORTAL_CLOSED -> play(playerId, GunSounds.FIZZLE);
       default -> {}
     }
   }

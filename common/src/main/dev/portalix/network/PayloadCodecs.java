@@ -31,11 +31,11 @@ public final class PayloadCodecs {
       GunShotPayload.End.BLOCK, GunShotPayload.End.MISS, GunShotPayload.End.WATER));
   public static final StreamCodec<ByteBuf, GunCommand> COMMAND = wireIds(List.of(
       GunCommand.FIRE_BLUE, GunCommand.FIRE_ORANGE, GunCommand.TOGGLE_GRAB, GunCommand.RELEASE,
-      GunCommand.RESET, GunCommand.SYNC_STATE));
+      GunCommand.RESET, GunCommand.SYNC_STATE, GunCommand.RESET_BLUE, GunCommand.RESET_ORANGE));
   public static final StreamCodec<ByteBuf, GunEventKind> EVENT = wireIds(List.of(
       GunEventKind.FIRE_BLUE, GunEventKind.FIRE_ORANGE, GunEventKind.GRABBED, GunEventKind.RELEASED,
       GunEventKind.RESET, GunEventKind.GRAB_FAILED, GunEventKind.THROWN,
-      GunEventKind.WATER_RESET, GunEventKind.WATER_RESET_WITH_RELEASE));
+      GunEventKind.WATER_RESET, GunEventKind.WATER_RESET_WITH_RELEASE, GunEventKind.PORTAL_CLOSED));
   public static final StreamCodec<ByteBuf, PortalStatePayload.Effects> PORTAL_EFFECTS = wireIds(List.of(
       PortalStatePayload.Effects.NONE, PortalStatePayload.Effects.NORMAL));
   public static final StreamCodec<ByteBuf, MoverType> MOVER = wireIds(List.of(

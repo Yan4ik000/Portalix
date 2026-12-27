@@ -134,13 +134,17 @@ public final class PortalixSettingsScreen extends Screen {
       active = range > 0;
       displayed = Math.min(preferred, max);
       // A server update changes the handle position without editing the saved preference.
-      value = active ? (double) (displayed - min) / range : 0;
+      value = position(displayed);
       updateMessage();
+    }
+
+    private double position(int number) {
+      return range > 0 ? (double) (number - min) / range : 0;
     }
 
     @Override
     protected void step(int direction) {
-      if (active) setValue((double) (displayed + direction - min) / range);
+      if (active) setValue(position(displayed + direction));
     }
 
     @Override
@@ -151,6 +155,7 @@ public final class PortalixSettingsScreen extends Screen {
     @Override
     protected void applyValue() {
       int next = min + (int) Math.round(value * range);
+      value = position(next);
       if (displayed == next) return;
       displayed = next;
       change.accept(next);

@@ -54,13 +54,6 @@ public abstract class GunInputMixin {
     return clicked;
   }
 
-  @Inject(method = "handleKeybinds", at = @At("HEAD"))
-  private void portalix$blockSwap(CallbackInfo ci) {
-    if (portalix$canUseGun()) {
-      while (Minecraft.getInstance().options.keySwapOffhand.consumeClick()) {}
-    }
-  }
-
   @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
   private void portalix$attack(CallbackInfoReturnable<Boolean> ci) {
     if (portalix$canUseGun()) {

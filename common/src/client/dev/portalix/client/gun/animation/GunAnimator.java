@@ -171,6 +171,7 @@ public final class GunAnimator {
         releaseStart = INACTIVE_RELEASE_TIME;
         play(GunAnimationClip.GRAB);
       }
+      case PORTAL_CLOSED -> play(GunAnimationClip.RESET);
       case RESET, WATER_RESET, WATER_RESET_WITH_RELEASE -> {
         energized = false;
         play(GunAnimationClip.RESET);

@@ -194,6 +194,10 @@ final class PortalShotManager {
     return pendingShots.removeIf(shot -> shot.gun.equals(gun));
   }
 
+  void cancel(UUID gun, PortalColor color) {
+    pendingShots.removeIf(shot -> shot.gun.equals(gun) && shot.color == color);
+  }
+
   void revoke(UUID owner) {
     revokedThrough.put(owner, shotSequence);
   }

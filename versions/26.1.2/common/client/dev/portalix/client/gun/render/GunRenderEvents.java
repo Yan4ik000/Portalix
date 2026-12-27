@@ -32,8 +32,9 @@ public final class GunRenderEvents {
 
   public static void renderCrosshair(GuiGraphicsExtractor graphics) {
     Minecraft client = Minecraft.getInstance();
-    if (PortalixClientSettings.get().showPortalCrosshair()
-        && GunPermissions.canUse(client.player) && client.options.getCameraType().isFirstPerson()) {
+    if (GunPermissions.canUse(client.player)
+        && (PortalixClient.input().reset.selecting()
+            || PortalixClientSettings.get().showPortalCrosshair() && client.options.getCameraType().isFirstPerson())) {
       PortalGunHud.render(graphics);
     }
   }
