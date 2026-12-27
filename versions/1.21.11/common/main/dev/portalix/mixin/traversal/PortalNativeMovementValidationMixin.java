@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalDoubleRef;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import java.util.List;
 import net.minecraft.network.Connection;
@@ -58,7 +59,10 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
       at = @At(value = "INVOKE", target =
           "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;clampHorizontal(D)D", ordinal = 0),
       cancellable = true, require = 1, allow = 1)
-  private void portalix$playerMovementBudget(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
+  private void portalix$playerMovementBudget(ServerboundMovePlayerPacket packet, CallbackInfo ci,
+      @Share("startPosition") LocalRef<Vec3> start) {
+    // Paper keeps extra coordinate triples for its move events, including the rider's on vehicle moves.
+    start.set(player.position());
     if (!ServerPlayerMotion.checksNativePlayerMovement(player)) return;
     var target = new Vec3(clampHorizontal(packet.getX(player.getX())),
         clampVertical(packet.getY(player.getY())), clampHorizontal(packet.getZ(player.getZ())));
@@ -76,8 +80,10 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
       at = @At(value = "INVOKE", target =
           "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;clampHorizontal(D)D", ordinal = 0),
       cancellable = true, require = 1, allow = 1)
-  private void portalix$vehicleMovementBudget(ServerboundMoveVehiclePacket packet, CallbackInfo ci) {
+  private void portalix$vehicleMovementBudget(ServerboundMoveVehiclePacket packet, CallbackInfo ci,
+      @Share("startPosition") LocalRef<Vec3> start) {
     var vehicle = player.getRootVehicle();
+    start.set(vehicle.position());
     if (!ServerPlayerMotion.checksNativeMovement(player, vehicle)) return;
     var target = new Vec3(clampHorizontal(packet.position().x),
         clampVertical(packet.position().y), clampHorizontal(packet.position().z));
@@ -124,8 +130,9 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
           "Lnet/minecraft/server/level/ServerChunkCache;move(Lnet/minecraft/server/level/ServerPlayer;)V"),
       require = 1, allow = 1)
   private void portalix$observePlayerMotion(ServerChunkCache chunks, ServerPlayer player, Operation<Void> original,
-      @Local(ordinal = 3) double x, @Local(ordinal = 4) double y, @Local(ordinal = 5) double z) {
-    ServerPlayerMotion.withAcceptedMovement(player, player, x, y, z, () -> original.call(chunks, player));
+      @Share("startPosition") LocalRef<Vec3> start) {
+    var before = start.get();
+    ServerPlayerMotion.withAcceptedMovement(player, player, before.x, before.y, before.z, () -> original.call(chunks, player));
   }
 
   @WrapOperation(
@@ -135,8 +142,9 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
       require = 1, allow = 1)
   private void portalix$observeVehicleMotion(ServerChunkCache chunks, ServerPlayer player, Operation<Void> original,
       @Local(ordinal = 0) Entity vehicle,
-      @Local(ordinal = 0) double x, @Local(ordinal = 1) double y, @Local(ordinal = 2) double z) {
-    ServerPlayerMotion.withAcceptedMovement(player, vehicle, x, y, z, () -> original.call(chunks, player));
+      @Share("startPosition") LocalRef<Vec3> start) {
+    var before = start.get();
+    ServerPlayerMotion.withAcceptedMovement(player, vehicle, before.x, before.y, before.z, () -> original.call(chunks, player));
   }
 
   @WrapOperation(

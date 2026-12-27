@@ -11,6 +11,10 @@ public final class MinecraftEntityMotion {
     return client.getTimer().getGameTimeDeltaPartialTick(false);
   }
 
+  public static float modelYaw(Entity entity, float delta) {
+    return -delta;
+  }
+
   public static Vec3 feet(Entity entity, float partial) {
     return entity.getPosition(partial);
   }

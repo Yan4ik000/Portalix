@@ -3,6 +3,7 @@ package dev.portalix.client.mixin.traversal;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.portal.ClientPortalMovement;
+import dev.portalix.client.portal.ClientProjectileMovement;
 import dev.portalix.client.portal.RemotePortalInterpolation;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.portal.traversal.EntityPortalState;
@@ -18,11 +19,11 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(ClientPacketListener.class)
 abstract class PortalRemotePositionMixin {
-  @WrapOperation(method = {"handleMoveEntity", "handleTeleportEntity"},
+  @WrapOperation(method = "handleTeleportEntity",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isControlledByLocalInstance()Z"),
-      require = 2, allow = 2)
+      require = 1, allow = 1)
   private boolean portalix$predictedPosition(Entity entity, Operation<Boolean> original) {
-    return original.call(entity) || EntityPortalState.of(entity).hasPredictions();
+    return original.call(entity) || ClientProjectileMovement.ignorePosition(entity);
   }
 
   @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE",
@@ -37,8 +38,12 @@ abstract class PortalRemotePositionMixin {
       target = "Lnet/minecraft/world/entity/player/Player;setDeltaMovement(DDD)V"))
   private void portalix$playerMotion(Player player, double x, double y, double z, Operation<Void> original) {
     // The vanilla 1.21.1 position packet has no velocity fields.
-    Vec3 velocity = ClientPortalMovement.correctedVelocity(x, y, z);
-    original.call(player, velocity.x, velocity.y, velocity.z);
+    var correction = ClientPortalMovement.positionCorrection();
+    if (correction == null) original.call(player, x, y, z);
+    else {
+      var velocity = correction.velocity();
+      original.call(player, velocity.x, velocity.y, velocity.z);
+    }
   }
 
   @WrapOperation(method = "handleMoveVehicle", at = @At(value = "INVOKE",
@@ -61,8 +66,9 @@ abstract class PortalRemotePositionMixin {
   @WrapOperation(method = "handleSetEntityMotion", at = @At(value = "INVOKE",
       target = "Lnet/minecraft/world/entity/Entity;lerpMotion(DDD)V"))
   private void portalix$motion(Entity entity, double x, double y, double z, Operation<Void> original) {
+    var motion = new Vec3(x, y, z);
+    if (ClientProjectileMovement.ignoreMotion(entity, motion)) return;
     var interpolation = RemotePortalInterpolation.of(entity);
-    var motion = PortalEntityMovement.predictedMotion(entity, new Vec3(x, y, z));
     if (interpolation != null) motion = interpolation.sourceMotion(motion);
     original.call(entity, motion.x, motion.y, motion.z);
   }

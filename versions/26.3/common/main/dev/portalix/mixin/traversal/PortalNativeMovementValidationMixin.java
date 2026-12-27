@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalDoubleRef;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import java.util.List;
 import net.minecraft.network.Connection;
@@ -58,7 +59,8 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
       cancellable = true, require = 1, allow = 1)
   private void portalix$playerMovementBudget(
       double x, double y, double z, float yaw, float pitch, boolean onGround,
-      boolean horizontalCollision, CallbackInfo ci) {
+      boolean horizontalCollision, CallbackInfo ci, @Share("before") LocalRef<Vec3> before) {
+    before.set(player.position());
     if (!ServerPlayerMotion.checksNativePlayerMovement(player)) return;
     var target = new Vec3(clampHorizontal(x), clampVertical(y), clampHorizontal(z));
     boolean fallFlying = player.isFallFlying();
@@ -132,8 +134,9 @@ abstract class PortalNativeMovementValidationMixin extends ServerCommonPacketLis
           "Lnet/minecraft/server/level/ServerChunkCache;move(Lnet/minecraft/server/level/ServerPlayer;)V"),
       require = 1, allow = 1)
   private void portalix$observePlayerMotion(ServerChunkCache chunks, ServerPlayer player, Operation<Void> original,
-      @Local(name = "startX") double x, @Local(name = "startY") double y, @Local(name = "startZ") double z) {
-    ServerPlayerMotion.withAcceptedMovement(player, player, x, y, z, () -> original.call(chunks, player));
+      @Share("before") LocalRef<Vec3> before) {
+    var start = before.get();
+    ServerPlayerMotion.withAcceptedMovement(player, player, start.x, start.y, start.z, () -> original.call(chunks, player));
   }
 
   @WrapOperation(

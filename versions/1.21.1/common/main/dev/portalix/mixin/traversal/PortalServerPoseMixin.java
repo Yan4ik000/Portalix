@@ -10,12 +10,12 @@ import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.portal.traversal.PortalPassagePose;
 import dev.portalix.server.PortalServerEvents;
 import dev.portalix.server.portal.PlayerPortalMoveState;
-import java.util.Set;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.Util;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -29,20 +29,16 @@ abstract class PortalServerPoseMixin {
   @Shadow public ServerPlayer player;
   @Unique private boolean portalix$positionCorrection;
 
+  // Paper delegates to internalTeleport after firing the event. Observe only the committed move.
   @Inject(
-      method = "teleport(DDDFFLjava/util/Set;)V",
-      at = @At("HEAD"), require = 1, allow = 1)
+      method = {"teleport(DDDFFLjava/util/Set;)V", "internalTeleport(DDDFFLjava/util/Set;)V"},
+      at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD, target =
+          "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;awaitingPositionFromClient:Lnet/minecraft/world/phys/Vec3;"),
+      require = 1, allow = 1)
   private void portalix$rememberPositionCorrection(CallbackInfo ci,
       @Share("replacingCorrection") LocalBooleanRef replacingCorrection) {
     replacingCorrection.set(portalix$positionCorrection && ServerPlayerMotion.awaitingTeleport(player));
     portalix$positionCorrection = ServerPlayerMotion.synchronizingPosition(player);
-  }
-
-  @Inject(
-      method = "teleport(DDDFFLjava/util/Set;)V",
-      at = @At("TAIL"), require = 1, allow = 1)
-  private void portalix$resetCameraObservation(CallbackInfo ci) {
-    if (!portalix$positionCorrection) PortalServerEvents.resetCamera(player);
   }
 
   @Inject(method = "updateAwaitingTeleport", at = @At("HEAD"), cancellable = true)
@@ -52,9 +48,11 @@ abstract class PortalServerPoseMixin {
   }
 
   @WrapOperation(
-      method = "teleport(DDDFFLjava/util/Set;)V",
-      at = @At(value = "INVOKE", target =
-          "Lnet/minecraft/server/level/ServerPlayer;absMoveTo(DDDFF)V"),
+      method = {"teleport(DDDFFLjava/util/Set;)V", "internalTeleport(DDDFFLjava/util/Set;)V"},
+      at = {
+          @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;absMoveTo(DDDFF)V"),
+          @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;moveTo(DDDFF)V")
+      },
       require = 1, allow = 1)
   private void portalix$preserveAuthoritativePosition(ServerPlayer player,
       double x, double y, double z, float yaw, float pitch, Operation<Void> original) {
@@ -63,7 +61,7 @@ abstract class PortalServerPoseMixin {
   }
 
   @WrapOperation(
-      method = "teleport(DDDFFLjava/util/Set;)V",
+      method = {"teleport(DDDFFLjava/util/Set;)V", "internalTeleport(DDDFFLjava/util/Set;)V"},
       at = @At(value = "INVOKE", target =
           "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V"),
       require = 1, allow = 1)
@@ -72,6 +70,7 @@ abstract class PortalServerPoseMixin {
       Operation<Void> original, @Share("replacingCorrection") LocalBooleanRef replacingCorrection) {
     var outgoing = ServerPlayerMotion.teleportPacket(player, packet, replacingCorrection.get());
     if (outgoing != null) original.call(listener, outgoing);
+    if (!portalix$positionCorrection) PortalServerEvents.resetCamera(player);
   }
 
   @Inject(method = "tick", at = @At("TAIL"))

@@ -19,6 +19,9 @@ public interface ChunkMapAccessor {
   @Invoker("getPlayerViewDistance")
   int portalix$playerViewDistance(ServerPlayer player);
 
+  @Invoker("isChunkTracked")
+  boolean portalix$isChunkTracked(ServerPlayer player, int x, int z);
+
   @Accessor("entityMap")
   Int2ObjectMap<?> portalix$entityTrackers();
 

@@ -36,6 +36,8 @@
   "traversal.PortalRemoteHeadMixin",
   "traversal.PortalRemoteMotionMixin",
   "traversal.PortalRemotePositionMixin",
+  "traversal.ProjectileFlightMixin",
+  "traversal.ProjectileTrackingMixin",
   "traversal.PortalPoseAttachmentMixin",
   "camera.PortalMouseTransitionMixin",
   "scene.MinecraftAccessor",

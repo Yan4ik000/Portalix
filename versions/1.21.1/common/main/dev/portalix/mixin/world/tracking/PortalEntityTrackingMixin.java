@@ -8,6 +8,7 @@ import dev.portalix.network.ModNetworking;
 import dev.portalix.network.portal.PortalPickupPayload;
 import dev.portalix.portal.query.PlayerPortalVisibility;
 import dev.portalix.portal.query.PortalPlayerContacts;
+import dev.portalix.server.EntityPositionSync;
 import dev.portalix.server.PortalEntityTracking;
 import java.util.Set;
 import net.minecraft.network.protocol.Packet;
@@ -25,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Slice;
 
 @Mixin(targets = "net.minecraft.server.level.ChunkMap$TrackedEntity")
-abstract class PortalEntityTrackingMixin implements PortalEntityTracking.Tracker {
+abstract class PortalEntityTrackingMixin implements EntityPositionSync.Tracker {
   @Shadow @Final private Entity entity;
   @Shadow @Final private ServerEntity serverEntity;
   @Shadow @Final private Set<ServerPlayerConnection> seenBy;
@@ -70,7 +71,8 @@ abstract class PortalEntityTrackingMixin implements PortalEntityTracking.Tracker
   @Expression("? <= ?")
   @WrapOperation(
       method = "updatePlayer(Lnet/minecraft/server/level/ServerPlayer;)V",
-      at = @At("MIXINEXTRAS:EXPRESSION"),
+      // Paper also checks the vertical range before broadcastToPlayer.
+      at = @At(value = "MIXINEXTRAS:EXPRESSION", ordinal = 0),
       slice = @Slice(
           from = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;getEffectiveRange()I"),
           to = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;broadcastToPlayer(Lnet/minecraft/server/level/ServerPlayer;)Z")),
@@ -82,8 +84,8 @@ abstract class PortalEntityTrackingMixin implements PortalEntityTracking.Tracker
     var visibility = PlayerPortalVisibility.of(player);
     if (visibility.eyes().isEmpty()) return false;
     var pos = entity.chunkPosition();
-    var map = player.serverLevel().getChunkSource().chunkMap;
-    return map.isChunkTracked(player, ChunkPositions.x(pos), ChunkPositions.z(pos))
+    var map = (ChunkMapAccessor) player.serverLevel().getChunkSource().chunkMap;
+    return map.portalix$isChunkTracked(player, ChunkPositions.x(pos), ChunkPositions.z(pos))
         && visibility.eyeWithinHorizontalRange(entity.position(), rangeSquared);
   }
 

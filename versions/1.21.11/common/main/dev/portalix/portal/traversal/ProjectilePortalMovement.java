@@ -189,7 +189,7 @@ public final class ProjectilePortalMovement {
     projectile.setXRot(angles.pitch());
     projectile.yRotO = previousAngles.yaw();
     projectile.xRotO = previousAngles.pitch();
-    Vec3 earlierRenderFeet = EntityMotion.rebaseHistory(
+    Vec3 earlierRenderFeet = PortalMotionHistory.rebase(
         projectile, link, before, after, previous, 0, fraction);
     var movement = EntityPortalState.of(projectile);
     PortalEntityMovement.publishCrossing(

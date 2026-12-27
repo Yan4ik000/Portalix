@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class PortalAvatarDimensionsMixin {
   @ModifyReturnValue(method = "getDefaultDimensions", at = @At("RETURN"))
   private EntityDimensions portalix$dimensions(EntityDimensions normal, Pose pose) {
-    return PortalPassagePose.dimensions((Avatar) (Object) this, pose, normal);
+    var entity = (Avatar) (Object) this;
+    return PortalPassagePose.dimensions(entity, pose, normal, () -> entity.getDefaultDimensions(Pose.STANDING));
   }
 }

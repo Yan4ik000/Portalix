@@ -60,7 +60,8 @@ abstract class PortalEntityTrackingMixin implements PortalEntityTracking.Tracker
   @Expression("? <= ?")
   @WrapOperation(
       method = "updatePlayer(Lnet/minecraft/server/level/ServerPlayer;)V",
-      at = @At("MIXINEXTRAS:EXPRESSION"),
+      // Paper also checks the vertical range before broadcastToPlayer.
+      at = @At(value = "MIXINEXTRAS:EXPRESSION", ordinal = 0),
       slice = @Slice(
           from = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap$TrackedEntity;getEffectiveRange()I"),
           to = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;broadcastToPlayer(Lnet/minecraft/server/level/ServerPlayer;)Z")),

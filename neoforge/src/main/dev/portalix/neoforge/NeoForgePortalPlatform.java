@@ -6,7 +6,9 @@ import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.camera.PortalCameraDistance;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -15,13 +17,16 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jspecify.annotations.Nullable;
 
 public final class NeoForgePortalPlatform implements PortalPlatform {
   private static final ScopedValue<ChunkWatchEvent.Sent> RESUMED_WATCH = ScopedValue.newInstance();
@@ -54,8 +59,50 @@ public final class NeoForgePortalPlatform implements PortalPlatform {
   }
 
   @Override
+  public boolean placeBlocks(ServerLevel level, ServerPlayer player, BooleanSupplier write) {
+    // Capture also defers onPlace, including consumption of a pumpkin by a golem.
+    if (level.captureBlockSnapshots || level.restoringBlockSnapshots) return false;
+    var pending = level.capturedBlockSnapshots;
+    int start = pending.size();
+    List<BlockSnapshot> changes;
+    level.captureBlockSnapshots = true;
+    try {
+      if (!write.getAsBoolean()) return false;
+      changes = List.copyOf(pending.subList(start, pending.size()));
+    } finally {
+      level.captureBlockSnapshots = false;
+      pending.subList(start, pending.size()).clear();
+    }
+    if (changes.isEmpty()) return false;
+    boolean denied = changes.size() == 1
+        ? EventHooks.onBlockPlace(player, changes.getFirst(), Direction.UP)
+        : EventHooks.onMultiBlockPlace(player, changes, Direction.UP);
+    if (denied) {
+      level.restoringBlockSnapshots = true;
+      try {
+        for (var change : changes.reversed()) {
+          // Remove the staged inventory before restoring the previous cell.
+          level.getChunkAt(change.getPos()).removeBlockEntity(change.getPos());
+          change.restore();
+        }
+      } finally {
+        level.restoringBlockSnapshots = false;
+      }
+      return false;
+    }
+    for (var change : changes) {
+      var pos = change.getPos();
+      var state = level.getBlockState(pos);
+      state.onPlace(level, pos, change.getState(), false);
+      level.markAndNotifyBlock(pos, level.getChunkAt(pos), change.getState(), state, change.getFlags(), 512);
+    }
+    return true;
+  }
+
+  @Override
   public void publishBlockDrops(
-      ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, List<ItemStack> drops) {
+      ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity entity,
+      List<ItemStack> drops) {
     List<ItemEntity> captured;
     Block.beginCapturingDrops();
     try {
@@ -63,7 +110,7 @@ public final class NeoForgePortalPlatform implements PortalPlatform {
     } finally {
       captured = Block.stopCapturingDrops();
     }
-    CommonHooks.handleBlockDrops(level, pos, state, null, captured, player, ItemStack.EMPTY);
+    CommonHooks.handleBlockDrops(level, pos, state, entity, captured, player, ItemStack.EMPTY);
   }
 
   @Override

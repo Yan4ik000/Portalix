@@ -9,6 +9,7 @@ import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.portal.traversal.PortalEntityAngles;
 import dev.portalix.portal.traversal.PortalEntityMovement;
 import dev.portalix.portal.traversal.PortalEntityMovement.Crossing;
+import dev.portalix.portal.traversal.PortalMotionHistory;
 import dev.portalix.portal.traversal.PortalPassagePose;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -139,7 +140,7 @@ public final class RemotePortalInterpolation {
       target(packet.position(), packet.yaw(), packet.pitch(), length);
     }
     if (!(entity instanceof LocalPlayer))
-      entity.lerpHeadTo(packet.headYaw(), Math.max(1, Mth.ceil(length / tickSpeed())));
+      PortalHeadRotation.interpolate(entity, packet.headYaw(), length, tickSpeed());
     entity.lerpMotion(sourceMotion(packet.velocity()));
   }
 
@@ -329,7 +330,7 @@ public final class RemotePortalInterpolation {
     transformFrame(crossing);
     var angles = new PortalLookAngles(entity.getYRot(), entity.getXRot());
     entity.setPos(position);
-    var earlierRenderFeet = EntityMotion.rebaseHistory(
+    var earlierRenderFeet = PortalMotionHistory.rebase(
         entity, crossing.link(), crossing.beforeFeet(), crossing.afterFeet(), previous, 0, fraction);
     var actual = new Crossing(
         crossing.eventId(),

@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.client.portal.RemotePortalInterpolation;
 import dev.portalix.client.portal.ClientPortalMovement;
+import dev.portalix.client.portal.ClientProjectileMovement;
 import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.portal.traversal.PortalEntityMovement;
 import java.util.Collection;
@@ -23,14 +24,11 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(ClientPacketListener.class)
 abstract class PortalRemotePositionMixin {
   @WrapOperation(
-      method = {
-          "handleMoveEntity(Lnet/minecraft/network/protocol/game/ClientboundMoveEntityPacket;)V",
-          "handleEntityPositionSync(Lnet/minecraft/network/protocol/game/ClientboundEntityPositionSyncPacket;)V"
-      },
+      method = "handleEntityPositionSync",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isLocalInstanceAuthoritative()Z"),
-      require = 2, allow = 2)
+      require = 1, allow = 1)
   private boolean portalix$predictedPosition(Entity entity, Operation<Boolean> original) {
-    return original.call(entity) || EntityPortalState.of(entity).hasPredictions();
+    return original.call(entity) || ClientProjectileMovement.ignorePosition(entity);
   }
 
   @WrapOperation(
@@ -83,9 +81,9 @@ abstract class PortalRemotePositionMixin {
               target =
                   "Lnet/minecraft/world/entity/Entity;lerpMotion(Lnet/minecraft/world/phys/Vec3;)V"))
   private void portalix$motion(Entity entity, Vec3 motion, Operation<Void> original) {
+    if (ClientProjectileMovement.ignoreMotion(entity, motion)) return;
     var interpolation = RemotePortalInterpolation.of(entity);
-    var predicted = PortalEntityMovement.predictedMotion(entity, motion);
-    original.call(entity, interpolation == null ? predicted : interpolation.sourceMotion(predicted));
+    original.call(entity, interpolation == null ? motion : interpolation.sourceMotion(motion));
   }
 
   @WrapOperation(

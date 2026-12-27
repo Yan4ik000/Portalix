@@ -13,6 +13,11 @@ public final class MinecraftEntityMotion {
     return client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
   }
 
+  public static float modelYaw(Entity entity, float delta) {
+    // The experimental minecart renderer uses the opposite yaw convention.
+    return entity instanceof AbstractMinecart cart && cart.getBehavior() instanceof NewMinecartBehavior ? delta : -delta;
+  }
+
   public static Vec3 feet(Entity entity, float partial) {
     if (entity instanceof AbstractMinecart cart
         && cart.getBehavior() instanceof NewMinecartBehavior behavior && behavior.cartHasPosRotLerp())

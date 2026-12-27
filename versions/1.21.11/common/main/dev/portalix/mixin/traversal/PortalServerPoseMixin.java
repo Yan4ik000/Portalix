@@ -31,22 +31,6 @@ abstract class PortalServerPoseMixin {
   @Shadow public ServerPlayer player;
   @Unique private boolean portalix$positionCorrection;
 
-  @Inject(
-      method = "teleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
-      at = @At("HEAD"), require = 1, allow = 1)
-  private void portalix$rememberPositionCorrection(CallbackInfo ci,
-      @Share("replacingCorrection") LocalBooleanRef replacingCorrection) {
-    replacingCorrection.set(portalix$positionCorrection && ServerPlayerMotion.awaitingTeleport(player));
-    portalix$positionCorrection = ServerPlayerMotion.synchronizingPosition(player);
-  }
-
-  @Inject(
-      method = "teleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
-      at = @At("TAIL"), require = 1, allow = 1)
-  private void portalix$resetCameraObservation(CallbackInfo ci) {
-    if (!portalix$positionCorrection) PortalServerEvents.resetCamera(player);
-  }
-
   @Inject(method = "updateAwaitingTeleport", at = @At("HEAD"), cancellable = true)
   private void portalix$awaitPositionCorrection(CallbackInfoReturnable<Boolean> ci) {
     // TCP delivers the bundle; old queued movement must not invalidate its pending acknowledgement.
@@ -54,18 +38,27 @@ abstract class PortalServerPoseMixin {
   }
 
   @WrapOperation(
-      method = "teleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
+      method = {
+          "teleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
+          "internalTeleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V"
+      },
       at = @At(value = "INVOKE", target =
           "Lnet/minecraft/server/level/ServerPlayer;teleportSetPosition(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V"),
       require = 1, allow = 1)
   private void portalix$preserveAuthoritativePosition(ServerPlayer player,
-      PositionMoveRotation destination, Set<Relative> relatives, Operation<Void> original) {
+      PositionMoveRotation destination, Set<Relative> relatives, Operation<Void> original,
+      @Share("replacingCorrection") LocalBooleanRef replacingCorrection) {
+    replacingCorrection.set(portalix$positionCorrection && ServerPlayerMotion.awaitingTeleport(player));
+    portalix$positionCorrection = ServerPlayerMotion.synchronizingPosition(player);
     // A correction sends the current server pose. Teleporting it again clears pending block effects.
-    if (!ServerPlayerMotion.synchronizingPosition(player)) original.call(player, destination, relatives);
+    if (!portalix$positionCorrection) original.call(player, destination, relatives);
   }
 
   @WrapOperation(
-      method = "teleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
+      method = {
+          "teleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V",
+          "internalTeleport(Lnet/minecraft/world/entity/PositionMoveRotation;Ljava/util/Set;)V"
+      },
       at = @At(value = "INVOKE", target =
           "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V"),
       require = 1, allow = 1)
@@ -74,6 +67,7 @@ abstract class PortalServerPoseMixin {
       Operation<Void> original, @Share("replacingCorrection") LocalBooleanRef replacingCorrection) {
     var outgoing = ServerPlayerMotion.teleportPacket(player, packet, replacingCorrection.get());
     if (outgoing != null) original.call(listener, outgoing);
+    if (!portalix$positionCorrection) PortalServerEvents.resetCamera(player);
   }
 
   @Inject(method = "tick", at = @At("TAIL"))
@@ -105,12 +99,6 @@ abstract class PortalServerPoseMixin {
 
   @Inject(method = "handleClientTickEnd", at = @At("TAIL"))
   private void portalix$endClientTick(CallbackInfo ci) {
-    var replay = PlayerPortalMoveState.of(player);
-    if (replay.hasReplayedMovement(player) || PortalPassagePose.compact(player)) {
-      ServerPlayerMotion.afterNativeMovement(player);
-      ServerPlayerMotion.advanceFluidState(player);
-    }
-    replay.endClientTick(Util.getMillis());
     PortalServerEvents.clientTickEnded(player);
   }
 }

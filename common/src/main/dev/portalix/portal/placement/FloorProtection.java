@@ -5,16 +5,17 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
-final class FloorProtection {
+public final class FloorProtection {
   private static final int RADIUS = 2;
 
   private FloorProtection() {}
 
-  static boolean blocks(ServerLevel level, ServerPlayer shooter, BlockPos support, Direction face) {
+  public static boolean blocks(ServerLevel level, ServerPlayer shooter, BlockPos support, Direction face) {
     if (face != Direction.UP) return false;
     for (var player : level.players()) {
       if (player == shooter || !player.isAlive() || player.isSpectator()) continue;
       var feet = player.blockPosition();
+      if (player.onGround() && player.getOnPos().equals(support)) return true;
       if (feet.getY() != support.getY() + 1) continue;
       long dx = feet.getX() - support.getX();
       long dz = feet.getZ() - support.getZ();

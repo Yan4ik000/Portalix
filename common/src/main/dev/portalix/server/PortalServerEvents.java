@@ -2,6 +2,8 @@ package dev.portalix.server;
 
 import com.mojang.brigadier.CommandDispatcher;
 import dev.portalix.carry.CarryBindings;
+import dev.portalix.compat.minecraft.MinecraftRuntime;
+import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.portal.PortalViewReadyPayload;
 import dev.portalix.network.portal.PortalCameraViewDemandPayload;
@@ -11,7 +13,9 @@ import dev.portalix.network.portal.PortalViewSettingsPayload;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalLinkId;
 import dev.portalix.portal.traversal.PortalCrossingSync;
+import dev.portalix.portal.traversal.PortalPassagePose;
 import dev.portalix.portal.traversal.ProjectileStateSync;
+import dev.portalix.server.portal.PlayerPortalMoveState;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
@@ -105,6 +109,12 @@ public final class PortalServerEvents {
   }
 
   public static void clientTickEnded(ServerPlayer player) {
+    var replay = PlayerPortalMoveState.of(player);
+    if (replay.hasReplayedMovement(player) || PortalPassagePose.compact(player)) {
+      ServerPlayerMotion.afterNativeMovement(player);
+      ServerPlayerMotion.advanceFluidState(player);
+    }
+    replay.endClientTick(MinecraftRuntime.millis());
     if (session != null) session.clientTickEnded(player);
   }
 
