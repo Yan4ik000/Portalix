@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.portalix.portal.query.PortalRaycast;
-import dev.portalix.portal.traversal.ProjectilePortalMovement;
+import dev.portalix.portal.traversal.ArrowPortalMovement;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -47,7 +47,7 @@ public abstract class ArrowPortalRayMixin {
       original.call(arrow, hit);
       return;
     }
-    ProjectilePortalMovement.moveArrow(
+    ArrowPortalMovement.move(
         arrow, trace, movement.length(), segment -> original.call(arrow, segment));
   }
 }

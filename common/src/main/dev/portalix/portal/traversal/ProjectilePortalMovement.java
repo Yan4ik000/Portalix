@@ -1,10 +1,9 @@
 package dev.portalix.portal.traversal;
 
-import dev.portalix.portal.PortalRoutes;
-import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.PortalLink;
+import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.PortalTopology;
-import dev.portalix.compat.minecraft.EntityMotion;
+import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.geometry.PortalTransform;
 import dev.portalix.portal.query.PortalRaycast;
 import java.util.ArrayList;
@@ -77,11 +76,16 @@ public final class ProjectilePortalMovement {
     return position.get(axis);
   }
 
-  public static HitResult movementRay(
-      Entity projectile, Predicate<Entity> targets, Supplier<HitResult> original) {
+  public static State captureVelocity(Entity projectile) {
     var state = state(projectile);
     state.input = projectile.getDeltaMovement();
     state.output = null;
+    return state;
+  }
+
+  public static HitResult movementRay(
+      Entity projectile, Predicate<Entity> targets, Supplier<HitResult> original) {
+    var state = captureVelocity(projectile);
     var trace =
         PortalRaycast.castProjectile(projectile, state.input, targets, ClipContext.Block.COLLIDER);
     state.distance = trace == null ? null : trace.distance();
@@ -89,9 +93,6 @@ public final class ProjectilePortalMovement {
   }
 
   public static void move(Entity projectile, Runnable original) {
-    // 1.21.1 checks rockets for impacts after their native movement.
-    state(projectile).input = projectile.getDeltaMovement();
-    state(projectile).output = null;
     long sequence = EntityPortalState.of(projectile).sequence;
     original.run();
     if (sequence != EntityPortalState.of(projectile).sequence)
@@ -108,13 +109,19 @@ public final class ProjectilePortalMovement {
       Predicate<Entity> targets,
       ClipContext.Block blocks,
       Supplier<HitResult> original) {
-    var state = state(projectile);
+    var state = captureVelocity(projectile);
     state.end = null;
-    state.input = projectile.getDeltaMovement();
-    state.output = null;
     var trace =
         PortalRaycast.castProjectile(projectile, state.input, targets, blocks);
     if (trace == null) return original.get();
+    followRay(projectile, trace);
+    state.end = trace.hit().getLocation();
+    state.output = projectile.getDeltaMovement();
+    return trace.hit();
+  }
+
+  public static void followRay(Entity projectile, PortalRaycast.Result trace) {
+    double length = projectile.getDeltaMovement().length();
     double distance = 0;
     for (int i = 0; i < trace.links().size(); i++) {
       var segment = trace.segments().get(i);
@@ -123,12 +130,9 @@ public final class ProjectilePortalMovement {
           projectile,
           trace.links().get(i),
           segment.to(),
-          Math.clamp(distance / state.input.length(), 0, 1));
+          Math.clamp(distance / length, 0, 1));
     }
-    state.end = trace.hit().getLocation();
-    state.output = projectile.getDeltaMovement();
-    projectile.setPos(state.end);
-    return trace.hit();
+    projectile.setPos(trace.hit().getLocation());
   }
 
   public static void cross(Entity projectile, PortalLink link, Vec3 before, double fraction) {

@@ -15,6 +15,7 @@
     "projectile.ProjectilePortalStateMixin",
     "projectile.ArrowPortalRotationMixin",
     "traversal.PortalEntitySyncMixin",
+    "traversal.PortalEntityPairingMixin",
     "traversal.ItemPortalPushOutMixin",
     "traversal.ItemPortalRotationMixin",
     "traversal.PlayerPortalPoseMixin",

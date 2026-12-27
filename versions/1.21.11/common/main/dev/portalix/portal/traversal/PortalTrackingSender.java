@@ -13,11 +13,13 @@ import org.jspecify.annotations.Nullable;
 
 public final class PortalTrackingSender implements ServerEntity.Synchronizer {
   private final Entity entity;
+  private final ServerEntity tracker;
   private final ServerEntity.Synchronizer delegate;
   private @Nullable Map<ServerPlayer, List<Packet<? super ClientGamePacketListener>>> updates;
 
-  public PortalTrackingSender(Entity entity, ServerEntity.Synchronizer delegate) {
+  public PortalTrackingSender(Entity entity, ServerEntity tracker, ServerEntity.Synchronizer delegate) {
     this.entity = entity;
+    this.tracker = tracker;
     this.delegate = delegate;
   }
 
@@ -37,8 +39,10 @@ public final class PortalTrackingSender implements ServerEntity.Synchronizer {
 
   @Override
   public void sendToTrackingPlayers(Packet<? super ClientGamePacketListener> packet) {
-    if (packet instanceof ClientboundMoveEntityPacket move)
-      packet = ProjectileStateSync.initialMovement(entity, move);
+    if (packet instanceof ClientboundMoveEntityPacket move) {
+      packet = ProjectileStateSync.initialMovement(entity, tracker, move);
+      if (packet == null) return;
+    }
     if (updates == null) delegate.sendToTrackingPlayers(packet);
     else PortalCrossingSync.collectTracking(entity, updates, packet, false, null);
   }

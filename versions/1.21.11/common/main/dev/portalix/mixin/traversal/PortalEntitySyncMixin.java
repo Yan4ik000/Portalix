@@ -37,7 +37,7 @@ public abstract class PortalEntitySyncMixin {
   @ModifyVariable(method = "<init>", at = @At("LOAD"), argsOnly = true, require = 1, allow = 1)
   private ServerEntity.Synchronizer portalix$sender(
       ServerEntity.Synchronizer original, @Local(argsOnly = true) Entity entity) {
-    return portalix$trackingSender = new PortalTrackingSender(entity, original);
+    return portalix$trackingSender = new PortalTrackingSender(entity, (ServerEntity) (Object) this, original);
   }
 
   @WrapMethod(method = "sendChanges")

@@ -3,8 +3,8 @@ package dev.portalix.mixin.interaction;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.portal.traversal.ArrowPortalMovement;
 import dev.portalix.portal.traversal.PortalPassagePose;
-import dev.portalix.portal.traversal.ProjectilePortalMovement;
 import java.util.Collection;
 import java.util.function.Predicate;
 import net.minecraft.world.entity.Entity;
@@ -58,7 +58,7 @@ abstract class PortalProjectileHitboxMixin {
       Vec3 from, Vec3 to, AABB bounds, Predicate<Entity> matching, float margin,
       ClipContext.Block clipType, boolean includeFromEntity, boolean projectSurfaceHitLocation,
       Operation<Collection<EntityHitResult>> original) {
-    boolean includeArrival = ProjectilePortalMovement.consumeArrowArrival(source) || includeFromEntity;
+    boolean includeArrival = ArrowPortalMovement.consumeArrival(source) || includeFromEntity;
     return PortalPassagePose.queryInteractionBounds(bounds, () -> original.call(
         level, source, from, to, bounds, matching, margin, clipType, includeArrival, projectSurfaceHitLocation));
   }

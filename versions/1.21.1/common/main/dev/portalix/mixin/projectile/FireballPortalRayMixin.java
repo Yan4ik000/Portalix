@@ -11,8 +11,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyArgs;
-import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(AbstractHurtingProjectile.class)
 public abstract class FireballPortalRayMixin {
@@ -32,18 +30,10 @@ public abstract class FireballPortalRayMixin {
         entity, targets, blocks, () -> original.call(entity, targets, blocks));
   }
 
-  @ModifyArgs(
-      method = "tick",
-      at =
-          @At(
-              value = "INVOKE",
-              target =
-                  "Lnet/minecraft/world/entity/projectile/AbstractHurtingProjectile;setPos(DDD)V"))
-  private void portalix$position(Args args) {
-    Vec3 position = ProjectilePortalMovement.position(
-        (Entity) (Object) this, new Vec3(args.get(0), args.get(1), args.get(2)));
-    args.set(0, position.x);
-    args.set(1, position.y);
-    args.set(2, position.z);
+  @WrapOperation(method = "tick", at = @At(value = "INVOKE", target =
+      "Lnet/minecraft/world/entity/projectile/AbstractHurtingProjectile;setPos(DDD)V"), allow = 1)
+  private void portalix$position(AbstractHurtingProjectile projectile, double x, double y, double z, Operation<Void> original) {
+    Vec3 position = ProjectilePortalMovement.position(projectile, new Vec3(x, y, z));
+    original.call(projectile, position.x, position.y, position.z);
   }
 }

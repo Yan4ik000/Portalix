@@ -4,8 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.platform.ModPresence;
+import dev.portalix.portal.traversal.ArrowPortalMovement;
 import dev.portalix.portal.traversal.PortalPassagePose;
-import dev.portalix.portal.traversal.ProjectilePortalMovement;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.world.entity.Entity;
@@ -71,6 +71,6 @@ abstract class PortalProjectileHitboxMixin {
   @ModifyVariable(method = "getManyEntityHitResult(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;FLnet/minecraft/world/level/ClipContext$Block;Z)Ljava/util/Collection;",
       at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 1, allow = 1)
   private static boolean portalix$includeArrival(boolean include, @Local(argsOnly = true) Entity source) {
-    return ProjectilePortalMovement.consumeArrowArrival(source) || include;
+    return ArrowPortalMovement.consumeArrival(source) || include;
   }
 }

@@ -37,7 +37,7 @@ public final class EntityPortalState {
   private long authoritativeEvent;
   private long authoritativeTick = Long.MIN_VALUE;
   private long movementRecordEpoch;
-  Set<ServerPlayer> snapshotObservers;
+  Map<ServerPlayer, Integer> snapshotRequests;
 
   static final class OutgoingCrossings {
     final List<PortalEntityMovement.Crossing> events = new ArrayList<>();
@@ -155,7 +155,7 @@ public final class EntityPortalState {
     outgoing = null;
     authoritativeEvent = 0;
     authoritativeTick = Long.MIN_VALUE;
-    snapshotObservers = null;
+    snapshotRequests = null;
   }
 
   void cameraCrossed(

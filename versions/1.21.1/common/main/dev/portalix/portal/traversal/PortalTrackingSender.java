@@ -6,17 +6,20 @@ import java.util.function.Consumer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
 public final class PortalTrackingSender implements Consumer<Packet<?>> {
   private final Entity entity;
+  private final ServerEntity tracker;
   private final Consumer<Packet<?>> delegate;
   private @Nullable Map<ServerPlayer, List<Packet<? super ClientGamePacketListener>>> updates;
 
-  public PortalTrackingSender(Entity entity, Consumer<Packet<?>> delegate) {
+  public PortalTrackingSender(Entity entity, ServerEntity tracker, Consumer<Packet<?>> delegate) {
     this.entity = entity;
+    this.tracker = tracker;
     this.delegate = delegate;
   }
 
@@ -36,8 +39,10 @@ public final class PortalTrackingSender implements Consumer<Packet<?>> {
 
   @Override
   public void accept(Packet<?> packet) {
-    if (packet instanceof ClientboundMoveEntityPacket move)
-      packet = ProjectileStateSync.initialMovement(entity, move);
+    if (packet instanceof ClientboundMoveEntityPacket move) {
+      packet = ProjectileStateSync.initialMovement(entity, tracker, move);
+      if (packet == null) return;
+    }
     if (!collect(packet, false)) delegate.accept(packet);
   }
 

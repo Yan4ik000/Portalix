@@ -5,13 +5,11 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.platform.PortalPlatform;
-import dev.portalix.portal.traversal.PortalEntityInitialization;
 import dev.portalix.portal.traversal.PortalTrackingSender;
 import dev.portalix.portal.traversal.ProjectileStateSync;
 import dev.portalix.server.PortalEntityTracking;
 import java.util.function.Consumer;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -29,24 +27,17 @@ public abstract class PortalEntitySyncMixin {
   @Shadow @Final private Entity entity;
   @Unique private PortalTrackingSender portalix$trackingSender;
 
-  @ModifyExpressionValue(method = "sendPairingData(Lnet/minecraft/server/level/ServerPlayer;Ljava/util/function/Consumer;)V",
+  @ModifyExpressionValue(method = "sendPairingData",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isPassenger()Z"),
       require = 1, allow = 1)
   private boolean portalix$knownVehicle(boolean passenger, @Local(argsOnly = true) ServerPlayer observer) {
     return passenger && PortalEntityTracking.tracksVehicle(entity.getVehicle(), observer);
   }
 
-  @Inject(method = "sendPairingData(Lnet/minecraft/server/level/ServerPlayer;Ljava/util/function/Consumer;)V",
-      at = @At("TAIL"), require = 1, allow = 1)
-  private void portalix$initialState(ServerPlayer observer,
-      Consumer<Packet<? super ClientGamePacketListener>> packets, CallbackInfo callback) {
-    PortalEntityInitialization.send(entity, observer, packets);
-  }
-
   @ModifyVariable(method = "<init>", at = @At("LOAD"), argsOnly = true, require = 1, allow = 1)
   private Consumer<Packet<?>> portalix$sender(
       Consumer<Packet<?>> original, @Local(argsOnly = true) Entity entity) {
-    return portalix$trackingSender = new PortalTrackingSender(entity, original);
+    return portalix$trackingSender = new PortalTrackingSender(entity, (ServerEntity) (Object) this, original);
   }
 
   @Inject(method = "broadcastAndSend", at = @At("HEAD"), cancellable = true)

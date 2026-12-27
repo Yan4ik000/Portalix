@@ -52,8 +52,9 @@ public abstract class FishingPortalRayMixin {
         (FishingHook) (Object) this, owner, Direction.Axis.Z, original.call(owner));
   }
 
+  // Paper forwards retrieve(ItemStack) to a hand-aware overload. Only the loot throw uses these coordinates.
   @WrapOperation(
-      method = "retrieve",
+      method = "retrieve*",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getX()D"),
       slice =
           @Slice(
@@ -69,7 +70,7 @@ public abstract class FishingPortalRayMixin {
   }
 
   @WrapOperation(
-      method = "retrieve",
+      method = "retrieve*",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getY()D"),
       slice =
           @Slice(
@@ -85,7 +86,7 @@ public abstract class FishingPortalRayMixin {
   }
 
   @WrapOperation(
-      method = "retrieve",
+      method = "retrieve*",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getZ()D"),
       slice =
           @Slice(
