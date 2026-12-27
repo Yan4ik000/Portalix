@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Joueurs autorisés à utiliser le pistolet à portails (%s) : %s",
   "commands.portalix.access.added": "Nombre d’entrées mises à jour dans la liste des joueurs autorisés : %s",
   "commands.portalix.access.removed": "Le joueur %s a été retiré de la liste des joueurs autorisés à utiliser le pistolet à portails.",
-  "item.portalix.potato_portal_gun": "Pistolet à portails",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Saisir / lâcher un objet",
   "key.portalix.reset": "Réinitialiser les portails",

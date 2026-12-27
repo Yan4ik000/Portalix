@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Lista de permissão da arma de portais (%s): %s",
   "commands.portalix.access.added": "Entradas atualizadas na lista de permissão da arma de portais: %s",
   "commands.portalix.access.removed": "%s foi removido da lista de permissão da arma de portais.",
-  "item.portalix.potato_portal_gun": "Arma de portais",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Pegar / soltar objeto",
   "key.portalix.reset": "Redefinir portais",

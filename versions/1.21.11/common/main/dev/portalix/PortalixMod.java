@@ -5,6 +5,7 @@ import dev.portalix.item.GunUpgradeRecipe;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.item.PortalGunItem;
+import dev.portalix.item.PotatOS;
 import dev.portalix.server.portal.PortalChunkTracker;
 import dev.portalix.sound.GunSounds;
 import net.minecraft.resources.Identifier;
@@ -28,6 +29,7 @@ public final class PortalixMod {
 
   public static void initialize() {
     PortalGunIdentity.initialize();
+    PotatOS.initialize();
     GunMoisture.initialize();
     ModItems.initialize();
     GunUpgradeRecipe.initialize();

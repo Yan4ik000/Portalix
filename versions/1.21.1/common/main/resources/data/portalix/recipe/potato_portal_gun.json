@@ -3,14 +3,17 @@
   "category": "equipment",
   "ingredients": [
     {
-      "item": "portalix:portal_gun"
+      "tag": "portalix:portal_guns"
     },
     {
       "item": "portalix:potatos"
     }
   ],
   "result": {
-    "id": "portalix:potato_portal_gun",
-    "count": 1
+    "id": "portalix:portal_gun",
+    "count": 1,
+    "components": {
+      "portalix:potatos": {}
+    }
   }
 }

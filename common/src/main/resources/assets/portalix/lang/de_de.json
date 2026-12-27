@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Freigabeliste der Portalkanone (%s): %s",
   "commands.portalix.access.added": "Aktualisierte Einträge auf der Freigabeliste der Portalkanone: %s",
   "commands.portalix.access.removed": "%s wurde von der Freigabeliste der Portalkanone entfernt.",
-  "item.portalix.potato_portal_gun": "Portalkanone",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Objekt aufnehmen / loslassen",
   "key.portalix.reset": "Portale zurücksetzen",

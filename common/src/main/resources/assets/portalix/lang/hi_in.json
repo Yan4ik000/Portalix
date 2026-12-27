@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "पोर्टल गन की अनुमति सूची (%s): %s",
   "commands.portalix.access.added": "पोर्टल गन की अनुमति सूची में अपडेट की गई प्रविष्टियाँ: %s",
   "commands.portalix.access.removed": "%s को पोर्टल गन की अनुमति सूची से हटा दिया गया।",
-  "item.portalix.potato_portal_gun": "पोर्टल गन",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "वस्तु उठाएँ / छोड़ें",
   "key.portalix.reset": "पोर्टल रीसेट करें",

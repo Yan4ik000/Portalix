@@ -1,5 +1,6 @@
 package dev.portalix.item;
 
+import com.google.common.base.Suppliers;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -17,17 +18,18 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.CraftingInput;
-import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.PlacementInfo;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.TransmuteResult;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
+import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 
-public final class GunUpgradeRecipe implements CraftingRecipe {
+public final class GunUpgradeRecipe extends CustomRecipe {
   private static final Logger LOGGER = LogUtils.getLogger();
   private static final MapCodec<GunUpgradeRecipe> CODEC = RecordCodecBuilder.mapCodec(instance ->
       instance.group(
@@ -68,18 +70,33 @@ public final class GunUpgradeRecipe implements CraftingRecipe {
   private final boolean showNotification;
   private final TransmuteResult output;
   private final List<Ingredient> ingredients;
-  private final ShapelessRecipe shapeless;
+  private final Supplier<ShapelessRecipe> shapeless;
+  private final GunUpgrade upgrade;
 
   private GunUpgradeRecipe(boolean showNotification, String group, CraftingBookCategory category,
       TransmuteResult output, List<Ingredient> ingredients) {
+    super(category);
     this.showNotification = showNotification;
     this.output = output;
     this.ingredients = ingredients;
-    this.shapeless = new ShapelessRecipe(group, category,
-        new ItemStack(output.item(), output.count(), output.components()), ingredients);
+    this.upgrade = new GunUpgrade(output.item().value(), output.components());
+    this.shapeless = Suppliers.memoize(() -> new ShapelessRecipe(group, category,
+        resultStack(), upgrade.ingredients(ingredients)));
   }
 
   public static void initialize() {}
+
+  public ItemStack resultStack() {
+    return new ItemStack(output.item(), output.count(), output.components());
+  }
+
+  public boolean installsPotatos() {
+    return upgrade.installsPotatos();
+  }
+
+  public static boolean installsPotatos(SlotDisplay.ItemStackSlotDisplay result) {
+    return PotatOS.attached(result.stack());
+  }
 
   @Override
   public RecipeSerializer<GunUpgradeRecipe> getSerializer() {
@@ -93,32 +110,32 @@ public final class GunUpgradeRecipe implements CraftingRecipe {
 
   @Override
   public String group() {
-    return shapeless.group();
+    return shapeless.get().group();
   }
 
   @Override
-  public CraftingBookCategory category() {
-    return shapeless.category();
+  public boolean isSpecial() {
+    return false;
   }
 
   @Override
   public boolean matches(CraftingInput input, Level level) {
-    return shapeless.matches(input, level) && !GunUpgrade.baseGun(input).isEmpty();
+    return shapeless.get().matches(input, level) && upgrade.matches(input);
   }
 
   @Override
   public PlacementInfo placementInfo() {
-    return shapeless.placementInfo();
+    return shapeless.get().placementInfo();
   }
 
   @Override
   public List<RecipeDisplay> display() {
-    return shapeless.display();
+    return shapeless.get().display();
   }
 
   @Override
   public ItemStack assemble(CraftingInput input, HolderLookup.Provider registries) {
-    return GunUpgrade.assemble(input, base -> ItemStack.validateStrict(output.apply(base))
+    return upgrade.assemble(input, base -> ItemStack.validateStrict(output.apply(base))
         .ifError(error -> LOGGER.warn("Invalid Portalix upgrade result {}: {}", output.item(), error.message()))
         .result().orElse(ItemStack.EMPTY));
   }

@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "قائمة المسموح لهم باستخدام مدفع البوابات (%s): %s",
   "commands.portalix.access.added": "عدد الإدخالات المحدّثة في قائمة السماح لمدفع البوابات: %s",
   "commands.portalix.access.removed": "أُزيل اللاعب %s من قائمة المسموح لهم باستخدام مدفع البوابات.",
-  "item.portalix.potato_portal_gun": "مدفع البوابات",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "التقاط الجسم / إفلاته",
   "key.portalix.reset": "إعادة تعيين البوابات",

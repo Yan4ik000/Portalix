@@ -49,7 +49,8 @@ final class PortalWireTest {
     var buffer = Unpooled.buffer();
     try {
       var wire = List.of(GunCommand.FIRE_BLUE, GunCommand.FIRE_ORANGE, GunCommand.TOGGLE_GRAB,
-          GunCommand.RELEASE, GunCommand.RESET, GunCommand.SYNC_STATE, GunCommand.RESET_BLUE, GunCommand.RESET_ORANGE);
+          GunCommand.RELEASE, GunCommand.RESET, GunCommand.SYNC_STATE,
+          GunCommand.RESET_BLUE, GunCommand.RESET_ORANGE);
       assertEquals(GunCommand.values().length, wire.size());
       for (int i = 0; i < wire.size(); i++) {
         PayloadCodecs.COMMAND.encode(buffer, wire.get(i));
@@ -58,6 +59,20 @@ final class PortalWireTest {
         buffer.writeByte(i);
         assertEquals(wire.get(i), PayloadCodecs.COMMAND.decode(buffer));
       }
+    } finally {
+      buffer.release();
+    }
+  }
+
+  @Test void potatosUsesTheBaseColorWithoutRenumberingTheOtherGuns() {
+    var buffer = Unpooled.buffer();
+    try {
+      buffer.writeByte(1);
+      assertEquals(PortalGunVariant.STANDARD, PayloadCodecs.VARIANT.decode(buffer));
+      PayloadCodecs.VARIANT.encode(buffer, PortalGunVariant.STANDARD);
+      assertEquals(0, buffer.readUnsignedByte());
+      PayloadCodecs.VARIANT.encode(buffer, PortalGunVariant.ORANGE);
+      assertEquals(2, buffer.readUnsignedByte());
     } finally {
       buffer.release();
     }

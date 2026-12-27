@@ -7,6 +7,12 @@
   },
   "mixins": [
     "carry.LevelCarryRelationsMixin",
+    "item.GrindstoneMenuMixin",
+    "item.GunRecipeContentsMixin",
+    "item.GunRecipeDisplayMixin",
+    "item.GunRecipeInventoryMixin",
+    "item.GunRecipePlacementMixin",
+    "item.LegacyPotatosMixin",
     "traversal.LevelPortalLinksMixin",
     "traversal.EntityPortalMovementMixin",
     "traversal.EntityCollisionAccessor",

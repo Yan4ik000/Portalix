@@ -23,6 +23,14 @@ public final class ModItems {
 
   private ModItems() {}
 
+  interface GunVariant {
+    ResourceKey<Item> itemKey();
+
+    default Identifier itemId() {
+      return itemKey().identifier();
+    }
+  }
+
   public static Item gun(PortalGunVariant variant) {
     return GUNS.get(variant).get();
   }
@@ -31,9 +39,8 @@ public final class ModItems {
     var guns = new EnumMap<PortalGunVariant, Supplier<Item>>(PortalGunVariant.class);
     for (PortalGunVariant variant : PortalGunVariant.values()) {
       var id = variant.itemId();
-      var key = ResourceKey.create(Registries.ITEM, id);
       guns.put(variant, RegistryPlatform.INSTANCE.register(Registries.ITEM, id,
-          () -> new PortalGunItem(new Item.Properties().setId(key).stacksTo(1), variant)));
+          () -> new PortalGunItem(new Item.Properties().setId(variant.itemKey()).stacksTo(1), variant)));
     }
     return guns;
   }
@@ -48,7 +55,8 @@ public final class ModItems {
     // Old stacks resolve to the current items and serialize with their new IDs on the next save.
     var platform = RegistryPlatform.INSTANCE;
     platform.addItemAlias(PortalixMod.id("portalix"), PortalGunVariant.STANDARD.itemId());
-    platform.addItemAlias(PortalixMod.id("potato_portalix"), PortalGunVariant.POTATO.itemId());
+    platform.addItemAlias(PortalixMod.id("potato_portalix"), PortalGunVariant.STANDARD.itemId());
+    platform.addItemAlias(PortalixMod.id("potato_portal_gun"), PortalGunVariant.STANDARD.itemId());
     platform.addItemAlias(PortalixMod.id("orange_portalix"), PortalGunVariant.ORANGE.itemId());
     platform.addItemAlias(PortalixMod.id("blue_portalix"), PortalGunVariant.BLUE.itemId());
     platform.addItemAlias(PortalixMod.id("green_portalix"), PortalGunVariant.GREEN.itemId());

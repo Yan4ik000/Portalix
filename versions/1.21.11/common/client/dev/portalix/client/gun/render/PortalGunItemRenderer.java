@@ -11,6 +11,7 @@ import dev.portalix.client.particle.ParticleCollector;
 import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.item.PortalGunVariant;
+import dev.portalix.item.PotatOS;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -88,7 +89,7 @@ public final class PortalGunItemRenderer implements PortalGunItemSubmission {
   public record Argument(
       ItemDisplayContext context, int playerId, PortalGunVariant variant, boolean potato, Item item, long dryingSince) {
     public Argument(ItemDisplayContext context, int playerId, ItemStack stack) {
-      this(context, playerId, PortalGunVariant.of(stack), PortalGunVariant.of(stack).potato(), stack.getItem(), GunMoisture.dryingSince(stack));
+      this(context, playerId, PortalGunVariant.of(stack), PotatOS.attached(stack), stack.getItem(), GunMoisture.dryingSince(stack));
     }
   }
 }

@@ -15,6 +15,7 @@ import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalGunVariant;
+import dev.portalix.item.PotatOS;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
@@ -85,7 +86,7 @@ public final class GunHandRenderer {
     try {
       var geometry = model.applyRootMotion(pose, sample, matrices);
       model.renderer().submit(pose, particles.target(), geometry, light, false,
-          variant, PortalGunVariant.of(stack).potato(), indicator.surface());
+          variant, PotatOS.attached(stack), indicator.surface());
     } finally {
       pose.popPose();
     }

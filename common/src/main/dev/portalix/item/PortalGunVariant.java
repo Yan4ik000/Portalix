@@ -5,12 +5,13 @@ import dev.portalix.PortalixMod;
 import dev.portalix.resource.ModAssetLoader;
 import java.util.HashMap;
 import java.util.Map;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
-public enum PortalGunVariant {
+public enum PortalGunVariant implements ModItems.GunVariant {
   STANDARD("standard", "", "portal_gun"),
-  POTATO("standard", "", "potato_portal_gun"),
   ORANGE("orange"),
   BLUE("blue"),
   GREEN("green"),
@@ -20,7 +21,7 @@ public enum PortalGunVariant {
 
   private final String palette;
   private final String skin;
-  private final ResourceLocation itemId;
+  private final ResourceKey<Item> itemKey;
 
   PortalGunVariant(String palette) {
     this(palette, "_" + palette, palette + "_portal_gun");
@@ -29,7 +30,7 @@ public enum PortalGunVariant {
   PortalGunVariant(String palette, String skin, String itemName) {
     this.palette = palette;
     this.skin = skin;
-    this.itemId = PortalixMod.id(itemName);
+    this.itemKey = ResourceKey.create(Registries.ITEM, PortalixMod.id(itemName));
   }
 
   public static PortalGunVariant of(ItemStack stack) {
@@ -45,16 +46,13 @@ public enum PortalGunVariant {
     return skin;
   }
 
-  public ResourceLocation itemId() {
-    return itemId;
+  @Override
+  public ResourceKey<Item> itemKey() {
+    return itemKey;
   }
 
   public int reticleColor(boolean secondary) {
     return Palettes.BY_NAME.get(palette).reticle().select(secondary);
-  }
-
-  public boolean potato() {
-    return this == POTATO;
   }
 
   public int particleColor(boolean secondary) {

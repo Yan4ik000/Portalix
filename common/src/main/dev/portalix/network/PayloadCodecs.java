@@ -24,9 +24,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class PayloadCodecs {
   public static final StreamCodec<FriendlyByteBuf, Vec3> VEC3 = Vectors.STREAM_CODEC;
-  public static final StreamCodec<ByteBuf, PortalGunVariant> VARIANT = wireIds(List.of(
-      PortalGunVariant.STANDARD, PortalGunVariant.POTATO, PortalGunVariant.ORANGE, PortalGunVariant.BLUE,
-      PortalGunVariant.GREEN, PortalGunVariant.AMETHYST, PortalGunVariant.NEON, PortalGunVariant.MONOCHROME));
+  public static final StreamCodec<ByteBuf, PortalGunVariant> VARIANT = variantCodec();
   public static final StreamCodec<ByteBuf, GunShotPayload.End> SHOT_END = wireIds(List.of(
       GunShotPayload.End.BLOCK, GunShotPayload.End.MISS, GunShotPayload.End.WATER));
   public static final StreamCodec<ByteBuf, GunCommand> COMMAND = wireIds(List.of(
@@ -52,6 +50,20 @@ public final class PayloadCodecs {
           .apply(ByteBufCodecs.list());
 
   private PayloadCodecs() {}
+
+  private static StreamCodec<ByteBuf, PortalGunVariant> variantCodec() {
+    var ids = new IdMapper<PortalGunVariant>();
+    // Old packets used 1 for the white gun with PotatOS. Encode white as 0 and keep the color IDs.
+    ids.addMapping(PortalGunVariant.STANDARD, 1);
+    ids.addMapping(PortalGunVariant.STANDARD, 0);
+    ids.addMapping(PortalGunVariant.ORANGE, 2);
+    ids.addMapping(PortalGunVariant.BLUE, 3);
+    ids.addMapping(PortalGunVariant.GREEN, 4);
+    ids.addMapping(PortalGunVariant.AMETHYST, 5);
+    ids.addMapping(PortalGunVariant.NEON, 6);
+    ids.addMapping(PortalGunVariant.MONOCHROME, 7);
+    return ByteBufCodecs.idMapper(ids::byIdOrThrow, ids::getIdOrThrow);
+  }
 
   private static <E extends Enum<E>> StreamCodec<ByteBuf, E> wireIds(List<E> protocolOrder) {
     var ids = new IdMapper<E>(protocolOrder.size());

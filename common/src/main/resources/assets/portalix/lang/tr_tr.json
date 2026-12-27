@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Portal silahı izin listesi (%s): %s",
   "commands.portalix.access.added": "Portal silahı izin listesinde güncellenen kayıt sayısı: %s",
   "commands.portalix.access.removed": "%s, portal silahı izin listesinden çıkarıldı.",
-  "item.portalix.potato_portal_gun": "Portal silahı",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Nesneyi tut / bırak",
   "key.portalix.reset": "Portalları sıfırla",

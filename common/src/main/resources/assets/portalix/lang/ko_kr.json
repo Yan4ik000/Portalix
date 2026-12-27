@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "포털 건 사용 허용 목록 (%s명): %s",
   "commands.portalix.access.added": "업데이트된 포털 건 사용 허용 목록 항목 수: %s",
   "commands.portalix.access.removed": "포털 건 사용 허용 목록에서 %s 님을 제거했습니다.",
-  "item.portalix.potato_portal_gun": "포털 건",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "물체 잡기 / 놓기",
   "key.portalix.reset": "포털 초기화",

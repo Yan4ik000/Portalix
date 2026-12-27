@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "傳送門槍使用白名單（%s 人）：%s",
   "commands.portalix.access.added": "傳送門槍使用白名單中已更新的項目數：%s",
   "commands.portalix.access.removed": "已將玩家 %s 從傳送門槍使用白名單移除。",
-  "item.portalix.potato_portal_gun": "傳送門槍",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "抓取 / 放開物體",
   "key.portalix.reset": "重設傳送門",

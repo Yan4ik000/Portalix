@@ -12,6 +12,7 @@ import dev.portalix.client.render.PortalRenderQueue;
 import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.item.PortalGunVariant;
+import dev.portalix.item.PotatOS;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -43,7 +44,7 @@ public final class PortalGunItemRenderer {
   public static void renderItem(
       ItemStack stack, int playerId, ItemDisplayContext context, PoseStack pose, int light, float groundLift) {
     var variant = PortalGunVariant.of(stack);
-    boolean potato = PortalGunVariant.of(stack).potato();
+    boolean potato = PotatOS.attached(stack);
     try (var ignored = IrisDrawContext.forItem(stack.getItem()); var collector = new PortalRenderQueue()) {
       var model = GunModels.world();
       Matrix4f[] matrices = model.idleMatrices();

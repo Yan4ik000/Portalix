@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "portalix:portal_gun",
+    "portalix:orange_portal_gun",
+    "portalix:blue_portal_gun",
+    "portalix:green_portal_gun",
+    "portalix:amethyst_portal_gun",
+    "portalix:neon_portal_gun",
+    "portalix:monochrome_portal_gun"
+  ]
+}

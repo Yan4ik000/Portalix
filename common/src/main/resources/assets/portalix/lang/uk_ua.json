@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Білий список портальної гармати (%s): %s",
   "commands.portalix.access.added": "Оновлено записів у білому списку портальної гармати: %s",
   "commands.portalix.access.removed": "Гравця %s вилучено з білого списку портальної гармати.",
-  "item.portalix.potato_portal_gun": "Портальна гармата",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Взяти / відпустити об’єкт",
   "key.portalix.reset": "Скинути портали",

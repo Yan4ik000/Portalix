@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "ポータルガンの使用許可リスト（%s人）：%s",
   "commands.portalix.access.added": "ポータルガンの使用許可リストで更新された項目数：%s",
   "commands.portalix.access.removed": "%sをポータルガンの使用許可リストから削除しました。",
-  "item.portalix.potato_portal_gun": "ポータルガン",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "オブジェクトを掴む / 放す",
   "key.portalix.reset": "ポータルをリセット",

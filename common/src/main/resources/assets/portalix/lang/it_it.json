@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Giocatori autorizzati a usare lo sparaportali (%s): %s",
   "commands.portalix.access.added": "Voci aggiornate nell’elenco degli autorizzati a usare lo sparaportali: %s",
   "commands.portalix.access.removed": "%s è stato rimosso dall’elenco dei giocatori autorizzati a usare lo sparaportali.",
-  "item.portalix.potato_portal_gun": "Sparaportali",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Afferra / rilascia oggetto",
   "key.portalix.reset": "Reimposta portali",

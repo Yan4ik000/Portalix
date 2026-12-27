@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Portal gun allowlist (%s): %s",
   "commands.portalix.access.added": "Portal gun allowlist entries updated: %s",
   "commands.portalix.access.removed": "Removed %s from the portal gun allowlist.",
-  "item.portalix.potato_portal_gun": "Portal Gun",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Grab / release object",
   "key.portalix.reset": "Reset portals",

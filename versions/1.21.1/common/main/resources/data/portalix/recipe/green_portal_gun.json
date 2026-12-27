@@ -3,7 +3,7 @@
   "category": "equipment",
   "ingredients": [
     {
-      "item": "portalix:portal_gun"
+      "tag": "portalix:portal_guns"
     },
     {
       "item": "portalix:control_board"

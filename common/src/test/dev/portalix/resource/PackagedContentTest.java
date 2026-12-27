@@ -3,12 +3,14 @@ package dev.portalix.resource;
 import static dev.portalix.resource.ModAssetLoader.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.portalix.item.PortalGunVariant;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class PackagedContentTest {
@@ -16,11 +18,12 @@ class PackagedContentTest {
 
   @Test void everyGunHasAnUnambiguousRecipeModelAndDisplayName() {
     var ids = new HashSet<String>();
+    var upgrades = new HashSet<List<String>>();
     var english = json(ASSETS + "lang/en_us.json");
     var russian = json(ASSETS + "lang/ru_ru.json");
     for (var variant : PortalGunVariant.values()) {
       String item = variant.itemId().getPath();
-      assertTrue(ids.add(item));
+      assertTrue(ids.add("portalix:" + item));
       String key = "item.portalix." + item;
       for (var lang : List.of(english, russian)) {
         assertTrue(lang.has(key) && !lang.get(key).getAsString().isBlank(), key);
@@ -34,9 +37,11 @@ class PackagedContentTest {
         assertEquals(Set.of("C", "K", "H", "S", "B"), recipe.getAsJsonObject("key").keySet());
       } else {
         assertEquals("portalix:gun_upgrade", recipe.get("type").getAsString());
-        assertEquals(1L, recipe.getAsJsonArray("ingredients").asList().stream()
-            .map(i -> i.isJsonObject() ? i.getAsJsonObject().get("item") : i)
-            .filter(i -> i != null && "portalix:portal_gun".equals(i.getAsString())).count(), item);
+        var ingredients = recipe.getAsJsonArray("ingredients").asList().stream()
+            .map(PackagedContentTest::ingredient)
+            .sorted().toList();
+        assertEquals(1L, ingredients.stream().filter("#portalix:portal_guns"::equals).count(), item);
+        assertTrue(upgrades.add(ingredients), "Duplicate shapeless recipe for " + item);
       }
       if ("1.21.1".equals(System.getProperty("portalix.mc"))) {
         assertEquals("portalix:item/portal_gun_model", json(ASSETS + "models/item/" + item + ".json").get("parent").getAsString());
@@ -46,7 +51,25 @@ class PackagedContentTest {
         assertFalse(model.get("hand_animation_on_swap").getAsBoolean());
       }
     }
-    assertEquals(8, ids.size());
+    var tag = json("/data/portalix/tags/item/portal_guns.json");
+    assertEquals(ids, tag.getAsJsonArray("values").asList().stream()
+        .map(JsonElement::getAsString).collect(Collectors.toSet()));
+  }
+
+  @Test void potatosIsAnAttachmentForEveryPortalGun() {
+    var recipe = json("/data/portalix/recipe/potato_portal_gun.json");
+    assertEquals("portalix:gun_upgrade", recipe.get("type").getAsString());
+    assertEquals(List.of("#portalix:portal_guns", "portalix:potatos"),
+        recipe.getAsJsonArray("ingredients").asList().stream().map(PackagedContentTest::ingredient).sorted().toList());
+    var result = recipe.getAsJsonObject("result");
+    assertEquals("portalix:portal_gun", result.get("id").getAsString());
+    assertTrue(result.getAsJsonObject("components").has("portalix:potatos"));
+  }
+
+  private static String ingredient(JsonElement value) {
+    if (!value.isJsonObject()) return value.getAsString();
+    var entry = value.getAsJsonObject();
+    return entry.has("tag") ? "#" + entry.get("tag").getAsString() : entry.get("item").getAsString();
   }
 
   @Test void everySoundReferencesPlayableOggDataAndLocalizedSubtitles() throws IOException {

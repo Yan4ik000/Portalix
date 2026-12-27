@@ -2,7 +2,7 @@
   "type": "portalix:gun_upgrade",
   "category": "equipment",
   "ingredients": [
-    "portalix:portal_gun",
+    "#portalix:portal_guns",
     "portalix:control_board",
     "minecraft:cyan_dye",
     "minecraft:purple_dye"

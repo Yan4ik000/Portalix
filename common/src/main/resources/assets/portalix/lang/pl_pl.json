@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Gracze uprawnieni do korzystania z działa portalowego (%s): %s",
   "commands.portalix.access.added": "Liczba zaktualizowanych wpisów na liście uprawnionych do korzystania z działa portalowego: %s",
   "commands.portalix.access.removed": "Usunięto gracza %s z listy uprawnionych do korzystania z działa portalowego.",
-  "item.portalix.potato_portal_gun": "Działo portalowe",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Chwyć / puść obiekt",
   "key.portalix.reset": "Zresetuj portale",

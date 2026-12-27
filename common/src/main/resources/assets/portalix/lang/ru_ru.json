@@ -16,7 +16,6 @@
   "commands.portalix.access.list": "Белый список портальной пушки (%s): %s",
   "commands.portalix.access.added": "Записей в белом списке портальной пушки обновлено: %s",
   "commands.portalix.access.removed": "Игрок %s удалён из белого списка портальной пушки.",
-  "item.portalix.potato_portal_gun": "Портальная пушка",
   "key.category.portalix.controls": "Portalix",
   "key.portalix.grab": "Захватить / отпустить предмет",
   "key.portalix.reset": "Сбросить порталы",
