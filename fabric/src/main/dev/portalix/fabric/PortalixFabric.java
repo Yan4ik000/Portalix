@@ -21,7 +21,7 @@ public final class PortalixFabric implements ModInitializer {
     FabricProtocol.register();
     ModNetworking.register(new FabricNetworking());
     CommandRegistrationCallback.EVENT.register((dispatcher, context, environment) ->
-        PortalServerEvents.registerCommands(dispatcher));
+        PortalServerEvents.registerCommands(dispatcher, environment.includeDedicated));
     ServerLifecycleEvents.SERVER_STARTED.register(PortalServerEvents::started);
     ServerLifecycleEvents.SERVER_STOPPING.register(PortalServerEvents::stopping);
     ServerLifecycleEvents.SERVER_STOPPED.register(PortalServerEvents::stopped);

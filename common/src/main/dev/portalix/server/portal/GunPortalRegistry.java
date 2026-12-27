@@ -64,6 +64,10 @@ public final class GunPortalRegistry {
     }
   }
 
+  public record Placement(
+      PortalColor color, PortalGunVariant variant, PortalEndpoint endpoint, UUID owner, String ownerName,
+      PortalEndpoint paired) {}
+
   private record Pair(UUID gun, Member blue, Member orange) {}
 
   private static final class Subscription {
@@ -84,6 +88,43 @@ public final class GunPortalRegistry {
 
   public GunPortalRegistry(MinecraftServer server) {
     this.server = server;
+  }
+
+  public List<Placement> placements() {
+    var result = new ArrayList<Placement>();
+    for (var pair : pairsByGun.values()) {
+      if (pair.blue() != null) result.add(placement(PortalColor.BLUE, pair.blue(), pair.orange()));
+      if (pair.orange() != null) result.add(placement(PortalColor.ORANGE, pair.orange(), pair.blue()));
+    }
+    return result;
+  }
+
+  public Placement portalAt(ServerLevel level, BlockHitResult hit) {
+    if (hit.getType() != HitResult.Type.BLOCK) return null;
+    var columns = footprints.get(level.dimension());
+    if (columns == null) return null;
+    var pos = hit.getBlockPos();
+    var guns = columns.get(ChunkPositions.pack(pos.getX() >> 4, pos.getZ() >> 4));
+    if (guns == null) return null;
+    for (var gun : guns) {
+      var pair = pairsByGun.get(gun);
+      if (matches(pair.blue(), level, hit)) return placement(PortalColor.BLUE, pair.blue(), pair.orange());
+      if (matches(pair.orange(), level, hit)) return placement(PortalColor.ORANGE, pair.orange(), pair.blue());
+    }
+    return null;
+  }
+
+  private static boolean matches(Member member, ServerLevel level, BlockHitResult hit) {
+    return member != null && member.endpoint().dimension().equals(level.dimension())
+        && member.footprint.face() == hit.getDirection() && member.footprint.blocks().contains(hit.getBlockPos())
+        && new PortalEllipse(member.endpoint(), 0).metric(hit.getLocation()) <= 1;
+  }
+
+  private Placement placement(PortalColor color, Member member, Member other) {
+    var player = server.getPlayerList().getPlayer(member.owner);
+    String name = player == null ? member.ownerName : player.getScoreboardName();
+    return new Placement(color, member.portal.variant(), member.endpoint(), member.owner, name,
+        other == null ? null : other.endpoint());
   }
 
   public int hudMask(UUID gun) {

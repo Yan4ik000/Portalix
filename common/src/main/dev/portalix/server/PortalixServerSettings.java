@@ -33,6 +33,7 @@ final class PortalixServerSettings {
   private final Path file;
   private Access access;
   private PortalViewLimits limits;
+  private boolean closeOnLogout;
 
   PortalixServerSettings(Path worldDirectory, boolean dedicated) {
     file = worldDirectory.resolve("portalix-server.json");
@@ -43,8 +44,13 @@ final class PortalixServerSettings {
       if (document != null) {
         if (!document.has("access")) throw new JsonParseException("Missing access rules");
         access = readAccess(document.get("access").getAsJsonObject());
-        limits = document.has("portals")
-            ? readLimits(document.get("portals").getAsJsonObject()) : PortalViewLimits.UNRESTRICTED;
+        var portals = document.has("portals") ? document.get("portals").getAsJsonObject() : new JsonObject();
+        limits = readLimits(portals);
+        if (portals.has("closeOnLogout")) {
+          var value = portals.get("closeOnLogout").getAsJsonPrimitive();
+          if (!value.isBoolean()) throw new JsonParseException("Expected a boolean portals.closeOnLogout");
+          closeOnLogout = value.getAsBoolean();
+        }
         return;
       }
 
@@ -53,7 +59,7 @@ final class PortalixServerSettings {
       access = rules == null ? new Access(false, Map.of()) : readAccess(rules);
       limits = PortalViewLimits.UNRESTRICTED;
       source = file;
-      if (rules != null || dedicated) save(access, limits);
+      if (rules != null || dedicated) save(access, limits, closeOnLogout);
       if (rules != null) {
         // Only retire the original once the complete replacement is on disk.
         try {
@@ -76,14 +82,22 @@ final class PortalixServerSettings {
     return limits;
   }
 
+  boolean closeOnLogout() {
+    return closeOnLogout;
+  }
+
   void setAccess(Access next) throws IOException {
-    save(next, limits);
+    save(next, limits, closeOnLogout);
   }
 
   boolean setLimits(PortalViewLimits next) throws IOException {
     if (next.equals(limits)) return false;
-    save(access, next);
+    save(access, next, closeOnLogout);
     return true;
+  }
+
+  void setCloseOnLogout(boolean enabled) throws IOException {
+    if (enabled != closeOnLogout) save(access, limits, enabled);
   }
 
   private static @Nullable JsonObject read(Path file) throws IOException {
@@ -127,7 +141,7 @@ final class PortalixServerSettings {
     return value.getAsBigDecimal().intValueExact();
   }
 
-  private void save(Access access, PortalViewLimits limits) throws IOException {
+  private void save(Access access, PortalViewLimits limits, boolean closeOnLogout) throws IOException {
     var document = new JsonObject();
     var rules = new JsonObject();
     rules.addProperty("restricted", access.restricted());
@@ -137,6 +151,7 @@ final class PortalixServerSettings {
     portals.addProperty("maxOwnRenderDistance", limits.maxOwnRadius());
     portals.addProperty("maxOtherRenderDistance", limits.maxOtherRadius());
     portals.addProperty("maxRecursionDepth", limits.maxRecursionDepth());
+    portals.addProperty("closeOnLogout", closeOnLogout);
     document.add("portals", portals);
     var temporary = Files.createTempFile(file.getParent(), "portalix-server-", ".tmp");
     try {
@@ -151,5 +166,6 @@ final class PortalixServerSettings {
     }
     this.access = access;
     this.limits = limits;
+    this.closeOnLogout = closeOnLogout;
   }
 }

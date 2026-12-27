@@ -1,7 +1,11 @@
 package dev.portalix.server.portal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mojang.brigadier.CommandDispatcher;
 import dev.portalix.TestLevel;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.api.PortalInstance;
@@ -9,10 +13,12 @@ import dev.portalix.item.PortalGunVariant;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalLinkId;
 import dev.portalix.portal.PortalViewLimits;
+import dev.portalix.server.PortalServerEvents;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.SharedConstants;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
@@ -26,6 +32,23 @@ class PortalViewLimitsTest {
     // ChunkPos initializes game registries on some Minecraft versions.
     SharedConstants.tryDetectVersion();
     Bootstrap.bootStrap();
+  }
+
+  @Test void limitsAreOnlyRegisteredUnderPortals() {
+    var dispatcher = new CommandDispatcher<CommandSourceStack>();
+    PortalServerEvents.registerCommands(dispatcher, true);
+    assertNull(dispatcher.findNode(List.of("portalix", "limits")));
+    var limits = dispatcher.findNode(List.of("portalix", "portals", "limits"));
+    assertNotNull(limits);
+    assertNotNull(limits.getCommand());
+    assertTrue(limits.canUse(null), "Only the root command should check operator permissions");
+    for (String setting : List.of("own", "other", "recursion"))
+      assertNotNull(limits.getChild(setting).getChild("value").getCommand());
+
+    var integrated = new CommandDispatcher<CommandSourceStack>();
+    PortalServerEvents.registerCommands(integrated, false);
+    assertNotNull(integrated.findNode(List.of("portalix", "portals", "list")));
+    assertNull(integrated.findNode(List.of("portalix", "portals", "limits")));
   }
 
   @Test void previewRespectsOwnershipEvenWhenBothRequestedRadiiAreEqual() {

@@ -1,9 +1,7 @@
 package dev.portalix.server;
 
-import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -24,7 +22,6 @@ final class PortalLimitCommands {
 
   static LiteralArgumentBuilder<CommandSourceStack> limits() {
     return literal("limits")
-        .requires(source -> source.getServer().isDedicatedServer())
         .executes(context -> show(context.getSource(), session(context.getSource()).limits()))
         .then(limit("own", PortalViewLimits.MIN_OWN_RADIUS, PortalViewLimits.MAX_OWN_RADIUS,
             (current, value) -> new PortalViewLimits(value, current.maxOtherRadius(), current.maxRecursionDepth())))
@@ -36,10 +33,10 @@ final class PortalLimitCommands {
 
   private static LiteralArgumentBuilder<CommandSourceStack> limit(String name, int min, int max,
       BiFunction<PortalViewLimits, Integer, PortalViewLimits> change) {
-    return literal(name).then(argument("value", IntegerArgumentType.integer(min, max)).executes(context -> {
+    return literal(name).then(CommandAccess.value(min, max).executes(context -> {
       var source = context.getSource();
       var session = session(source);
-      var next = change.apply(session.limits(), IntegerArgumentType.getInteger(context, "value"));
+      var next = change.apply(session.limits(), context.getArgument("value", Integer.class));
       try {
         session.setLimits(next);
       } catch (IOException failure) {
@@ -51,7 +48,7 @@ final class PortalLimitCommands {
   }
 
   private static PortalServerSession session(CommandSourceStack source) throws CommandSyntaxException {
-    var session = PortalServerEvents.session(source.getServer());
+    var session = PortalServerEvents.commandSession(source);
     if (session == null) throw UNAVAILABLE.create();
     return session;
   }

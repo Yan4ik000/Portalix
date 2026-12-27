@@ -3,6 +3,7 @@ package dev.portalix.neoforge;
 import dev.portalix.PortalixMod;
 import dev.portalix.network.ModNetworking;
 import dev.portalix.server.PortalServerEvents;
+import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -25,7 +26,8 @@ public final class PortalixNeoForge {
         ModNetworking.register(new NeoForgeNetworking(
             event.registrar(Integer.toString(ModNetworking.PROTOCOL_VERSION)))));
     NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) ->
-        PortalServerEvents.registerCommands(event.getDispatcher()));
+        PortalServerEvents.registerCommands(event.getDispatcher(),
+            event.getCommandSelection() != Commands.CommandSelection.INTEGRATED));
     NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) ->
         PortalServerEvents.started(event.getServer()));
     NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) ->

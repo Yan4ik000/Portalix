@@ -1,12 +1,11 @@
 package dev.portalix.server;
 
+import dev.portalix.compat.minecraft.ServerPermissions;
 import java.io.IOException;
-import java.util.Collection;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
-import com.mojang.authlib.GameProfile;
 
 final class GunAccess {
   private final PortalixServerSettings settings;
@@ -17,7 +16,7 @@ final class GunAccess {
 
   boolean allows(ServerPlayer player) {
     return !restricted() || trusted().containsKey(player.getUUID())
-        || player.level().getServer().getPlayerList().isOp(player.getGameProfile());
+        || ServerPermissions.isOperator(player.level().getServer(), player);
   }
 
   boolean restricted() {
@@ -34,9 +33,9 @@ final class GunAccess {
     return true;
   }
 
-  int addTrusted(Collection<GameProfile> profiles) throws IOException {
+  int addTrusted(Map<UUID, String> profiles) throws IOException {
     var updated = new TreeMap<>(trusted());
-    for (var profile : profiles) updated.put(profile.getId(), profile.getName());
+    updated.putAll(profiles);
     if (updated.equals(trusted())) return 0;
     int changed = (int) updated.entrySet().stream()
         .filter(entry -> !entry.getValue().equals(trusted().get(entry.getKey()))).count();

@@ -57,6 +57,14 @@ public final class PortalServerSession {
     return access;
   }
 
+  GunPortalRegistry portals() {
+    return portalRegistry;
+  }
+
+  void setCloseOnLogout(boolean enabled) throws IOException {
+    settings.setCloseOnLogout(enabled);
+  }
+
   PortalViewLimits limits() {
     return server.isDedicatedServer() ? settings.limits() : PortalViewLimits.UNRESTRICTED;
   }
@@ -179,6 +187,7 @@ public final class PortalServerSession {
   }
 
   public void disconnect(ServerPlayer player) {
+    if (settings.closeOnLogout()) portalRegistry.clearOwnedBy(player.getUUID()::equals);
     chunkTracker.disconnect(player);
     carryController.drop(player.getUUID(), player);
     gunCommands.disconnect(player);

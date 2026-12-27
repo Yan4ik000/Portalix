@@ -4,20 +4,16 @@ import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.logging.LogUtils;
+import dev.portalix.compat.minecraft.ServerPermissions;
 import java.io.IOException;
-import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.players.NameAndId;
 import org.slf4j.Logger;
 
 final class GunAccessCommands {
@@ -33,10 +29,9 @@ final class GunAccessCommands {
 
   private GunAccessCommands() {}
 
-  static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-    dispatcher.register(literal("portalix")
-        .requires(GunAccessCommands::canManage)
-        .then(PortalLimitCommands.limits())
+  static void register(CommandDispatcher<CommandSourceStack> dispatcher, boolean dedicated) {
+    dispatcher.register(CommandAccess.root()
+        .then(PortalCommands.portals(dedicated))
         .then(literal("access")
             .executes(context -> showMode(context.getSource()))
             .then(literal("mode")
@@ -46,23 +41,14 @@ final class GunAccessCommands {
             .then(literal("list").executes(context -> list(context.getSource())))
             .then(literal("add")
                 .then(argument("players", GameProfileArgument.gameProfile())
-                    .executes(context -> add(context.getSource(), GameProfileArgument.getGameProfiles(context, "players")))))
+                    .executes(context -> add(context.getSource(), ServerPermissions.profiles(context, "players")))))
             .then(literal("remove")
-                .then(argument("player", StringArgumentType.word())
-                    .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                        access(context.getSource()).trusted().values(), builder))
-                    .executes(context -> remove(context.getSource(), StringArgumentType.getString(context, "player")))))));
-  }
-
-  private static boolean canManage(CommandSourceStack source) {
-    var player = source.getPlayer();
-    return player != null
-        ? source.getServer().getPlayerList().isOp(player.nameAndId())
-        : Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_ADMINS).test(source);
+                .then(CommandAccess.player(session -> session.gunAccess().trusted().values())
+                    .executes(context -> remove(context.getSource(), context.getArgument("player", String.class)))))));
   }
 
   private static GunAccess access(CommandSourceStack source) throws CommandSyntaxException {
-    var session = PortalServerEvents.session(source.getServer());
+    var session = PortalServerEvents.commandSession(source);
     if (session == null) throw UNAVAILABLE.create();
     return session.gunAccess();
   }
@@ -95,7 +81,7 @@ final class GunAccessCommands {
     return players.size();
   }
 
-  private static int add(CommandSourceStack source, Collection<NameAndId> players) throws CommandSyntaxException {
+  private static int add(CommandSourceStack source, Map<UUID, String> players) throws CommandSyntaxException {
     final int changed;
     try {
       changed = access(source).addTrusted(players);

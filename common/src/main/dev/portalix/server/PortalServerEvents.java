@@ -3,6 +3,7 @@ package dev.portalix.server;
 import com.mojang.brigadier.CommandDispatcher;
 import dev.portalix.carry.CarryBindings;
 import dev.portalix.compat.minecraft.MinecraftRuntime;
+import dev.portalix.compat.minecraft.ServerPermissions;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.portal.PortalViewReadyPayload;
@@ -30,8 +31,19 @@ public final class PortalServerEvents {
 
   private PortalServerEvents() {}
 
-  public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-    GunAccessCommands.register(dispatcher);
+  public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher, boolean dedicated) {
+    GunAccessCommands.register(dispatcher, dedicated);
+  }
+
+  static boolean canManage(CommandSourceStack source) {
+    var player = source.getPlayer();
+    return player != null
+        ? ServerPermissions.isOperator(source.getServer(), player)
+        : CommandAccess.admin(source);
+  }
+
+  static PortalServerSession commandSession(CommandSourceStack source) {
+    return canManage(source) ? session(source.getServer()) : null;
   }
 
   static PortalServerSession session(MinecraftServer server) {
