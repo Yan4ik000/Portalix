@@ -2,8 +2,8 @@ package dev.portalix.mixin.interaction;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.portal.query.PortalAttackRange;
 import dev.portalix.portal.traversal.PortalPassagePose;
-import dev.portalix.portal.query.PortalInteractionPath;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -32,6 +32,6 @@ abstract class PortalServerInteractionBoundsMixin {
   private boolean portalix$attackRange(ServerPlayer player, AABB target, double buffer,
       Operation<Boolean> original, ServerboundInteractPacket packet) {
     return original.call(player, target, buffer)
-        && PortalInteractionPath.permitsInteraction(player, target, buffer, packet);
+        && PortalAttackRange.permitsInteraction(player, target, buffer, packet);
   }
 }

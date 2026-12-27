@@ -12,10 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
-import net.minecraft.network.protocol.game.ServerboundInteractPacket;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -50,42 +47,48 @@ public final class PortalInteractionPath {
         .map(Route::distance).orElse(Double.POSITIVE_INFINITY);
   }
 
-  // One packet carries both use and attack in 1.21.1. Vanilla has no separate
-  // attack range check after canInteractWithEntity, so validate cover for routed hits.
-  public static boolean permitsInteraction(Player player, AABB target, double buffer, ServerboundInteractPacket packet) {
-    double reach = player.entityInteractionRange() + buffer;
-    if (target.distanceToSqr(player.getEyePosition()) < reach * reach
-        || PortalTopology.links(player.level()).isEmpty()) return true;
-    var action = new Action();
-    packet.dispatch(action);
-    return !action.attack || attack(player, player.getMainHandItem(), target, buffer).isPresent();
+  public static boolean visibleDirectly(Player player, Vec3 eye, AABB target, double reach) {
+    return visibleDirectly(player, eye, ConvexPolyhedron.box(target), reach);
   }
 
-  private static final class Action implements ServerboundInteractPacket.Handler {
-    private boolean attack;
-
-    @Override public void onInteraction(InteractionHand hand) {}
-    @Override public void onInteraction(InteractionHand hand, Vec3 point) {}
-    @Override public void onAttack() { attack = true; }
+  public static boolean visibleAtExit(Player player, Vec3 eye, AABB target, PortalLink link, double reach) {
+    var exposed = ConvexPolyhedron.box(target);
+    for (var plane : PortalTopology.collisionOpening(player.level(), link.entrance().endpoint()).planes())
+      exposed = exposed.clip(plane);
+    return !exposed.isEmpty() && visibleDirectly(player, eye, exposed.transform(link.transform()), reach);
   }
 
-  public static Optional<Route> attack(
-      Player player, ItemStack weapon, AABB target, double buffer) {
-    if (PortalTopology.links(player.level()).isEmpty()) return Optional.empty();
-    double maximum = player.entityInteractionRange() + buffer;
+  private static boolean visibleDirectly(Player player, Vec3 eye, ConvexPolyhedron target, double reach) {
+    return PortalInteractionGeometry.closestFrom(eye, target, List.of(), reach,
+        point -> occlusion(player, eye, eye, point, List.of(), ClipContext.Block.COLLIDER)).isPresent();
+  }
+
+  static Optional<Route> attack(
+      Player player, AABB target, float margin, double minimum, double maximum) {
     var pose = PortalEyePose.sample(player);
     var ray = PortalRaycast.castInteraction(player, pose.position(), pose.forward().scale(maximum));
     Vec3 virtualEye = pose.position();
     for (int i = 0; i < ray.segments().size(); i++) {
       var segment = ray.segments().get(i);
-      if (target.contains(segment.from()) || target.clip(segment.from(), segment.to()).isPresent()) {
+      if (hitsTarget(player, segment, target, margin)) {
         double distance = Math.sqrt(target.distanceToSqr(virtualEye));
-        if (distance <= maximum)
+        if (distance >= minimum && distance <= maximum)
           return Optional.of(route(pose, ray.links().subList(0, i), distance));
       }
       if (i < ray.links().size()) virtualEye = ray.links().get(i).transform().point(virtualEye);
     }
-    return closest(player, pose, target, 0, maximum, true);
+    return closest(player, pose, target, minimum, maximum, true);
+  }
+
+  private static boolean hitsTarget(Player player, PortalRaycast.Segment segment, AABB target, float margin) {
+    if (target.contains(segment.from()) || target.clip(segment.from(), segment.to()).isPresent()) return true;
+    if (margin <= 0) return false;
+    var contact = target.inflate(margin).clip(segment.from(), segment.to());
+    if (contact.isEmpty()) return false;
+    Vec3 from = contact.orElseThrow();
+    var hit = RaycastAccess.blocks(player.level(), new ClipContext(
+        from, target.getCenter(), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+    return target.clip(from, hit.getLocation()).isPresent();
   }
 
   private static Optional<Route> closest(
@@ -153,7 +156,8 @@ public final class PortalInteractionPath {
     if (ray.links().equals(path) && ray.distance() + PortalAperture.PLANE_EPSILON >= distance) return null;
     int leg = ray.links().size();
     if (leg > path.size() || !path.subList(0, leg).equals(ray.links())
-        || !(ray.hit() instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return Occlusion.UNRESOLVED;
+        || !(ray.hit() instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
+        || RaycastAccess.worldBorder(hit)) return Occlusion.UNRESOLVED;
 
     var level = player.level();
     var pos = hit.getBlockPos();

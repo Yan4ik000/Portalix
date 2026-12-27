@@ -2,7 +2,7 @@ package dev.portalix.mixin.interaction;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.portal.PortalTopology;
-import dev.portalix.portal.query.PortalInteractionPath;
+import dev.portalix.portal.query.PortalAttackRange;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -24,6 +24,6 @@ abstract class PortalAttackRangeMixin {
       @Local(argsOnly = true) double buffer) {
     if (!(attacker instanceof Player player) || PortalTopology.links(player.level()).isEmpty()) return original;
     var range = (AttackRange) (Object) this;
-    return eye -> PortalInteractionPath.attackDistanceSquared(player, range, target, buffer, original.applyAsDouble(eye));
+    return eye -> PortalAttackRange.distanceSquared(player, range, target, buffer, original.applyAsDouble(eye));
   }
 }

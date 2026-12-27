@@ -2,16 +2,17 @@ package dev.portalix.portal.query;
 
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.compat.java.ScopedValue;
+import dev.portalix.compat.minecraft.Vectors;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.placement.PortalSurface;
 import dev.portalix.portal.traversal.PortalEntityMovement;
-import dev.portalix.portal.traversal.PortalPassagePose;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
@@ -21,7 +22,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
 public final class PortalRaycast {
@@ -31,7 +31,7 @@ public final class PortalRaycast {
 
   private PortalRaycast() {}
 
-  public static <T> T atExit(Entity projectile, java.util.function.Supplier<T> query) {
+  public static <T> T atExit(Entity projectile, Supplier<T> query) {
     return ScopedValue.where(PROJECTILE_AT_EXIT, projectile).call(query::get);
   }
 
@@ -81,7 +81,7 @@ public final class PortalRaycast {
       ClipContext.Block blocks, ClipContext.Fluid fluids, boolean requireCrossing) {
     return cast(from, displacement, candidates(source.level()),
         link -> PortalEntityMovement.canTraverse(source, link),
-        (start, end) -> source.level().clip(
+        (start, end) -> RaycastAccess.blocks(source.level(),
             new ClipContext(start, end, blocks, fluids, source)),
         null, requireCrossing, INTERACTION_CROSSINGS);
   }
@@ -90,9 +90,10 @@ public final class PortalRaycast {
       Entity source, Vec3 movement, Predicate<Entity> entities,
       ClipContext.Block blocks) {
     if (PortalTopology.links(source.level()).isEmpty()) return null;
-    float margin = 0.3F;
+    float margin = RaycastAccess.projectileMargin(source);
     Query local = (start, end) -> clip(source, start, end, entities, blocks, ClipContext.Fluid.NONE, margin);
-    Query exit = (start, end) -> atExit(source, () -> local.clip(start, end));
+    Query exit = (start, end) -> atExit(source, () ->
+        RaycastAccess.projectileExit(source, start, end, entities, blocks, margin));
     return cast(source.position(), movement, candidates(source.level()),
         link -> PortalEntityMovement.canTraverse(source, link), local, exit, null, true, Integer.MAX_VALUE);
   }
@@ -100,7 +101,7 @@ public final class PortalRaycast {
   public static Result castArrow(Entity source, Vec3 from, Vec3 movement, BlockHitResult nativeHit) {
     if (PortalTopology.links(source.level()).isEmpty()) return null;
     return castCrossing(source, from, movement, nativeHit, (start, end) ->
-        source.level().clip(
+        RaycastAccess.blocks(source.level(),
             new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, source)));
   }
 
@@ -111,22 +112,17 @@ public final class PortalRaycast {
         link -> PortalEntityMovement.canTraverse(source, link), query, nativeHit, true, Integer.MAX_VALUE);
   }
 
-  private static HitResult clip(
+  static HitResult clip(
       Entity source, Vec3 start, Vec3 end, Predicate<Entity> entities, ClipContext.Block blocks,
       ClipContext.Fluid fluids, double margin) {
     var level = source.level();
-    HitResult hit = level.clip(new ClipContext(start, end, blocks, fluids, source));
+    HitResult hit = RaycastAccess.blocks(level, new ClipContext(start, end, blocks, fluids, source));
     Vec3 limit = hit.getType() == HitResult.Type.MISS ? end : hit.getLocation();
     AABB bounds = new AABB(start, limit).inflate(Math.max(1, margin));
     var entityHit =
         ProjectileUtil.getEntityHitResult(level, source, start, limit, bounds, entities, (float) margin);
     if (entityHit == null) return hit;
-    // The 1.21.1 overload returns the selected entity's feet. Compare the portal plane
-    // with the actual contact on the inflated hitbox used by the native query.
-    var target = entityHit.getEntity();
-    var box = PortalPassagePose.interactionBounds(target).inflate((float) margin);
-    if (atProjectileExit(source) && box.contains(start)) return new EntityHitResult(target, start);
-    return box.clip(start, limit).map(point -> new EntityHitResult(target, point)).orElse(entityHit);
+    return RaycastAccess.contact(source, start, limit, (float) margin, entityHit);
   }
 
   private static Candidates candidates(Level level) {
@@ -210,7 +206,7 @@ public final class PortalRaycast {
       if (portalDistance <= 1e-9 && !zeroProgress.add(nearest)) {
         HitResult loop =
             BlockHitResult.miss(
-                start, Direction.getNearest(remaining), BlockPos.containing(start));
+                start, Vectors.nearestDirection(remaining), BlockPos.containing(start));
         return new Result(loop, List.copyOf(path), List.copyOf(crossed), distance);
       }
       path.add(new Segment(start, crossing.point()));

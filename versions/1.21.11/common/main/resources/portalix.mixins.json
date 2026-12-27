@@ -57,6 +57,7 @@
     "interaction.PortalPlacementRotationMixin",
     "interaction.PortalAttackRangeMixin",
     "interaction.PortalPlayerAttackMixin",
+    "interaction.PortalAttackKnockbackMixin",
     "interaction.PortalPlayerTouchMixin",
     "interaction.PortalPiercingWeaponMixin",
     "interaction.PortalKineticWeaponMixin",

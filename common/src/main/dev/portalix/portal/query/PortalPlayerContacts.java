@@ -1,6 +1,8 @@
 package dev.portalix.portal.query;
 
 import dev.portalix.compat.java.ScopedValue;
+import dev.portalix.compat.minecraft.InventoryAccess;
+import dev.portalix.compat.minecraft.ItemDrops;
 import dev.portalix.network.portal.PortalPickupPayload;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.geometry.ConvexPolyhedron;
@@ -12,10 +14,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ExperienceOrb;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -37,7 +36,7 @@ public final class PortalPlayerContacts {
         continue;
       if (result == local) result = new ArrayList<>(local);
       result.removeIf(entity -> {
-        if (!isPickup(entity)) return false;
+        if (!InventoryAccess.isPickup(entity)) return false;
         var target = entity.getBoundingBox();
         return PortalAperture.signedDistance(entrance, target.getCenter())
                 + PortalAperture.supportRadius(target, entrance.normal()) <= 0
@@ -45,7 +44,7 @@ public final class PortalPlayerContacts {
       });
       if (!PortalEntityMovement.canTraverse(player, link)) continue;
       var transform = link.transform();
-      var remote = player.level().getEntities(player, transform.bounds(area), PortalPlayerContacts::isPickup);
+      var remote = player.level().getEntities(player, transform.bounds(area), InventoryAccess::isPickup);
       if (remote.isEmpty()) continue;
       var reach = ConvexPolyhedron.box(area).transform(transform);
       var virtualOrigin = transform.point(origin);
@@ -72,19 +71,14 @@ public final class PortalPlayerContacts {
     return new Contacts(result, through);
   }
 
-  private static boolean isPickup(Entity entity) {
-    return entity instanceof ItemEntity || entity instanceof ExperienceOrb || entity instanceof AbstractArrow;
-  }
-
   public static void touch(Player player, Entity entity, Route route, Runnable touch) {
     ScopedValue.where(PICKUP, new Pickup(player, entity, route)).run(touch);
   }
 
   public static @Nullable PortalPickupPayload pickup(Entity entity, ClientboundTakeItemEntityPacket packet) {
     var contact = PICKUP.orElse(null);
-    return contact != null && contact.entity() == entity && contact.player().getId() == packet.getPlayerId()
-        ? new PortalPickupPayload(packet.getItemId(), packet.getPlayerId(), packet.getAmount(),
-            contact.route().entry(), contact.route().exit()) : null;
+    return contact != null && contact.entity() == entity
+        ? ItemDrops.pickup(packet, contact.player(), contact.route().entry(), contact.route().exit()) : null;
   }
 
   public record Contacts(List<Entity> entities, Map<Entity, Route> routes) {}
