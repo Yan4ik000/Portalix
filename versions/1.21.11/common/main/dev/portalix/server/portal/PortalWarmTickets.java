@@ -38,20 +38,28 @@ public final class PortalWarmTickets {
     if (columns.isEmpty()) holders.remove(level);
   }
 
-  static boolean hasReplacement(TicketStorage tickets, int x, int z) {
-    var warm = TYPE.get();
-    if (loadsWithoutWarmth(tickets, ChunkPositions.pack(x, z), warm, LEVEL)) return true;
-    for (int dx = -1; dx <= 1; dx++)
-      for (int dz = -1; dz <= 1; dz++)
-        if ((dx != 0 || dz != 0) && loadsWithoutWarmth(tickets, ChunkPositions.pack(x + dx, z + dz), warm, LEVEL - 1))
-          return true;
-    return false;
-  }
+  static final class Replacements {
+    private final TicketStorage tickets;
 
-  private static boolean loadsWithoutWarmth(TicketStorage tickets, long column, TicketType warm, int maximum) {
-    for (var ticket : tickets.getTickets(column))
-      if (ticket.getType() != warm && ticket.getType().doesLoad() && ticket.getTicketLevel() <= maximum)
-        return true;
-    return false;
+    Replacements(ServerLevel level) {
+      tickets = level.getChunkSource().getDataStorage().computeIfAbsent(TicketStorage.TYPE);
+    }
+
+    boolean hasReplacement(int x, int z) {
+      var warm = TYPE.get();
+      if (loadsWithoutWarmth(ChunkPositions.pack(x, z), warm, LEVEL)) return true;
+      for (int dx = -1; dx <= 1; dx++)
+        for (int dz = -1; dz <= 1; dz++)
+          if ((dx != 0 || dz != 0) && loadsWithoutWarmth(ChunkPositions.pack(x + dx, z + dz), warm, LEVEL - 1))
+            return true;
+      return false;
+    }
+
+    private boolean loadsWithoutWarmth(long column, TicketType warm, int maximum) {
+      for (var ticket : tickets.getTickets(column))
+        if (ticket.getType() != warm && ticket.getType().doesLoad() && ticket.getTicketLevel() <= maximum)
+          return true;
+      return false;
+    }
   }
 }

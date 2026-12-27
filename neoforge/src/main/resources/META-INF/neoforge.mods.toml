@@ -44,6 +44,9 @@ side="CLIENT"
 config="portalix.mixins.json"
 
 [[mixins]]
+config="portalix.tracking.mixins.json"
+
+[[mixins]]
 config="portalix.client.mixins.json"
 
 [[mixins]]

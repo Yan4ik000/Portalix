@@ -2,10 +2,32 @@ package dev.portalix.portal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.portalix.TestLevel;
+import dev.portalix.api.PortalEndpoint;
 import dev.portalix.portal.query.PlayerPortalVisibility;
+import dev.portalix.portal.query.PlayerPortalVisibility.Observer;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.List;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 class PlayerPortalVisibilityTest {
+  @Test void horizontalAndVerticalTrackingLimitsMustMatchTheSameEye() {
+    var player = new PlayerPortalVisibility();
+    var near = new Vec3(3, 160, 4);
+    var far = new Vec3(128, 64, 0);
+    player.observe(new LongOpenHashSet(), List.of(observer(near), observer(far)), new LongOpenHashSet());
+
+    assertTrue(player.eyeWithinRange(new Vec3(0, 192, 0), 25, 32 * 32));
+    assertFalse(player.eyeWithinRange(new Vec3(0, 64, 0), 25, 32 * 32));
+    assertTrue(player.eyeWithinHorizontalRange(new Vec3(0, 64, 0), 25));
+  }
+
+  private static Observer observer(Vec3 eye) {
+    var exit = new PortalEndpoint(TestLevel.DIMENSION, eye, new Vec3(0, 0, 1), new Vec3(0, 1, 0), 1, 2);
+    return new Observer(eye, exit, false, 4);
+  }
+
   @Test void serverDelaysLoadingExactlyThirtyTicksAndRampsOnlyToTheClientLimit() {
     var player = new PlayerPortalVisibility();
     for (int preview : new int[] {4, 8, 12}) {

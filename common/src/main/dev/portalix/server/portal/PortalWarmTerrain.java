@@ -39,16 +39,16 @@ final class PortalWarmTerrain {
   void crossed(ChunkPos source, ChunkPos target, ChunkTrackingView primary, int viewDistanceLimit,
       int sourceRadius, int returnRadius, int arrivalRadius, long tick,
       LongSet delivered, LongPredicate stillEligible) {
-    boolean revisit = !columns.isEmpty() || source.getChessboardDistance(target) <= 2 * (viewDistanceLimit + 1);
     // Claim every current column before considering eviction. An older view cannot
     // spend the space needed by the view that just became the return portal.
     capture(source, primary, viewDistanceLimit, sourceRadius, returnRadius, tick, delivered, stillEligible);
     int width = 2 * viewDistanceLimit + 3;
     capacity = width * width;
-    if (revisit && !source.equals(target) && !columns.isEmpty()) {
-      // These columns bridge the delayed primary subscription at the destination.
+    if (!source.equals(target)) {
+      // The portal can close before the primary loader takes over its preview tickets.
+      // On a first crossing these columns are delivered but have no warm tickets yet.
       capacity += capture(target, ChunkTrackingView.EMPTY, viewDistanceLimit, arrivalRadius, arrivalRadius,
-          tick, columns.keySet(), stillEligible);
+          tick, delivered, stillEligible);
     }
     departures.removeIf(old -> old.columns.isEmpty());
     trimHistory(tick);

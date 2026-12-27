@@ -82,6 +82,11 @@ public final class PlayerPortalVisibility {
     return known != null && known.generation == link.generation() && known.confirmed;
   }
 
+  public boolean replacingReadyExit(PortalLink link) {
+    var known = ready.get(link.entrance().identity());
+    return known != null && known.generation != link.generation() && known.confirmed;
+  }
+
   public boolean hasReadyLinks() {
     for (var known : ready.values()) if (known.confirmed) return true;
     return false;
@@ -200,9 +205,13 @@ public final class PlayerPortalVisibility {
   }
 
   public boolean eyeWithinHorizontalRange(Vec3 source, double rangeSquared) {
+    return eyeWithinRange(source, rangeSquared, Double.POSITIVE_INFINITY);
+  }
+
+  public boolean eyeWithinRange(Vec3 source, double horizontalRangeSquared, double verticalRangeSquared) {
     for (var eye : eyes) {
-      double x = eye.x - source.x, z = eye.z - source.z;
-      if (x * x + z * z <= rangeSquared) return true;
+      double x = eye.x - source.x, y = eye.y - source.y, z = eye.z - source.z;
+      if (x * x + z * z <= horizontalRangeSquared && y * y <= verticalRangeSquared) return true;
     }
     return false;
   }

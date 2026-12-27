@@ -68,7 +68,7 @@ final class PortalPreviewTerrain {
   }
 
   private static void setPriorities(ServerLevel level, List<PortalChunkObservers> priorities) {
-    ((PortalLoadingObservers) level.getChunkSource().chunkMap.getDistanceManager())
-        .portalix$loadingPriorities(priorities);
+    if (level.getChunkSource().chunkMap.getDistanceManager() instanceof PortalLoadingObservers observers)
+      observers.portalix$loadingPriorities(priorities);
   }
 }

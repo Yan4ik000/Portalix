@@ -1,18 +1,22 @@
 package dev.portalix.world.chunk;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongUnaryOperator;
 
 /**
  * Tracks chunk delivery lifecycle for a single player and level.
  *
- * <p>Each delivered column sits in one of four effective states:
+ * <p>Delivery, confirmation and subscription are tracked independently:
  * <ul>
  *   <li>{@link #delivered(long)}: present on the client and not invalidated for refresh.</li>
+ *   <li>{@link #received(long)}: delivered and any replacement confirmed by the client.</li>
  *   <li>{@link #subscribed(long)}: present on the client and not queued for retirement.</li>
  *   <li>{@link #watching(long)}: both delivered and subscribed (safe for live updates).</li>
  *   <li>{@link #presentColumns()}: raw set of columns the client currently holds, including
@@ -24,19 +28,60 @@ public final class ChunkDeliveryQueue {
   private final LongSet present = LongSets.unmodifiable(delivered);
   private final LongOpenHashSet invalidated = new LongOpenHashSet();
   private final LongLinkedOpenHashSet retiring = new LongLinkedOpenHashSet();
+  // Batch zero collects replacement packets from both the primary and portal senders.
+  private final Long2IntOpenHashMap refreshes = new Long2IntOpenHashMap();
+  private final Int2ObjectOpenHashMap<LongOpenHashSet> refreshBatches = new Int2ObjectOpenHashMap<>();
   private boolean retirementTurn = true;
+
+  public ChunkDeliveryQueue() {
+    refreshes.defaultReturnValue(-1);
+  }
 
   public void clear() {
     delivered.clear();
     invalidated.clear();
     retiring.clear();
+    refreshes.clear();
+    refreshBatches.clear();
     retirementTurn = true;
   }
 
   public void sent(long chunk) {
     delivered.add(chunk);
     retiring.remove(chunk);
-    invalidated.remove(chunk);
+    if (invalidated.remove(chunk)) {
+      refreshes.put(chunk, 0);
+      refreshBatches.computeIfAbsent(0, id -> new LongOpenHashSet()).add(chunk);
+    }
+  }
+
+  public int pollRefreshPing() {
+    var batch = refreshBatches.remove(0);
+    if (batch == null) return 0;
+    // Negative IDs are reserved for the movement clock.
+    int id;
+    do {
+      id = ThreadLocalRandom.current().nextInt(1, Integer.MAX_VALUE);
+    } while (refreshBatches.containsKey(id));
+    for (long chunk : batch) refreshes.put(chunk, id);
+    refreshBatches.put(id, batch);
+    return id;
+  }
+
+  public boolean confirmRefresh(int id) {
+    if (id <= 0) return false;
+    var batch = refreshBatches.remove(id);
+    if (batch == null) return false;
+    for (long chunk : batch) refreshes.remove(chunk);
+    return true;
+  }
+
+  private void discardRefresh(long chunk) {
+    int id = refreshes.remove(chunk);
+    if (id < 0) return;
+    var batch = refreshBatches.get(id);
+    batch.remove(chunk);
+    if (batch.isEmpty()) refreshBatches.remove(id);
   }
 
   public boolean requested(long chunk) {
@@ -46,6 +91,10 @@ public final class ChunkDeliveryQueue {
 
   public boolean delivered(long chunk) {
     return delivered.contains(chunk) && !invalidated.contains(chunk);
+  }
+
+  public boolean received(long chunk) {
+    return delivered(chunk) && !refreshes.containsKey(chunk);
   }
 
   public boolean watching(long chunk) {
@@ -61,7 +110,15 @@ public final class ChunkDeliveryQueue {
   }
 
   public void invalidate(long chunk) {
-    if (delivered.contains(chunk)) invalidated.add(chunk);
+    if (delivered.contains(chunk) && invalidated.add(chunk)) discardRefresh(chunk);
+  }
+
+  public boolean forget(long chunk) {
+    if (!delivered.remove(chunk)) return false;
+    retiring.remove(chunk);
+    invalidated.remove(chunk);
+    discardRefresh(chunk);
+    return true;
   }
 
   public void retire(long chunk) {
@@ -104,6 +161,7 @@ public final class ChunkDeliveryQueue {
     long chunk = retiring.removeFirstLong();
     delivered.remove(chunk);
     invalidated.remove(chunk);
+    discardRefresh(chunk);
     retirementTurn = false;
     return chunk;
   }

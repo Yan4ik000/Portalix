@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.compat.minecraft.ChunkPositions;
 import dev.portalix.portal.query.PlayerPortalVisibility;
+import dev.portalix.server.portal.PortalWarmTickets;
 import dev.portalix.world.chunk.LoadingObserverTracker;
 import dev.portalix.world.chunk.PortalChunkObservers;
 import dev.portalix.world.chunk.PortalChunkPriorityUpdates;
@@ -13,6 +14,7 @@ import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMaps;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
 import java.util.HashSet;
 import java.util.List;
@@ -21,6 +23,8 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ChunkTaskPriorityQueueSorter;
+import net.minecraft.server.level.Ticket;
+import net.minecraft.util.SortedArraySet;
 import net.minecraft.util.thread.StrictQueue;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,11 +36,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(DistanceManager.class)
-abstract class PortalLoadingObserversMixin implements PortalLoadingObservers {
+abstract class PortalLoadingObserversMixin implements PortalLoadingObservers, PortalWarmTickets.Sources {
   @Unique private final Set<ServerPlayer> portalix$crossingPlayers = new HashSet<>();
   @Unique private Long2IntMap portalix$delayed = Long2IntMaps.EMPTY_MAP;
   @Unique private long portalix$checkedTick = Long.MIN_VALUE;
   @Shadow @Final private Long2ObjectMap<ObjectSet<ServerPlayer>> playersPerChunk;
+  @Shadow @Final private Long2ObjectOpenHashMap<SortedArraySet<Ticket<?>>> tickets;
   @Shadow @Final private ChunkTaskPriorityQueueSorter ticketThrottler;
   @Unique private final PortalChunkPriorityUpdates portalix$priorities =
       new PortalChunkPriorityUpdates(
@@ -47,6 +52,11 @@ abstract class PortalLoadingObserversMixin implements PortalLoadingObservers {
               ((PortalChunkTicketOrder.Access) queue).portalix$prioritize(
                   snapshot.isEmpty() ? null : PortalChunkObservers.loadingPriorities(snapshot));
           });
+
+  @Override
+  public boolean portalix$loadsWithoutWarmth(long column, int maximum) {
+    return PortalWarmTickets.loadsWithoutWarmth(tickets.get(column), maximum);
+  }
 
   @Override
   public void portalix$loadingPriorities(List<PortalChunkObservers> priorities) {

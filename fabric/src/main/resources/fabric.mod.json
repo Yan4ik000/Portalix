@@ -24,6 +24,7 @@
   },
   "mixins": [
     "portalix.mixins.json",
+    "portalix.tracking.mixins.json",
     "portalix.fabric.mixins.json",
     {
       "config": "portalix.client.mixins.json",

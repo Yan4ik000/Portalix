@@ -1,6 +1,7 @@
 package dev.portalix.mixin.world.tracking;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -26,7 +27,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ChunkMap.class)
 abstract class PortalChunkTrackingMixin {
@@ -99,7 +99,8 @@ abstract class PortalChunkTrackingMixin {
     }
     delivery.portalix$enterLevel(player);
     if (delivery.portalix$watching(level, key)) {
-      callback.cancel();
+      if (PlayerPortalVisibility.of(player).contains(key) || PortalServerEvents.retainsTerrain(player, key))
+        callback.cancel();
     } else if (delivery.portalix$subscribed(level, key)) {
       // This subscription is still active. Queue the refresh without a second Watch event.
       player.connection.chunkSender.markChunkPendingToSend(chunk);
@@ -132,22 +133,22 @@ abstract class PortalChunkTrackingMixin {
             && PlayerPortalVisibility.of(player).contains(ChunkPositions.pack(pos));
   }
 
-  @Inject(method = "isChunkTracked", at = @At("HEAD"), cancellable = true)
-  private void portalix$tracked(
-      ServerPlayer player, int x, int z, CallbackInfoReturnable<Boolean> callback) {
+  @ModifyReturnValue(method = "isChunkTracked", at = @At("RETURN"))
+  private boolean portalix$tracked(boolean tracked, ServerPlayer player, int x, int z) {
     long chunk = ChunkPositions.pack(x, z);
-    if (((ChunkDeliveryAccess) player.connection.chunkSender).portalix$delivered(level, chunk))
-      callback.setReturnValue(true);
-    // Suppress tracking until the portal chunk is actually delivered, even if the primary view includes it.
-    else if (PlayerPortalVisibility.of(player).contains(x, z)) callback.setReturnValue(false);
+    // A portal view can overlap the primary one before its first packet arrives.
+    if (!PlayerPortalVisibility.of(player).contains(chunk)
+        && (tracked || player.getChunkTrackingView().contains(x, z))) return tracked;
+    return ((ChunkDeliveryAccess) player.connection.chunkSender).portalix$delivered(level, chunk);
   }
 
   @Inject(method = "dropChunk", at = @At("HEAD"), cancellable = true)
   private static void portalix$guardDropChunk(ServerPlayer player, ChunkPos pos, CallbackInfo callback) {
     long key = ChunkPositions.pack(pos);
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-    if (!delivery.portalix$subscribed(ServerLevels.of(player), key)
-        || PlayerPortalVisibility.of(player).contains(key) || PortalServerEvents.retainsTerrain(player, key))
+    var level = ServerLevels.of(player);
+    if (PlayerPortalVisibility.of(player).contains(key) || PortalServerEvents.retainsTerrain(player, key)
+        || delivery.portalix$presentColumns(level).contains(key) && !delivery.portalix$subscribed(level, key))
       callback.cancel();
   }
 }

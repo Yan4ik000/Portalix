@@ -1,7 +1,7 @@
 package dev.portalix.server.portal;
 
-import dev.portalix.PortalixMod;
 import dev.portalix.compat.minecraft.ChunkPositions;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
 import dev.portalix.mixin.world.tracking.ChunkMapAccessor;
 import dev.portalix.network.ModNetworking;
@@ -12,7 +12,6 @@ import dev.portalix.network.portal.PortalViewReadyPayload;
 import dev.portalix.network.portal.PortalViewSettingsPayload;
 import dev.portalix.network.portal.PortalViewStatusPayload;
 import dev.portalix.platform.PortalPlatform;
-import dev.portalix.platform.RegistryPlatform;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalLinkId;
 import dev.portalix.portal.PortalRoutes;
@@ -43,47 +42,23 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.TicketStorage;
-import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 public final class PortalChunkTracker implements AutoCloseable {
   // Bounds memory accumulated across consecutive view-demand batch packets before last() arrives.
   private static final int MAX_PENDING_ROUTES = 4096;
-  private static final Supplier<TicketType> SIMULATION =
-      RegistryPlatform.INSTANCE.register(
-          Registries.TICKET_TYPE,
-          PortalixMod.id("portal_simulation"),
-          () -> new TicketType(
-              0,
-              TicketType.FLAG_LOADING
-                  | TicketType.FLAG_SIMULATION
-                  | TicketType.FLAG_KEEP_DIMENSION_ACTIVE));
   private static final int PREPARATION_TICKET_RADIUS = PortalViewLimits.CORE_RADIUS
       + ChunkLevel.byStatus(FullChunkStatus.FULL) - ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING);
-  private static final Supplier<TicketType> PREPARATION =
-      RegistryPlatform.INSTANCE.register(
-          Registries.TICKET_TYPE,
-          PortalixMod.id("portal_preparation"),
-          () -> new TicketType(0, TicketType.FLAG_LOADING));
-  private static final Supplier<TicketType> PREVIEW =
-      RegistryPlatform.INSTANCE.register(
-          Registries.TICKET_TYPE,
-          PortalixMod.id("portal_preview"),
-          () -> new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING));
   private final GunPortalRegistry portals;
   private PortalViewLimits limits;
   private final PortalPreviewTerrain preview = new PortalPreviewTerrain();
@@ -98,7 +73,7 @@ public final class PortalChunkTracker implements AutoCloseable {
   private final Set<UUID> observersToRefresh = new HashSet<>();
 
   public static void initialize() {
-    PortalWarmTickets.initialize();
+    PortalChunkTicket.initialize();
   }
 
   public PortalChunkTracker(GunPortalRegistry portals, PortalViewLimits limits) {
@@ -136,7 +111,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     var pending = tracking.pendingRoutes;
     if (pending == null) return;
     for (var route : demand.views().routes()) {
-      if (route.isEmpty() || !route.stream().allMatch(id -> PortalTopology.resolve(player.level(), id) != null))
+      if (route.isEmpty() || !route.stream().allMatch(id -> PortalTopology.resolve(ServerLevels.of(player), id) != null))
         continue;
       if (!pending.contains(route)) {
         if (pending.size() >= MAX_PENDING_ROUTES) {
@@ -153,14 +128,14 @@ public final class PortalChunkTracker implements AutoCloseable {
   }
 
   public void requestCameraViews(ServerPlayer player, PortalCameraViewDemandPayload payload) {
-    if (PortalTopology.links(player.level()).isEmpty()) return;
+    if (PortalTopology.links(ServerLevels.of(player)).isEmpty()) return;
     var tracking = trackingFor(player);
     tracking.pendingRoutes = null;
     tracking.deferredDemand = null;
     var views = payload.views();
     var frame = new ArrayList<PortalLink>(views.cameraFrame().size());
     for (var id : views.cameraFrame()) {
-      var link = PortalTopology.resolve(player.level(), id);
+      var link = PortalTopology.resolve(ServerLevels.of(player), id);
       if (link == null) return;
       frame.add(link);
     }
@@ -171,7 +146,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     var eyePath = PortalEyePose.eyePath(player, PortalEyePose.interpolatedCenter(player, 1), bodyEye);
     double boom = cameraBoomReach(player, payload.detachedDistance());
     double allowance = eyeAllowance(player);
-    var previousEye = tracking.previousEye != null && player.level().getGameTime() <= tracking.eyeSampleTick + 1
+    var previousEye = tracking.previousEye != null && ServerLevels.of(player).getGameTime() <= tracking.eyeSampleTick + 1
         ? tracking.previousEye : bodyEye;
     if (!tracking.camera.request(frame, eyePath, previousEye, bodyEye, boom,
         allowance, link -> PortalEntityMovement.canTraverse(player, link))) {
@@ -188,14 +163,14 @@ public final class PortalChunkTracker implements AutoCloseable {
   }
 
   public void clientTickEnded(ServerPlayer player) {
-    if (PortalTopology.links(player.level()).isEmpty()) return;
+    if (PortalTopology.links(ServerLevels.of(player)).isEmpty()) return;
     var tracking = trackingFor(player);
     tracking.pendingRoutes = null;
     Vec3 eye = PortalEyePose.bodyPosition(player, 1);
     boolean moved = !eye.equals(tracking.eyeAnchor);
     tracking.previousEye = tracking.eyeAnchor == null ? eye : tracking.eyeAnchor;
     tracking.eyeAnchor = eye;
-    tracking.eyeSampleTick = player.level().getGameTime();
+    tracking.eyeSampleTick = ServerLevels.of(player).getGameTime();
     var deferred = tracking.deferredDemand;
     if (deferred != null && (moved || deferred.vehicle != player.getRootVehicle()
         || deferred.boom != cameraBoomReach(player, deferred.payload.detachedDistance())
@@ -212,13 +187,13 @@ public final class PortalChunkTracker implements AutoCloseable {
       tracking.previousEye = transform.point(tracking.previousEye);
       tracking.eyeAnchor = transform.point(tracking.eyeAnchor);
     }
-    var level = player.level();
+    var level = ServerLevels.of(player);
     long now = level.getGameTime();
     var visibility = PlayerPortalVisibility.of(player);
     var map = (ChunkMapAccessor) level.getChunkSource().chunkMap;
     int limit = map.portalix$playerViewDistance(player);
     int arrivalRadius = viewRadius(tracking, link, limit);
-    if (canLoadChunks(player)) {
+    if (ServerLevels.canLoadChunks(player)) {
       var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
       int returnRadius = viewRadius(tracking, link.inverse(), limit);
       int sourceRadius = visibility.loadingTransitionActive(now)
@@ -233,7 +208,7 @@ public final class PortalChunkTracker implements AutoCloseable {
           key -> delivery.portalix$delivered(level, key) && delivery.portalix$retain(player, key));
     }
     visibility.portalCrossed(now, arrivalRadius);
-    tracking.loadingObservers.portalix$loadingDelayChanged(player);
+    tracking.loadingDelayChanged();
     tracking.camera.crossed(link);
     tracking.pendingRoutes = null;
     tracking.deferredDemand = null;
@@ -245,8 +220,8 @@ public final class PortalChunkTracker implements AutoCloseable {
     EntityPortalState.of(player).resetCamera();
     var tracking = playerTracking.get(player.getUUID());
     if (tracking == null) return;
-    tracking.loadingObservers.portalix$loadingDelayChanged(player);
-    if (tracking.level == player.level()) tracking.warm.clear(key -> releaseColumn(player, key));
+    tracking.loadingDelayChanged();
+    if (tracking.level == ServerLevels.of(player)) tracking.warm.clear(key -> releaseColumn(player, key));
     else tracking.clearWarm();
     tracking.camera.clear();
     tracking.pendingRoutes = null;
@@ -254,9 +229,9 @@ public final class PortalChunkTracker implements AutoCloseable {
     tracking.routes = List.of();
     tracking.waitingPath = List.of();
     tracking.detachedDistance = 0;
-    tracking.previousEye = tracking.eyeAnchor = PortalTopology.links(player.level()).isEmpty()
+    tracking.previousEye = tracking.eyeAnchor = PortalTopology.links(ServerLevels.of(player)).isEmpty()
         ? null : PortalEyePose.bodyPosition(player, 1);
-    tracking.eyeSampleTick = player.level().getGameTime();
+    tracking.eyeSampleTick = ServerLevels.of(player).getGameTime();
     tracking.demandChanged = true;
   }
 
@@ -271,7 +246,7 @@ public final class PortalChunkTracker implements AutoCloseable {
 
   private static void validateCameraFrame(ServerPlayer player, PlayerTracking tracking) {
     for (var link : tracking.camera.frame()) {
-      if (!link.equals(PortalTopology.resolve(player.level(), PortalLinkId.fromLink(link)))) {
+      if (!link.equals(PortalTopology.resolve(ServerLevels.of(player), PortalLinkId.fromLink(link)))) {
         tracking.camera.clear();
         tracking.routes = List.of();
         tracking.waitingPath = List.of();
@@ -288,7 +263,8 @@ public final class PortalChunkTracker implements AutoCloseable {
 
     retainedTerrain.release(id);
     var visibility = PlayerPortalVisibility.of(player);
-    if (previous != null && previous.level == player.level() && previous.player.connection == player.connection) {
+    if (previous != null && previous.level == ServerLevels.of(player)
+        && previous.player.connection == player.connection) {
       // Same-dimension respawn replaces the player and keeps the delivered chunks.
       visibility.resetObservation(PlayerPortalVisibility.of(previous.player).chunks());
       previous.warm.clear(key -> releaseColumn(player, key));
@@ -304,7 +280,7 @@ public final class PortalChunkTracker implements AutoCloseable {
   }
 
   public void acknowledgeView(ServerPlayer player, PortalViewReadyPayload payload) {
-    var level = player.level();
+    var level = ServerLevels.of(player);
     var link = PortalTopology.find(level, payload.entrance(), payload.generation());
     if (link == null) return;
     var visibility = PlayerPortalVisibility.of(player);
@@ -331,7 +307,7 @@ public final class PortalChunkTracker implements AutoCloseable {
 
   public void chunkRefreshConfirmed(ServerPlayer player) {
     var delivery = (ChunkDeliveryAccess) player.connection.chunkSender;
-    var level = player.level();
+    var level = ServerLevels.of(player);
     if (PlayerPortalVisibility.of(player).confirmViews(key -> delivery.portalix$received(level, key),
         status -> sendViewStatus(player, status)))
       viewReady(player);
@@ -349,22 +325,24 @@ public final class PortalChunkTracker implements AutoCloseable {
     for (var player : players) {
       active.add(player.getUUID());
       trackingFor(player);
-      if (!canLoadChunks(player)) {
+      if (!ServerLevels.canLoadChunks(player)) {
         retainedTerrain.release(player.getUUID());
         continue;
       }
+      var level = ServerLevels.of(player);
       retainedTerrain.observe(player.getUUID(), portals.unlinkedEndpoint(player), player.getChunkTrackingView(),
           limits.ownPreview(
-              ((ChunkMapAccessor) player.level().getChunkSource().chunkMap).portalix$playerViewDistance(player),
+              ((ChunkMapAccessor) level.getChunkSource().chunkMap).portalix$playerViewDistance(player),
               PortalViewLimits.DEFAULT_PREVIEW_RADIUS),
-          position -> player.level().getChunkSource().getChunkNow(ChunkPos.getX(position), ChunkPos.getZ(position)) != null);
+          position -> level.getChunkSource().getChunkNow(ChunkPos.getX(position), ChunkPos.getZ(position)) != null);
     }
     retainedTerrain.retainPlayers(active);
     boolean simulationChanged = false;
     for (var player : players) {
       update(player, false);
       var simulation = new SimulationView(
-          player.level(), PlayerPortalVisibility.of(player).simulationChunks(), canLoadChunks(player));
+          ServerLevels.of(player), PlayerPortalVisibility.of(player).simulationChunks(),
+          ServerLevels.canLoadChunks(player));
       var previous = simulationViews.put(player.getUUID(), simulation);
       simulationChanged |=
           previous == null
@@ -381,38 +359,41 @@ public final class PortalChunkTracker implements AutoCloseable {
     var desiredLoading = new HashMap<ServerLevel, Long2IntMap>();
     var desiredPreparation = new HashMap<ServerLevel, LongOpenHashSet>();
     for (var player : players) {
-      if (!canLoadChunks(player)) continue;
+      if (!ServerLevels.canLoadChunks(player)) continue;
+      var level = ServerLevels.of(player);
       var tracking = playerTracking.get(player.getUUID());
       for (var region : Long2IntMaps.fastIterable(tracking.centers))
-        PortalPreviewTerrain.include(desiredLoading, player.level(), region.getLongKey(), region.getIntValue());
+        PortalPreviewTerrain.include(desiredLoading, level, region.getLongKey(), region.getIntValue());
       if (tracking.retained != null)
-        PortalPreviewTerrain.include(desiredLoading, player.level(), ChunkPositions.pack(tracking.retained.center()), tracking.retained.radius());
+        PortalPreviewTerrain.include(
+            desiredLoading, level, ChunkPositions.pack(tracking.retained.center()), tracking.retained.radius());
       if (tracking.preparationCenter != null)
-        desiredPreparation.computeIfAbsent(player.level(), ignored -> new LongOpenHashSet())
+        desiredPreparation.computeIfAbsent(level, ignored -> new LongOpenHashSet())
             .add(tracking.preparationCenter.longValue());
       if (!tracking.safetyCenters.isEmpty())
-        desiredPreparation.computeIfAbsent(player.level(), ignored -> new LongOpenHashSet())
+        desiredPreparation.computeIfAbsent(level, ignored -> new LongOpenHashSet())
             .addAll(tracking.safetyCenters);
     }
     var loadingPriorities = new HashMap<ServerLevel, List<PortalChunkObservers>>();
-    for (var player : players)
-      if (canLoadChunks(player) && desiredLoading.containsKey(player.level()))
-        loadingPriorities.computeIfAbsent(player.level(), ignored -> new ArrayList<>())
-            .add(PortalChunkObservers.of(player));
+    for (var player : players) {
+      var level = ServerLevels.of(player);
+      if (ServerLevels.canLoadChunks(player) && desiredLoading.containsKey(level))
+        loadingPriorities.computeIfAbsent(level, ignored -> new ArrayList<>()).add(PortalChunkObservers.of(player));
+    }
     preview.update(desiredLoading, loadingPriorities);
     updateTickets(
-        preparationTickets, desiredPreparation, PREPARATION.get(), PREPARATION_TICKET_RADIUS);
+        preparationTickets, desiredPreparation, PortalChunkTicket.PREPARATION, PREPARATION_TICKET_RADIUS);
     if (simulationChanged) {
       var desiredSimulation = new HashMap<ServerLevel, LongOpenHashSet>();
       for (var player : players) {
-        if (!canLoadChunks(player)) continue;
+        if (!ServerLevels.canLoadChunks(player)) continue;
         var observation = PlayerPortalVisibility.of(player);
         if (observation.eyes().isEmpty()) continue;
         var simulation =
-            desiredSimulation.computeIfAbsent(player.level(), ignored -> new LongOpenHashSet());
+            desiredSimulation.computeIfAbsent(ServerLevels.of(player), ignored -> new LongOpenHashSet());
         simulation.addAll(observation.simulationChunks());
       }
-      updateTickets(simulationTickets, desiredSimulation, SIMULATION.get(), 2);
+      updateTickets(simulationTickets, desiredSimulation, PortalChunkTicket.SIMULATION, 2);
     }
     if (!observersToRefresh.isEmpty()) {
       var refresh = List.copyOf(observersToRefresh);
@@ -425,7 +406,7 @@ public final class PortalChunkTracker implements AutoCloseable {
   }
 
   private static void requestChunk(ServerPlayer player, long key) {
-    var level = player.level();
+    var level = ServerLevels.of(player);
     var sender = player.connection.chunkSender;
     var delivery = (ChunkDeliveryAccess) sender;
     if (delivery.portalix$watching(level, key) || delivery.portalix$retain(player, key)) return;
@@ -442,20 +423,14 @@ public final class PortalChunkTracker implements AutoCloseable {
   private static void updateTickets(
       Map<ServerLevel, LongOpenHashSet> current,
       Map<ServerLevel, LongOpenHashSet> desired,
-      TicketType type,
+      PortalChunkTicket type,
       int radius) {
     Set<ServerLevel> levels = new HashSet<>(current.keySet());
     levels.addAll(desired.keySet());
     for (var level : levels) {
       var previous = current.getOrDefault(level, new LongOpenHashSet());
       var next = desired.getOrDefault(level, new LongOpenHashSet());
-      if (previous == next) continue;
-      for (long key : previous)
-        if (!next.contains(key))
-          level.getChunkSource().removeTicketWithRadius(type, ChunkPositions.unpack(key), radius);
-      for (long key : next)
-        if (!previous.contains(key))
-          level.getChunkSource().addTicketWithRadius(type, ChunkPositions.unpack(key), radius);
+      type.update(level, previous, next, radius);
     }
     current.clear();
     current.putAll(desired);
@@ -463,7 +438,7 @@ public final class PortalChunkTracker implements AutoCloseable {
 
   static void updatePreviewTickets(
       Map<ServerLevel, LongOpenHashSet> current, Map<ServerLevel, LongOpenHashSet> desired) {
-    updateTickets(current, desired, PREVIEW.get(), PortalPreviewTerrain.TICKET_RADIUS);
+    updateTickets(current, desired, PortalChunkTicket.PREVIEW, PortalPreviewTerrain.TICKET_RADIUS);
   }
 
   private static Viewpoint viewpoint(ServerPlayer player, PlayerTracking tracking, Vec3 velocity) {
@@ -473,7 +448,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     var camera = tracking.camera;
     double boom = cameraBoomReach(player, tracking.detachedDistance);
     Vec3 bodyEye = eye;
-    if (!camera.stillReachable(player.level().getGameTime(), () -> PortalCameraFrame.reachable(
+    if (!camera.stillReachable(ServerLevels.of(player).getGameTime(), () -> PortalCameraFrame.reachable(
         camera.frame(), PortalEyePose.eyePath(player, PortalEyePose.interpolatedCenter(player, 1), bodyEye),
         bodyEye, bodyEye, boom, eyeAllowance(player), link -> PortalEntityMovement.canTraverse(player, link)))) {
       if (tracking.deferredDemand == null) {
@@ -502,7 +477,7 @@ public final class PortalChunkTracker implements AutoCloseable {
       tracking.waitingCheck = null;
       return null;
     }
-    var level = player.level();
+    var level = ServerLevels.of(player);
     long now = level.getGameTime();
     var topology = PortalTopology.links(level);
     double allowance = eyeAllowance(player);
@@ -556,13 +531,13 @@ public final class PortalChunkTracker implements AutoCloseable {
   }
 
   private void update(ServerPlayer player, boolean captureUnlinkedTerrain) {
-    var level = player.level();
+    var level = ServerLevels.of(player);
     var chunkSource = level.getChunkSource();
     var chunkMap = (ChunkMapAccessor) chunkSource.chunkMap;
     int primaryRadius = chunkMap.portalix$playerViewDistance(player);
     var visibility = PlayerPortalVisibility.of(player);
     PlayerTracking tracking = trackingFor(player);
-    boolean loading = canLoadChunks(player);
+    boolean loading = ServerLevels.canLoadChunks(player);
     var endpoint = loading ? portals.unlinkedEndpoint(player) : null;
     if (captureUnlinkedTerrain)
       retainedTerrain.observe(player.getUUID(), endpoint, player.getChunkTrackingView(),
@@ -638,7 +613,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     var primary = player.getChunkTrackingView();
     for (long key : previous)
       if (!current.contains(key) && !primary.contains(ChunkPos.getX(key), ChunkPos.getZ(key)))
-        ChunkMapAccessor.portalix$dropChunk(player, ChunkPositions.unpack(key));
+        ChunkDeliveryAccess.release(player, key);
     for (long key : current) if (!previous.contains(key)) requestChunk(player, key);
   }
 
@@ -650,7 +625,7 @@ public final class PortalChunkTracker implements AutoCloseable {
   }
 
   public void moveStarted(ServerPlayer player) {
-    var map = (ChunkMapAccessor) player.level().getChunkSource().chunkMap;
+    var map = (ChunkMapAccessor) ServerLevels.of(player).getChunkSource().chunkMap;
     moveStarted(player, map.portalix$playerViewDistance(player));
     // ChunkMap.move applies the published eyes to its entity trackers before moving the view.
     observersToRefresh.remove(player.getUUID());
@@ -666,7 +641,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     if (player.getChunkTrackingView() instanceof ChunkTrackingView.Positioned current
         && current.center().equals(player.chunkPosition())
         && current.viewDistance() == PlayerPortalVisibility.of(player).trackingDistance(
-            player.level().getGameTime(), radius)) {
+            ServerLevels.of(player).getGameTime(), radius)) {
       update(player, true);
       return;
     }
@@ -702,15 +677,15 @@ public final class PortalChunkTracker implements AutoCloseable {
     var visibility = PlayerPortalVisibility.of(player);
     visibility.resetObservation(new LongOpenHashSet());
     visibility.clearReady();
-    if (tracking != null) tracking.loadingObservers.portalix$loadingDelayChanged(player);
+    if (tracking != null) tracking.loadingDelayChanged();
   }
 
   @Override
   public void close() {
     observersToRefresh.clear();
     preview.update(Map.of(), Map.of());
-    updateTickets(simulationTickets, Map.of(), SIMULATION.get(), 2);
-    updateTickets(preparationTickets, Map.of(), PREPARATION.get(), PREPARATION_TICKET_RADIUS);
+    updateTickets(simulationTickets, Map.of(), PortalChunkTicket.SIMULATION, 2);
+    updateTickets(preparationTickets, Map.of(), PortalChunkTicket.PREPARATION, PREPARATION_TICKET_RADIUS);
     playerTracking.values().forEach(PlayerTracking::clearWarm);
     playerTracking.clear();
     retainedTerrain.clear();
@@ -720,14 +695,18 @@ public final class PortalChunkTracker implements AutoCloseable {
 
   public boolean retainsTerrain(ServerPlayer player, long column) {
     var tracking = playerTracking.get(player.getUUID());
-    return tracking != null && tracking.level == player.level() && tracking.warm.contains(column);
+    return tracking != null && tracking.level == ServerLevels.of(player) && tracking.warm.contains(column);
+  }
+
+  public interface PrimaryTickets {
+    boolean portalix$loadsColumn(ServerPlayer player, long column);
   }
 
   private void releaseColumn(ServerPlayer player, long column) {
-    warmTickets.release(player.level(), column);
+    warmTickets.release(ServerLevels.of(player), column);
     if (!PlayerPortalVisibility.of(player).contains(column)
         && !player.getChunkTrackingView().contains(ChunkPos.getX(column), ChunkPos.getZ(column)))
-      ChunkMapAccessor.portalix$dropChunk(player, ChunkPositions.unpack(column));
+      ChunkDeliveryAccess.release(player, column);
   }
 
   private final class PlayerTracking {
@@ -752,8 +731,7 @@ public final class PortalChunkTracker implements AutoCloseable {
     @Nullable Long preparationCenter;
     @Nullable Claim retained;
     final PortalWarmTerrain warm;
-    final PortalLoadingObservers loadingObservers;
-    final TicketStorage tickets;
+    final PortalWarmTickets.Replacements replacements;
     int trackingRadius;
     int viewDistance;
     PortalViewSettingsPayload settings = PortalViewSettingsPayload.DEFAULT;
@@ -763,15 +741,20 @@ public final class PortalChunkTracker implements AutoCloseable {
 
     PlayerTracking(ServerPlayer player) {
       this.player = player;
-      this.level = player.level();
+      this.level = ServerLevels.of(player);
       warm = new PortalWarmTerrain(key -> warmTickets.retain(level, key), this::canRelease,
           key -> releaseColumn(player, key));
-      loadingObservers = (PortalLoadingObservers) level.getChunkSource().chunkMap.getDistanceManager();
-      tickets = level.getChunkSource().getDataStorage().computeIfAbsent(TicketStorage.TYPE);
+      replacements = new PortalWarmTickets.Replacements(level);
     }
 
     boolean matches(ServerPlayer observer) {
       return player == observer && level == observer.level();
+    }
+
+    void loadingDelayChanged() {
+      // Only vanilla caches loading sources. Moonrise reads the transition on each player update.
+      if (level.getChunkSource().chunkMap.getDistanceManager() instanceof PortalLoadingObservers observers)
+        observers.portalix$loadingDelayChanged(player);
     }
 
     void initializeEye(Vec3 eye) {
@@ -784,7 +767,9 @@ public final class PortalChunkTracker implements AutoCloseable {
       int x = ChunkPos.getX(column), z = ChunkPos.getZ(column);
       if (!player.getChunkTrackingView().contains(x, z) && !PlayerPortalVisibility.of(player).contains(column)) return true;
       // The tracking view expands before native loading tickets have actually reached every column.
-      return PortalWarmTickets.hasReplacement(tickets, x, z);
+      if (level.getChunkSource().chunkMap instanceof PrimaryTickets tickets && tickets.portalix$loadsColumn(player, column))
+        return true;
+      return replacements.hasReplacement(x, z);
     }
 
     void clearWarm() {
@@ -807,8 +792,4 @@ public final class PortalChunkTracker implements AutoCloseable {
       Vec3 previousEye, List<PortalLink> bodyPath, double boom, double allowance, List<PortalLink> path) {}
 
   private record SimulationView(ServerLevel level, LongOpenHashSet chunks, boolean loading) {}
-
-  private static boolean canLoadChunks(ServerPlayer player) {
-    return !player.isSpectator() || player.level().getGameRules().get(GameRules.SPECTATORS_GENERATE_CHUNKS);
-  }
 }

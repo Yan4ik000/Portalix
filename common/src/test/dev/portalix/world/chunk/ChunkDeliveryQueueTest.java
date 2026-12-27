@@ -37,6 +37,52 @@ class ChunkDeliveryQueueTest {
     assertFalse(queue.hasRetirements());
     queue.sent(81);
     assertTrue(queue.watching(81));
+    assertFalse(queue.received(81));
+    int ping = queue.pollRefreshPing();
+    assertTrue(ping > 0);
+    assertTrue(queue.confirmRefresh(ping));
+    assertTrue(queue.received(81));
+  }
+
+  @Test void onlyTheLastReplacementOfEachColumnCanConfirmAView() {
+    var queue = new ChunkDeliveryQueue();
+    for (long column : new long[] {1, 2}) {
+      queue.sent(column);
+      assertTrue(queue.received(column));
+      queue.invalidate(column);
+      assertFalse(queue.received(column));
+      queue.sent(column);
+    }
+    int first = queue.pollRefreshPing();
+    assertEquals(0, queue.pollRefreshPing());
+    queue.invalidate(1);
+    queue.sent(1);
+    int second = queue.pollRefreshPing();
+    assertTrue(queue.confirmRefresh(first));
+    assertTrue(queue.received(2));
+    assertFalse(queue.received(1));
+    assertTrue(queue.confirmRefresh(second));
+    assertTrue(queue.received(1));
+  }
+
+  @Test void forgottenColumnsCannotConfirmNewDeliveriesAtTheSameCoordinates() {
+    var queue = new ChunkDeliveryQueue();
+    queue.sent(1);
+    queue.invalidate(1);
+    queue.sent(1);
+    queue.retire(1);
+    queue.drainRetirements(1);
+    assertEquals(0, queue.pollRefreshPing());
+
+    queue.sent(1);
+    queue.invalidate(1);
+    queue.sent(1);
+    int ping = queue.pollRefreshPing();
+    assertTrue(ping > 0);
+    queue.forget(1);
+    queue.sent(1);
+    assertFalse(queue.confirmRefresh(ping));
+    assertTrue(queue.received(1));
   }
 
   @Test void randomTravelAndDisconnectsAgreeWithAnOrderedReferenceSet() {
@@ -49,7 +95,7 @@ class ChunkDeliveryQueueTest {
     for (int i = 0; i < 10000; i++) {
       long key = rng.nextInt(65) - 32;
       String context = "seed=" + seed + " step=" + i + " column=" + key;
-      switch (rng.nextInt(10)) {
+      switch (rng.nextInt(11)) {
         case 0, 1, 2 -> {
           visible.add(key);
           stale.remove(key);
@@ -79,6 +125,11 @@ class ChunkDeliveryQueueTest {
           }
           assertArrayEquals(forgotten.stream().mapToLong(Long::longValue).toArray(),
               queue.drainRetirements(limit), context);
+        }
+        case 9 -> {
+          pending.remove(key);
+          stale.remove(key);
+          assertEquals(visible.remove(key), queue.forget(key), context);
         }
         default -> {
           if (rng.nextInt(15) == 0) {

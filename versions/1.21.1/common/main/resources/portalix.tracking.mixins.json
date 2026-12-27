@@ -1,0 +1,23 @@
+{
+  "required": true,
+  "package": "dev.portalix.mixin",
+  "compatibilityLevel": "JAVA_${java_version}",
+  "mixinextras": {
+    "minVersion": "0.5.0"
+  },
+  "mixins": [
+    "traversal.PortalEntityPairingMixin",
+    "world.tracking.PortalChunkTrackingMixin",
+    "world.tracking.PortalPlayerRemovalMixin",
+    "world.tracking.PortalChunkHolderMixin",
+    "world.tracking.PortalPlayerDistanceTrackerMixin",
+    "world.tracking.PortalLoadingObserversMixin",
+    "world.tracking.PortalChunkTicketOrderMixin",
+    "world.tracking.ChunkTaskDispatcherAccessor",
+    "world.tracking.PortalChunkUnloadMixin",
+    "world.tracking.PortalMobActivationMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
