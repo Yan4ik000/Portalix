@@ -4,13 +4,17 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vulkan.VulkanBindGroupLayout;
 import com.mojang.blaze3d.vulkan.VulkanRenderPass;
 import com.mojang.blaze3d.vulkan.VulkanRenderPipeline;
+import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.VulkanDescriptorChanges;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import java.util.List;
+import net.minecraft.client.renderer.RenderPipelines;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkWriteDescriptorSet;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,6 +29,7 @@ abstract class VulkanDescriptorBindingsMixin {
   @Shadow protected VulkanRenderPipeline pipeline;
   @Shadow private boolean anyDescriptorDirty;
   @Unique private boolean portalix$fullPush = true;
+  @Unique private boolean portalix$trackBindings;
   @Unique private boolean portalix$updating;
   @Unique private boolean portalix$publishingAll;
   @Unique private VulkanRenderPipeline portalix$boundPipeline;
@@ -32,7 +37,11 @@ abstract class VulkanDescriptorBindingsMixin {
   @Unique private List<VulkanBindGroupLayout.Entry> portalix$entries;
 
   @Inject(method = "setPipeline", at = @At("HEAD"))
-  private void portalix$pipelineChanged(CallbackInfo ci) {
+  private void portalix$pipelineChanged(RenderPipeline source, CallbackInfo ci) {
+    // Opaque terrain changes the section uniform on every draw. Use the same path in both cameras.
+    portalix$trackBindings = PortalSceneManager.isPortalView()
+        || (source == RenderPipelines.SOLID_TERRAIN || source == RenderPipelines.CUTOUT_TERRAIN)
+            && !IrisShaders.active();
     portalix$fullPush = true;
   }
 
@@ -69,8 +78,12 @@ abstract class VulkanDescriptorBindingsMixin {
 
   @Inject(method = "pushDescriptors", at = @At("HEAD"))
   private void portalix$selectBindings(CallbackInfo ci) {
-    portalix$updating = anyDescriptorDirty;
-    if (!portalix$updating) return;
+    portalix$updating = anyDescriptorDirty && portalix$trackBindings;
+    if (!portalix$updating) {
+      portalix$fullPush = true;
+      portalix$publishingAll = true;
+      return;
+    }
     var entries = pipeline.layout().entries();
     portalix$publishingAll = portalix$fullPush || pipeline != portalix$boundPipeline;
     if (portalix$publishingAll) {
@@ -89,7 +102,7 @@ abstract class VulkanDescriptorBindingsMixin {
                   "Lcom/mojang/blaze3d/vulkan/VulkanBindGroupLayout;entries()Ljava/util/List;"))
   private List<VulkanBindGroupLayout.Entry> portalix$changedEntries(
       VulkanBindGroupLayout layout, Operation<List<VulkanBindGroupLayout.Entry>> original) {
-    return portalix$entries;
+    return portalix$updating ? portalix$entries : original.call(layout);
   }
 
   @WrapOperation(

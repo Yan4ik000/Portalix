@@ -9,32 +9,24 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.gun.model.GunMeshFeatureRenderer;
-import dev.portalix.client.mixin.entity.EntityRendererAccessor;
 import dev.portalix.client.portal.camera.PortalCameraController;
 import dev.portalix.client.portal.clip.PortalClipping;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
+import dev.portalix.client.portal.render.PortalHandRenderer;
 import dev.portalix.client.portal.render.PortalSurfaceRenderer;
 import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.client.portal.scene.PortalViewHorizon;
 import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
-import dev.portalix.portal.traversal.PortalEntityCollisions;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.extract.LevelExtractor;
-import net.minecraft.client.renderer.fog.FogData;
-import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
-import net.minecraft.core.BlockPos;
-import net.minecraft.util.LightCoordsUtil;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -52,47 +44,10 @@ public abstract class PortalGameRendererMixin {
     if (client.level != null) PortalixClient.beginRenderFrame();
   }
 
-  @WrapOperation(method = "extractCamera", at = @At(value = "INVOKE",
-      target = "Lnet/minecraft/client/renderer/fog/FogRenderer;setupFog(Lnet/minecraft/client/Camera;ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;)Lnet/minecraft/client/renderer/fog/FogData;"))
-  private FogData portalix$cameraFog(FogRenderer renderer, Camera camera, int distance, DeltaTracker delta,
-      float darkening, ClientLevel level, Operation<FogData> original) {
-    PortalViewHorizon.beginFrame(delta);
-    double radius = PortalSceneManager.fogRadius(distance);
-    var fog = original.call(renderer, camera, (int) Math.ceil(radius), delta, darkening, level);
-    PortalSceneManager.positionTerrainFog(fog, camera.position(), radius);
-    return fog;
-  }
-
   @WrapMethod(method = "renderItemInHand")
   private void portalix$cameraLocalHand(
       CameraRenderState camera, PlayerRenderState player, GpuTextureView depth, Operation<Void> original) {
-    var avatar = player.avatarRenderState;
-    if (avatar == null) {
-      PortalClipping.without(() -> original.call(camera, player, depth));
-      return;
-    }
-    int light = avatar.lightCoords;
-    avatar.lightCoords = portalix$handLight(light);
-    try {
-      PortalClipping.without(() -> original.call(camera, player, depth));
-    } finally {
-      avatar.lightCoords = light;
-    }
-  }
-
-  @Unique
-  private int portalix$handLight(int light) {
-    var client = Minecraft.getInstance();
-    var entity = client.player;
-    if (entity == null
-        || !PortalCameraController.active() && PortalEntityCollisions.intersectingPortal(entity) == null)
-      return light;
-    var view = PortalCameraController.currentView();
-    if (view == null) return light;
-    var renderer = (EntityRendererAccessor) client.getEntityRenderDispatcher().getRenderer(entity);
-    var probe = BlockPos.containing(view.position());
-    return LightCoordsUtil.pack(
-        renderer.portalix$blockLight(entity, probe), renderer.portalix$skyLight(entity, probe));
+    PortalHandRenderer.render(player, () -> original.call(camera, player, depth));
   }
 
   @ModifyExpressionValue(
@@ -178,6 +133,7 @@ public abstract class PortalGameRendererMixin {
     PortalClipping.endFrame();
     PortalSurfaceRenderer.endFrame();
     GunMeshFeatureRenderer.endFrame();
+    PortalFrameTerrainBudget.endFrame();
   }
 
   @Inject(method = "close", at = @At("TAIL"))

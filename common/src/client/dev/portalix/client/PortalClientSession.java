@@ -49,7 +49,6 @@ final class PortalClientSession implements AutoCloseable {
   final GunEquipAnimation equipAnimation;
   private final RemoteGunAnimations remoteAnimations;
   private boolean needsStateSync = true;
-  private boolean gunWarmed;
   private PortalViewSettingsPayload activeViewSettings;
   private PortalViewLimits limits = PortalViewLimits.UNRESTRICTED;
 
@@ -164,10 +163,6 @@ final class PortalClientSession implements AutoCloseable {
     }
 
     boolean holding = GunPermissions.canUse(mc.player);
-    if (holding && !gunWarmed) {
-      gunWarmed = true;
-      PortalixClient.prepareGunUse();
-    }
     var transition =
         this.equipAnimation.tick(
             holding ? mc.player.getMainHandItem() : ItemStack.EMPTY,
@@ -201,8 +196,8 @@ final class PortalClientSession implements AutoCloseable {
     if (this.level != null) {
       CarryBindings.clear(this.level);
       PortalTopology.updateLinks(this.level, List.of());
+      PortalSceneManager.releaseLevel(this.level);
     }
     PortalCameraController.reset();
-    PortalSceneManager.clear();
   }
 }

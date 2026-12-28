@@ -16,6 +16,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +24,6 @@ import net.minecraft.world.phys.AABB;
 import org.joml.Vector3f;
 
 final class PortalEntityModelBounds {
-  static final double TRIDENT_REACH = 28.0 / 16;
   private static final Map<BakedModel, double[]> FIXED_RADII = new IdentityHashMap<>();
   private static final int DISPLAY_CONTEXTS = ItemDisplayContext.values().length;
 
@@ -33,9 +33,17 @@ final class PortalEntityModelBounds {
     FIXED_RADII.clear();
   }
 
+  static boolean isTrident(Entity entity) {
+    return entity instanceof ThrownTrident;
+  }
+
+  static boolean isArrow(Entity entity) {
+    return entity instanceof AbstractArrow;
+  }
+
   // In 1.21.1 the culling box ends at the physical body. TridentModel's
   // pole extends 27 model pixels from the pivot, along the rotated Y axis.
-  static AABB tridentShaft(ThrownTrident entity, float partial) {
+  static AABB tridentShaft(Entity entity, float partial) {
     float yaw = Mth.lerp(partial, entity.yRotO, entity.getYRot());
     float pitch = Mth.lerp(partial, entity.xRotO, entity.getXRot());
     var tail = new Vector3f(0, 27f / 16, 0)

@@ -1,6 +1,7 @@
 package dev.portalix.client.compat;
 
 import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
+import dev.portalix.client.compat.minecraft.MinecraftSceneRenderer;
 import dev.portalix.client.compat.minecraft.VanillaSceneTerrain;
 import dev.portalix.client.mixin.scene.LevelRendererAccessor;
 import dev.portalix.client.portal.clip.PortalCullPlane;
@@ -19,6 +20,7 @@ import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.ChunkPos;
@@ -109,7 +111,17 @@ public final class PortalTerrainBackend {
     var renderer = Minecraft.getInstance().levelRenderer;
     boolean occluded = SODIUM != null ? SODIUM.primaryOccludes(camera, bounds)
         : ((PortalTerrainGraphAccess) renderer.getSectionOcclusionGraph()).portalix$occludes(camera, bounds);
-    if (!occluded) return false;
+    return occluded && primaryTerrainReady(renderer, camera);
+  }
+
+  public static boolean primaryOccluderReady(CameraRenderState camera, BlockPos wall) {
+    if (SODIUM instanceof TerrainIntegration.SectionCollectors collectors)
+      return collectors.primaryOccluderReady(camera, wall);
+    var renderer = Minecraft.getInstance().levelRenderer;
+    return MinecraftSceneRenderer.isSectionVisible(renderer, wall) && primaryTerrainReady(renderer, camera);
+  }
+
+  private static boolean primaryTerrainReady(LevelRenderer renderer, CameraRenderState camera) {
     long frame = PortalFrameTerrainBudget.frame();
     if (occlusionProofFrame != frame) {
       occlusionProofFrame = frame;

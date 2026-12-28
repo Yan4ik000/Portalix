@@ -131,7 +131,7 @@ vec4 portalRefraction(vec2 t0xy, vec3 t1xyz, vec3 t2xyz, vec3 t4xyz, float openi
 }
 
 // The rim uses the same noise and coverage for the standard texture and cooperative tint.
-vec2 portalRim(vec2 uv, vec4 t5, float opening, float idle) {
+vec2 portalRim(vec2 uv, vec4 t5, float opening, float idle, float inside) {
     // Inside the settled rim's inner radius (1 - 0.3), its opacity and color contribution are zero.
     vec2 center = 2.0 * uv - 1.0;
     if (opening >= 1.0 && idle >= 1.0 && dot(center, center) < 0.4899)
@@ -158,11 +158,10 @@ vec2 portalRim(vec2 uv, vec4 t5, float opening, float idle) {
     r2.w = ((-r2.wwww + r1.wwww)).w;
     r2.w = (clamp((r3.wwww * r2.wwww), 0.0, 1.0)).w;
     r3.w = ((r0.wwww * -r0.wwww + r1.wwww)).w;
-    r1.w = ((r0.wwww * r0.wwww + -r1.wwww)).w;
     r0.w = (clamp((r0.wwww * c2.xxxx), 0.0, 1.0)).w;
     r3.w = (clamp((r3.wwww * c1.zzzz), 0.0, 1.0)).w;
     r4.w = ((-r3.wwww + c1.yyyy)).w;
-    r3.w = (mix(c1.xxxx, c1.yyyy, greaterThanEqual(r1.wwww, vec4(0)))).w;
+    r3.w = inside;
     r1.w = (mix(r4.wwww, r2.wwww, r3.wwww)).w;
     r4.w = clamp(idle, 0.0, 1.0);
     r5.w = ((-r4.wwww + c1.yyyy)).w;
@@ -183,8 +182,9 @@ vec2 portalRim(vec2 uv, vec4 t5, float opening, float idle) {
     r1.w = ((r5.wwww * c0.xxxx + c0.yyyy)).w;
     r5.w = ((r5.wwww * r5.wwww)).w;
     r1.w = ((r1.wwww * -r5.wwww + c1.yyyy)).w;
-    r0.w = ((vec4(1) / r0.wwww)).w;
-    r4.w = (clamp((r4.wwww * r0.wwww), 0.0, 1.0)).w;
+    // A black noise texel must still leave a fully covered opening opaque.
+    r0.w = 1.0 / max(r0.w, 1.0e-30);
+    r4.w = clamp(r4.w * r0.w, 0.0, 1.0);
     r0.w = ((r4.wwww * c0.xxxx + c0.yyyy)).w;
     r4.w = ((r4.wwww * r4.wwww)).w;
     r0.w = ((r0.wwww * -r4.wwww + c1.yyyy)).w;
@@ -201,9 +201,88 @@ vec2 portalRim(vec2 uv, vec4 t5, float opening, float idle) {
 }
 
 #ifdef PORTALIX_SURFACE_FRAGMENT
+uniform sampler2D PortalHistory;
+
+#ifdef PORTALIX_TEMPORAL
+uniform sampler2D PortalSceneDepth;
+uniform sampler2D PortalHistoryDepth;
+
+bool portalPreviousColumn(vec2 left, vec2 size, out vec2 previous, out float between) {
+    if (left.x < 0.5 || left.x + 1.0 >= size.x || left.y < 0.5 || left.y > size.y - 0.5) return false;
+    ivec2 pixel = ivec2(left);
+    vec2 depth = vec2(texelFetch(PortalSceneDepth, pixel, 0).r,
+                      texelFetch(PortalSceneDepth, pixel + ivec2(1, 0), 0).r);
+    if (TextureMat[3].z < 0.5) depth = depth * 2.0 - 1.0;
+    vec2 ndc = left * (2.0 / size) - 1.0;
+    vec4 a = PortalReprojection * vec4(ndc, depth.x, 1.0);
+    vec4 b = PortalReprojection * vec4(ndc + vec2(2.0 / size.x, 0.0), depth.y, 1.0);
+    if (a.w <= 0.0 || b.w <= 0.0) return false;
+
+    // Both rays must still span about one horizontal texel. At a silhouette
+    // their parallax can differ enough to invert their order or leave a hole.
+    vec2 start = (a.xy / a.w * 0.5 + 0.5) * size;
+    vec2 end = (b.xy / b.w * 0.5 + 0.5) * size;
+    if (any(greaterThan(abs(end - start - vec2(1.0, 0.0)), vec2(0.25)))) return false;
+    float column = floor(0.5 * (start.x + end.x)) + 0.5;
+    if (column < 0.5 || column >= size.x) return false;
+
+    // Solve for the old column centre before perspective division. A sample
+    // too close to either current ray adds little detail and amplifies error.
+    float x = column * (2.0 / size.x) - 1.0;
+    float da = a.x - x * a.w;
+    float db = b.x - x * b.w;
+    if (!(da < 0.0 && db > 0.0)) return false;
+    between = da / (da - db);
+    if (!(between >= 0.125 && between <= 0.875)) return false;
+    vec4 clip = mix(a, b, between);
+    float row = (clip.y / clip.w * 0.5 + 0.5) * size.y;
+    if (row < 0.5 || row > size.y - 0.5) return false;
+
+    // Check both rows used by linear filtering against the projected surface.
+    // Window depth relative to the far plane scales with inverse distance.
+    float expected = portalWindowDepth(clip.zw);
+    float farDepth = ProjMat[3].z > 0.0 ? 0.0 : 1.0;
+    float tolerance = max(8.0 / 16777216.0, abs(expected - farDepth) * 0.01);
+    ivec2 lower = ivec2(column, row - 0.5);
+    ivec2 upper = ivec2(column, ceil(row - 0.5));
+    if (abs(texelFetch(PortalHistoryDepth, lower, 0).r - expected) > tolerance
+        || abs(texelFetch(PortalHistoryDepth, upper, 0).r - expected) > tolerance) return false;
+    previous = vec2(column, row) / size;
+    return true;
+}
+#endif
+
+vec3 portalSceneColor(vec2 uv) {
+    float phase = TextureMat[0].w;
+    if (phase == 0.0) return texture(PortalScene, uv).rgb;
+
+    // The opposite quarter-texel shift places the old column halfway between two new ones.
+    vec2 size = vec2(textureSize(PortalScene, 0));
+    float width = size.x;
+    float column = uv.x * width - 0.5;
+    float left = floor(column) + 0.5;
+    float t = fract(column);
+    vec3 a = texture(PortalScene, vec2(left / width, uv.y)).rgb;
+    vec3 b = texture(PortalScene, vec2((left + 1.0) / width, uv.y)).rgb;
+    vec2 previous = vec2((left + 0.5 - phase * 0.5) / width, uv.y);
+    float between = 0.5;
+#ifdef PORTALIX_TEMPORAL
+    if (phase > 1.5) {
+        if (!portalPreviousColumn(vec2(left, uv.y * size.y), size, previous, between)) return mix(a, b, t);
+    }
+#endif
+    vec3 mid = textureLod(PortalHistory, previous, 0.0).rgb;
+    // Moving silhouettes, block updates and animated textures can invalidate a stationary ray.
+    vec3 outside = abs(mid - clamp(mid, min(a, b), max(a, b)));
+    if (any(greaterThan(outside, vec3(1.0 / 255.0)))) return mix(a, b, t);
+    return t < between ? mix(a, mid, t / between) : mix(mid, b, (t - between) / (1.0 - between));
+}
+
 void portalixSurfaceFragment() {
     if (ModelOffset.x <= 0.0) discard;
-    bool scenePixel = TextureMat[3].x > 0.5 && portalAperture(portalUv, ModelOffset.x) == 1.0;
+    // Depth and rim coverage must agree even at the last pixel inside the opening.
+    float inside = portalAperture(portalUv, ModelOffset.x);
+    bool scenePixel = TextureMat[3].x > 0.5 && inside == 1.0;
     bool reverseDepth = ProjMat[3].z > 0.0;
     float surfaceDepth = portalSurfaceDepth(portalDepth, scenePixel, reverseDepth);
 #ifdef PORTALIX_IRIS_HAND
@@ -216,14 +295,14 @@ void portalixSurfaceFragment() {
     gl_FragDepth = surfaceDepth;
     viewProjection = ProjMat * ModelViewMat;
     vec2 fragmentUv = gl_FragCoord.xy / vec2(textureSize(Sampler0, 0));
-    vec2 rim = portalRim(portalUv, noiseUv, ModelOffset.x, 1.0 - ModelOffset.y);
+    vec2 rim = portalRim(portalUv, noiseUv, ModelOffset.x, 1.0 - ModelOffset.y, inside);
     float gradient = rim.x * rim.y;
     vec3 rimColor = TextureMat[3].y > 0.5
         ? gradient * ColorModulator.rgb
         : srgbToLinear(texture(Sampler2, vec2(gradient)).rgb) * 4.0;
     vec3 base;
     if (scenePixel) {
-        base = srgbToLinear(texture(PortalScene, fragmentUv * TextureMat[2].xy + TextureMat[2].zw).rgb);
+        base = srgbToLinear(portalSceneColor(fragmentUv * TextureMat[2].xy + TextureMat[2].zw));
     } else {
         vec4 refracted = vec4(0.0);
         if (ModelOffset.x < 1.0)

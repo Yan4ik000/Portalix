@@ -5,8 +5,10 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.portalix.client.compat.minecraft.SceneTransientBlocks;
+import dev.portalix.portal.PortalTopology;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.concurrent.BlockingQueue;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
@@ -24,11 +26,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class TransientBlockRendererMixin implements SceneTransientBlocks {
   @Shadow @Final private Long2ObjectLinkedOpenHashMap<TransientBlockRenderState> transientBlocks;
   @Shadow @Final private BlockingQueue<TransientBlockRenderState.Removal> transientBlockRemovalQueue;
-  @Unique private @Nullable LevelRenderer portalix$transientBlockOwner;
+  @Unique private @Nullable LevelRenderer portalix$terrainOwner;
 
   @Override
-  public void portalix$transientBlockOwner(LevelRenderer owner) {
-    portalix$transientBlockOwner = owner;
+  public void portalix$terrainOwner(LevelRenderer owner) {
+    portalix$terrainOwner = owner;
+  }
+
+  @Override
+  public LevelRenderer portalix$terrainOwner() {
+    return portalix$terrainOwner == null ? (LevelRenderer) (Object) this : portalix$terrainOwner;
   }
 
   @Override
@@ -42,9 +49,8 @@ abstract class TransientBlockRendererMixin implements SceneTransientBlocks {
   private void portalix$submitSharedBlocks(
       LevelRenderer renderer, PoseStack poses, SubmitNodeCollector collector,
       LevelRenderState state, Operation<Void> original) {
-    var owner = portalix$transientBlockOwner;
     // Views share published terrain, but submit using their own camera and feature storage.
-    original.call(owner == null ? renderer : owner, poses, collector, state);
+    original.call(portalix$terrainOwner(), poses, collector, state);
   }
 
   @ModifyExpressionValue(method = "performTransientBlockRemovals", at = @At(value = "FIELD", target =
@@ -56,7 +62,7 @@ abstract class TransientBlockRendererMixin implements SceneTransientBlocks {
 
   @Inject(method = "removeTransientBlocksInSection", at = @At("HEAD"), cancellable = true, allow = 1)
   private void portalix$forwardMeshPublication(long section, long compileTime, CallbackInfo ci) {
-    var owner = portalix$transientBlockOwner;
+    var owner = portalix$terrainOwner;
     if (owner != null) {
       owner.removeTransientBlocksInSection(section, compileTime);
       ci.cancel();
@@ -69,8 +75,11 @@ abstract class TransientBlockRendererMixin implements SceneTransientBlocks {
   private Object portalix$orderByCreation(
       Long2ObjectLinkedOpenHashMap<TransientBlockRenderState> blocks, long pos, Object state,
       Operation<Object> original) {
-    // Vanilla stops scanning at the first state newer than the published mesh.
-    return blocks.putAndMoveToLast(pos, (TransientBlockRenderState) state);
+    var previous = original.call(blocks, pos, state);
+    // Shared views stop scanning at the first state newer than the published mesh.
+    if (previous != null && !PortalTopology.links(Minecraft.getInstance().level).isEmpty())
+      blocks.getAndMoveToLast(pos);
+    return previous;
   }
 
   @Inject(method = {"resetLevelRenderData", "invalidateCompiledGeometry"}, at = @At("HEAD"), require = 2, allow = 2)

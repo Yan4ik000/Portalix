@@ -40,7 +40,8 @@ public abstract class PortalFrustumMixin implements PortalFrustumState {
               target = "Lorg/joml/FrustumIntersection;set(Lorg/joml/Matrix4fc;)Lorg/joml/FrustumIntersection;"))
   private FrustumIntersection portalix$halfSpacePlanes(
       FrustumIntersection intersection, Matrix4fc matrix, Operation<FrustumIntersection> original) {
-    return PortalFrustumPlanes.set(intersection, matrix);
+    if (PortalFrustumPlanes.hasInfiniteDepth(matrix)) return PortalFrustumPlanes.set(intersection, matrix);
+    return original.call(intersection, matrix);
   }
 
   @Override

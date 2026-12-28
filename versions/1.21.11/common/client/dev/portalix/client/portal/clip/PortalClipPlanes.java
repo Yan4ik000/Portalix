@@ -38,7 +38,8 @@ record PortalClipPlanes(
     for (int i = 0; i < edges.length; i++)
       edges[i] = aperturePlane(transform, camera, portal, local[i]);
     return new PortalClipPlanes(
-        scenePortal == null || shadowPass ? DISABLED : plane(transform, camera, scenePortal, 0),
+        scenePortal == null || shadowPass ? DISABLED
+            : plane(transform, camera, scenePortal, portal.equals(scenePortal) ? mask.bias() : 0),
         plane(transform, camera, portal, mask.bias()),
         edges, mask.replica() ? 1 : -1, mask.oval(), camera);
   }

@@ -3,11 +3,12 @@ package dev.portalix.client.portal.scene;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.portalix.api.PortalEndpoint;
-import dev.portalix.client.ClientNetworking;
+import dev.portalix.client.ModResourceReload;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.compat.PortalTerrainBackend;
 import dev.portalix.client.compat.iris.IrisPortalScene;
 import dev.portalix.client.compat.iris.IrisShaders;
+import dev.portalix.client.compat.minecraft.GuiAccess;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.client.compat.minecraft.MinecraftSceneRenderer;
 import dev.portalix.client.compat.minecraft.VanillaSceneTerrain;
@@ -16,31 +17,29 @@ import dev.portalix.client.portal.camera.PortalCameraController;
 import dev.portalix.client.portal.clip.PortalTerrainWindow;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
 import dev.portalix.client.portal.render.PortalSurfaceRenderer;
-import dev.portalix.client.portal.scene.PortalSurfaceTransitions.Surface;
 import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
 import dev.portalix.client.portal.terrain.PortalOcclusionOpenings;
-import dev.portalix.network.portal.PortalCameraViewDemandPayload;
-import dev.portalix.network.portal.PortalRecursiveViewDemandPayload;
-import dev.portalix.network.portal.PortalViewBatchPayload;
-import dev.portalix.network.portal.PortalViewDemandPayload;
+import dev.portalix.client.portal.terrain.PortalTranslucentIndices;
 import dev.portalix.portal.PortalLink;
-import dev.portalix.portal.PortalLinkId;
 import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.PortalViewLimits;
+import dev.portalix.portal.geometry.PortalAperture;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Predicate;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
@@ -61,7 +60,7 @@ public final class PortalSceneManager {
   private static final Map<List<PortalLink>, PortalRenderScene> SCENES = new HashMap<>();
   private static final PortalParticleViews PARTICLE_VIEWS = new PortalParticleViews();
   private static final PortalSurfaceTransitions SURFACE_TRANSITIONS = new PortalSurfaceTransitions();
-  private static final Map<Surface, PortalRenderScene> IMAGES = new HashMap<>();
+  private static final PortalSceneImages IMAGES = new PortalSceneImages();
   private static final List<PortalRenderScene> RENDER_ORDER = new ArrayList<>();
   private static final List<PortalRenderScene> IDLE_SCENES = new ArrayList<>();
   private static ClientLevel level;
@@ -72,21 +71,10 @@ public final class PortalSceneManager {
   private static final TerrainWorkCameras NO_TERRAIN_WORK_CAMERAS = new TerrainWorkCameras(new Vec3[0]);
   private static volatile TerrainWorkCameras terrainWorkCameras = NO_TERRAIN_WORK_CAMERAS;
   private static final Matrix4f renderProjection = new Matrix4f();
-
-  private record ViewDemand(List<PortalLink> frame, Set<List<PortalLink>> routes,
-      int detachedDistance, List<PortalLink> waitingPath) {
-    PortalViewDemandPayload payload() {
-      return new PortalViewDemandPayload(frame.stream().map(PortalLinkId::fromLink).toList(),
-          routes.stream().map(route -> route.stream().map(PortalLinkId::fromLink).toList()).toList());
-    }
-
-    PortalCameraViewDemandPayload cameraPayload() {
-      return new PortalCameraViewDemandPayload(payload(), detachedDistance,
-          waitingPath.stream().map(PortalLinkId::fromLink).toList());
-    }
-  }
-
-  private static ViewDemand sentViews;
+  private static final Predicate<PortalEndpoint> VISIBLE_ENTRANCES =
+      entrance -> !PortalTerrainBackend.primaryOccludes(PortalSceneFrame.primaryState(), entrance);
+  private static final Predicate<PortalLink> DESTINATION_LOADED =
+      link -> PortalRenderScene.destinationLoaded(level, link);
 
   private static PortalLink remoteView() {
     if (activeScene != null) return activeScene.link();
@@ -134,35 +122,12 @@ public final class PortalSceneManager {
   }
 
   public static void invalidateViewDemand() {
-    sentViews = null;
+    PortalViewDemand.invalidate();
   }
 
   private static List<PortalLink> cameraFrame() {
     var view = PortalCameraController.currentView();
     return view == null ? List.of() : view.spacePath();
-  }
-
-  private static void requestViews(List<PortalScenePlanner.View> plannedViews) {
-    boolean batches = ClientNetworking.canServerReceive(PortalViewBatchPayload.TYPE);
-    boolean recursiveDemand = batches || ClientNetworking.canServerReceive(PortalRecursiveViewDemandPayload.TYPE);
-    boolean cameraDemand = recursiveDemand || ClientNetworking.canServerReceive(PortalCameraViewDemandPayload.TYPE);
-    if (!cameraDemand && !ClientNetworking.canServerReceive(PortalViewDemandPayload.TYPE)) return;
-    var routes = new LinkedHashSet<List<PortalLink>>();
-    for (var view : plannedViews.reversed()) {
-      if (view.bounds() == null) continue;
-      if (!recursiveDemand && view.path().size() > PortalViewDemandPayload.LEGACY_MAX_VIEW_PATH) continue;
-      routes.add(view.path());
-      if (!batches && routes.size() == PortalViewDemandPayload.LEGACY_MAX_ROUTES) break;
-    }
-    var requested = new ViewDemand(cameraFrame(), routes,
-        cameraDemand ? PortalCameraController.requestedBoom() : 0,
-        cameraDemand ? PortalCameraController.waitingPath() : List.of());
-    // Send with the movement that produced this rendered frame, before another client tick advances it.
-    if (requested.equals(sentViews)) return;
-    if (batches) PortalViewBatchPayload.send(requested.cameraPayload(), ClientNetworking::sendToServer);
-    else if (recursiveDemand) ClientNetworking.sendToServer(new PortalRecursiveViewDemandPayload(requested.cameraPayload()));
-    else ClientNetworking.sendToServer(cameraDemand ? requested.cameraPayload() : requested.payload());
-    sentViews = requested;
   }
 
   private PortalSceneManager() {}
@@ -264,15 +229,25 @@ public final class PortalSceneManager {
       // The visible list contains live sections. Geometry and translucent sort state refresh
       // through those references. Only traversals that can use this mesh need new connectivity.
       VanillaSceneTerrain.compiled(primary, x, y, z);
-      for (var scene : SCENES.values()) scene.compiled(x, y, z);
-      for (var scene : IDLE_SCENES) scene.compiled(x, y, z);
+      for (var scene : SCENES.values()) compiled(scene, x, y, z);
+      for (var scene : IDLE_SCENES) compiled(scene, x, y, z);
     }
+  }
+
+  private static void compiled(PortalRenderScene scene, int x, int y, int z) {
+    VanillaSceneTerrain.compiled(scene.renderer, x, y, z);
+    scene.terrainChanged(x, y, z);
+  }
+
+  private static void unloaded(PortalRenderScene scene, LongSet removedChunks) {
+    if (scene.renderer instanceof PortalTranslucentIndices.Access terrain) terrain.portalix$indices().unload(removedChunks);
+    scene.unloaded(removedChunks);
   }
 
   public static Frustum entityFrustum(Frustum ordinary) {
     return activeScene == null || IrisShaders.shadowPass()
         ? ordinary
-        : activeScene.camera.renderFrustum();
+        : activeScene.camera.view.renderFrustum;
   }
 
   public static double particleDistance(double distance, double x, double y, double z) {
@@ -283,12 +258,16 @@ public final class PortalSceneManager {
     return !SCENES.isEmpty();
   }
 
+  public static boolean cellInView(BlockPos cell) {
+    return PortalRenderScene.cellInView(SCENES.values(), cell);
+  }
+
   public static boolean hasRenderedView(PortalLink link) {
-    return SCENES.values().stream()
-        .anyMatch(
-            scene ->
-                scene.destinationReady
-                    && (scene.link().equals(link) || scene.link().equals(link.inverse())));
+    for (var scene : SCENES.values()) {
+      if (!scene.destinationReady) continue;
+      if (scene.link().equals(link) || scene.link().equals(link.inverse())) return true;
+    }
+    return false;
   }
 
   public static boolean hidesCameraSource() {
@@ -309,24 +288,19 @@ public final class PortalSceneManager {
     return path;
   }
 
-  public record Scene(RenderTarget target, Vector4f uvTransform) {}
+  public record Scene(
+      RenderTarget target, Vector4f uvTransform, RenderTarget previous, float phase, Matrix4fc reprojection) {}
 
   public static float unlinkedOpacity(PortalEndpoint entrance, Scene image, float openingOpacity) {
     var parent = activeScene == null ? List.<PortalLink>of() : activeScene.path;
     float viewOpacity = SURFACE_TRANSITIONS.unlinkedOpacity(parent, entrance, image != null,
-        PortalixClient.portalRecursionDepth(), PortalFrameTerrainBudget.frame(), PortalixClient.portals().time());
+        PortalixClient.portalRecursionDepth(), PortalFrameTerrainBudget.frame(), PortalixClient.portals().time(),
+        PortalSceneFrame.primaryState().pos);
     return Math.max(openingOpacity, viewOpacity);
   }
 
   public static Scene portalImage(PortalEndpoint entrance) {
-    List<PortalLink> parent = activeScene == null ? List.of() : activeScene.path;
-    var scene = IMAGES.get(new Surface(parent, entrance));
-    if (scene == null) return null;
-    var main = MinecraftRenderAccess.mainTarget(Minecraft.getInstance());
-    var parentViewport = activeScene == null
-        ? PortalSceneViewport.full(main.width, main.height)
-        : activeScene.viewport;
-    return new Scene(scene.rendering.target(), scene.viewport.from(parentViewport));
+    return IMAGES.image(activeScene, entrance);
   }
 
   static void prepareLevel() {
@@ -338,8 +312,17 @@ public final class PortalSceneManager {
         terrainUpdates = new ConcurrentLinkedQueue<>();
         for (int view = 0; view < INITIAL_VIEW_CAPACITY; view++)
           PREPARED_SCENES.addLast(new PortalRenderScene(level));
+        // PostChain retains the current main target, so the first view must own it during setup.
+        var first = PREPARED_SCENES.getFirst();
+        try (var ignored = new SceneScope(first)) {
+          first.rendering.prepareTarget();
+        }
       }
     }
+    // The main window may have shrunk since these targets were prepared.
+    PREPARED_SCENES.removeIf(PortalSceneManager::discardOversized);
+    VISIBILITY.useBundledAperture(ModResourceReload.bundledPortalShaders());
+    PortalOcclusionHistory.beginFrame(PortalFrameTerrainBudget.frame());
     SURFACE_TRANSITIONS.beginFrame(PortalFrameTerrainBudget.frame());
     RENDER_ORDER.clear();
     IMAGES.clear();
@@ -353,10 +336,6 @@ public final class PortalSceneManager {
     primaryCamera = camera;
     if (level != null)
       for (var crossing : PortalCameraController.consumeCameraTransitions()) changeCameraSpace(crossing);
-  }
-
-  public static void requestPipelineWarmup() {
-    pipelinesWarmed = false;
   }
 
   static void render(DeltaTracker delta) {
@@ -376,8 +355,8 @@ public final class PortalSceneManager {
     var unloaded = PortalTerrainBackend.captureChanges(level.getChunkSource());
     if (!unloaded.isEmpty()) {
       PortalTerrainBackend.unloadColumns(client.levelRenderer, unloaded);
-      for (var scene : SCENES.values()) scene.unloaded(unloaded);
-      for (var scene : IDLE_SCENES) scene.unloaded(unloaded);
+      for (var scene : SCENES.values()) unloaded(scene, unloaded);
+      for (var scene : IDLE_SCENES) unloaded(scene, unloaded);
     }
     PortalEntityScenes.beginFrame(level, delta);
 
@@ -391,8 +370,11 @@ public final class PortalSceneManager {
     // In 1.21.1 the final matrices and primary visibility are available together, before
     // either renderer consumes terrain work. Use one plan for demand, preparation and drawing.
     List<PortalScenePlanner.View> plannedViews = links.isEmpty() ? List.of() : planScenes(root);
-    requestViews(plannedViews);
+    PortalViewDemand.request(plannedViews, cameraFrame());
     if (plannedViews.isEmpty()) {
+      if (GuiAccess.screen(client) instanceof ReceivingLevelScreen
+          && links.isEmpty() && pipelinesWarmed)
+        PortalSceneWarmup.render(level, primaryCamera, delta, true, PREPARED_SCENES);
       PARTICLE_VIEWS.clear();
       if (!SCENES.isEmpty()) {
         IDLE_SCENES.addAll(SCENES.values());
@@ -437,7 +419,7 @@ public final class PortalSceneManager {
           destination.lastRenderedFrame == PortalFrameTerrainBudget.frame() - 1
               && viewport != null
               && viewport.isFullScreen()
-              && destination.camera.fullScreenRender()
+              && destination.camera.view.fullScreenRender()
               && sameScreenProjection(destination.environmentProjection, renderProjection);
       boolean exchangedImage = destination.rendering.exchangePrimary(compatibleHistory, destination.visible == null);
       int limit = Minecraft.getInstance().options.getEffectiveRenderDistance();
@@ -454,6 +436,7 @@ public final class PortalSceneManager {
     } else {
       destination = null;
       PortalViewHorizon.clearEntered();
+      IrisShaders.invalidatePrimaryHistory();
       PortalTerrainBackend.exchangePrimary(null);
     }
     SCENES.clear();
@@ -484,7 +467,7 @@ public final class PortalSceneManager {
     var main = MinecraftRenderAccess.mainTarget(Minecraft.getInstance());
     return PortalScenePlanner.plan(VISIBILITY, sceneLevel.dimension(), root.pos, root.orientation, root.projectionMatrix,
         root.viewRotationMatrix, (eye, distance) -> PortalViewLimits.nearbyEntrances(sceneLevel, eye, distance),
-        terrainRadius() * 16.0, entrance -> !PortalTerrainBackend.primaryOccludes(root, entrance),
+        terrainRadius() * 16.0, VISIBLE_ENTRANCES,
         recursionDepth, terrainOrigin(root.pos), terrainView(null),
         link -> PortalixClient.portalPreviewRadius(link, renderDistance),
         main.width, main.height);
@@ -500,25 +483,29 @@ public final class PortalSceneManager {
       return;
     }
     var viewEffects = new Matrix4f(root.viewRotationMatrix).rotate(root.orientation);
+    boolean testWalls = PortalOccluder.projectsFromEye(root.projectionMatrix, viewEffects);
     Set<PortalLink> liveLinks = new HashSet<>(links);
     for (var scene : SCENES.values()) {
       scene.visible = null;
       scene.renderedThisFrame = false;
       scene.drawsImage = false;
     }
-    for (var plan : plannedViews.reversed()) {
+    for (int i = plannedViews.size() - 1; i >= 0; i--) {
+      var plan = plannedViews.get(i);
       PortalRenderScene parent =
           plan.path().size() == 1 ? null : SCENES.get(plan.path().subList(0, plan.path().size() - 1));
       if (plan.path().size() > 1 && (parent == null || parent.visible == null)) continue;
       var bounds = plan.bounds();
       var scene = SCENES.get(plan.path());
       if (bounds != null) {
+        // Keep the route requested so a newly exposed surface can draw immediately.
+        if (testWalls && PortalOcclusionHistory.hidden(level, parent, plan.link().entrance().endpoint())) continue;
         // A renderer joins the active set only when it can attach its terrain graph.
         if (scene == null && !PortalRenderScene.destinationLoaded(level, plan.link())) continue;
         scene = acquireScene(plan.path(), liveLinks);
         scene.visible = bounds;
         boolean parentDrawsImage = parent == null || parent.drawsImage;
-        scene.configure(plan.position(), plan.orientation(), root.projectionMatrix,
+        scene.configure(plan.position(), plan.orientation(), root.projectionMatrix, root.viewRotationMatrix,
             root.depthFar, primaryCamera, viewEffects);
         scene.extracted = parentDrawsImage && scene.destinationReady || scene.needsTerrainPreparation();
         if (scene.extracted) scene.prepareTerrain(parentDrawsImage);
@@ -529,7 +516,7 @@ public final class PortalSceneManager {
       preparing.add(plan.path());
       var scene = acquireScene(plan.path(), liveLinks);
       scene.visible = null;
-      scene.configure(plan.position(), plan.orientation(), root.projectionMatrix,
+      scene.configure(plan.position(), plan.orientation(), root.projectionMatrix, root.viewRotationMatrix,
           root.depthFar, primaryCamera, null);
       scene.extracted = scene.needsTerrainPreparation();
       if (scene.extracted) scene.prepareTerrain(false);
@@ -551,6 +538,7 @@ public final class PortalSceneManager {
     for (var plan : plannedViews) {
       var scene = SCENES.get(plan.path());
       if (scene == null) continue;
+      IMAGES.prepare(scene);
       if (scene.extracted) {
         RENDER_ORDER.add(scene);
         preparingRenderers.add(scene.renderer);
@@ -571,24 +559,44 @@ public final class PortalSceneManager {
           scene.maintain();
           continue;
         }
-        var camera = PortalSceneFrame.sceneState(scene);
-        scene.environmentProjection.set(scene.viewport.projection(camera.projectionMatrix));
-        camera.projectionMatrix.set(scene.environmentProjection);
-        scene.render(delta);
-        if (scene.renderedThisFrame && scene.destinationReady) {
-          var parent = scene.path.subList(0, scene.path.size() - 1);
-          IMAGES.put(new Surface(parent, scene.link().entrance().endpoint()), scene);
-        }
+        draw(scene, delta);
       }
     } finally {
       PortalTerrainBackend.restorePrimary();
     }
   }
 
+  static void resetWaterFog(PortalSceneCamera camera) {
+    camera.waterFog = PortalSceneCamera.NO_WATER_FOG;
+  }
+
+  static boolean requiresFullArrival(PortalEndpoint entrance, Vec3 eye, double approachSpeed) {
+    // When strafing through the opening, only half the screen sees the exit.
+    // Iris can promote its history only if the image and frustum cover the whole frame.
+    return IrisShaders.active() && PortalAperture.containsPassage(entrance, eye)
+        && Math.abs(PortalAperture.signedDistance(entrance, eye)) <= entrance.width() / 2 + approachSpeed;
+  }
+
+  static void extractInitialState(PortalRenderScene scene, Camera root) {
+    scene.camera.extractRenderState(root.getPartialTickTime());
+  }
+
+  static void releaseRenderer(PortalRenderScene scene) {
+    scene.rendering.release();
+  }
+
+  static void draw(PortalRenderScene scene, DeltaTracker delta) {
+    var camera = PortalSceneFrame.sceneState(scene);
+    scene.environmentProjection.set(scene.viewport.projection(camera.projectionMatrix));
+    scene.samples.prepare(scene, camera.pos, camera.viewRotationMatrix,
+        scene.lastRenderedFrame == PortalFrameTerrainBudget.frame() - 1);
+    camera.projectionMatrix.set(scene.environmentProjection);
+    scene.render(delta);
+  }
+
   private static List<PortalScenePlanner.View> nearestHiddenViews(
       List<PortalScenePlanner.View> views, Vec3 cameraPosition) {
-    return PortalScenePlanner.nearestHidden(views, cameraPosition, IDLE_VIEW_CAPACITY,
-        link -> PortalRenderScene.destinationLoaded(level, link));
+    return PortalScenePlanner.nearestHidden(views, cameraPosition, IDLE_VIEW_CAPACITY, DESTINATION_LOADED);
   }
 
   private static void updateTerrainWorkCameras() {
@@ -643,6 +651,7 @@ public final class PortalSceneManager {
       if (reusable == null) reusable = new PortalRenderScene(level);
     } else IDLE_SCENES.remove(reusable);
     reusable.bind(path);
+    reusable.drawsImage = false;
     reusable.lastUsedFrame = PortalFrameTerrainBudget.frame();
     SCENES.put(reusable.path, reusable);
     return reusable;
@@ -657,7 +666,10 @@ public final class PortalSceneManager {
       if (!liveLinks.containsAll(scene.path)) {
         idle.remove();
         retire(scene);
-      } else scene.rendering.releaseShaderView();
+      } else {
+        scene.samples.close();
+        scene.rendering.releaseShaderView();
+      }
     }
     int available = IDLE_VIEW_CAPACITY;
     for (var scene : SCENES.values()) if (scene.visible == null) available--;
@@ -667,17 +679,29 @@ public final class PortalSceneManager {
   }
 
   private static void retire(PortalRenderScene scene) {
+    if (PREPARED_SCENES.size() >= INITIAL_VIEW_CAPACITY) {
+      scene.close();
+      return;
+    }
+    if (discardOversized(scene)) return;
+    scene.release();
+    PREPARED_SCENES.addFirst(scene);
+  }
+
+  private static boolean discardOversized(PortalRenderScene scene) {
     // A renderer keeps several full-size post-process attachments. Bound the
     // combined area of the two spare views to one window, even after a crossing.
     var main = MinecraftRenderAccess.mainTarget(Minecraft.getInstance());
     var target = scene.rendering.target();
-    if (PREPARED_SCENES.size() >= INITIAL_VIEW_CAPACITY
-        || (long) target.width * target.height * INITIAL_VIEW_CAPACITY > (long) main.width * main.height) {
-      scene.close();
-      return;
-    }
-    scene.release();
-    PREPARED_SCENES.addFirst(scene);
+    if ((long) target.width * target.height * INITIAL_VIEW_CAPACITY <= (long) main.width * main.height)
+      return false;
+    scene.close();
+    return true;
+  }
+
+  public static void releaseLevel(ClientLevel previous) {
+    // The loading screen can render the new level before the first client tick replaces the session.
+    if (level == previous) clear();
   }
 
   public static void clear() {
@@ -685,7 +709,8 @@ public final class PortalSceneManager {
     PARTICLE_VIEWS.clear();
     level = null;
     pipelinesWarmed = false;
-    sentViews = null;
+    PortalSceneWarmup.reset();
+    PortalViewDemand.invalidate();
     PortalTerrainBackend.invalidatePrimaryDemand();
     terrainWorkCameras = NO_TERRAIN_WORK_CAMERAS;
     terrainUpdates = null;
@@ -696,6 +721,7 @@ public final class PortalSceneManager {
     PREPARED_SCENES.clear();
     IDLE_SCENES.clear();
     SCENES.clear();
+    PortalOcclusionHistory.clear();
     SURFACE_TRANSITIONS.clear();
     RENDER_ORDER.clear();
     IMAGES.clear();

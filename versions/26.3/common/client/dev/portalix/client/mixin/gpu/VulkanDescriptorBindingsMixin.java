@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout.UniformDescription;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPass;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.compat.minecraft.VulkanDescriptorChanges;
 import it.unimi.dsi.fastutil.objects.ReferenceList;
 import java.util.List;
@@ -42,8 +43,12 @@ abstract class VulkanDescriptorBindingsMixin {
 
   @Inject(method = "pushDescriptors", at = @At("HEAD"))
   private void portalix$selectBindings(CallbackInfo ci) {
-    portalix$updating = anyDescriptorDirty;
-    if (!portalix$updating) return;
+    portalix$updating = anyDescriptorDirty && PortalSceneManager.isPortalView();
+    if (!portalix$updating) {
+      portalix$fullPush = true;
+      portalix$publishingAll = true;
+      return;
+    }
     var entries = pipeline.uniforms();
     portalix$publishingAll = portalix$fullPush || pipeline != portalix$boundPipeline;
     if (portalix$publishingAll) {
@@ -62,7 +67,7 @@ abstract class VulkanDescriptorBindingsMixin {
                   "Lcom/mojang/renderpearl/backend/vulkan/VulkanRenderPipeline;uniforms()Ljava/util/List;"))
   private List<UniformDescription> portalix$changedEntries(
       VulkanRenderPipeline pipeline, Operation<List<UniformDescription>> original) {
-    return portalix$entries;
+    return portalix$updating ? portalix$entries : original.call(pipeline);
   }
 
   @WrapOperation(method = "pushDescriptors", at = @At(value = "INVOKE",

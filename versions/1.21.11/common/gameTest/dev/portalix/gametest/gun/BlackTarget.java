@@ -12,6 +12,6 @@ final class BlackTarget {
     var target = new TextureTarget("Shader test", 1, 1, false);
     RenderSystem.getDevice().createCommandEncoder().clearColorTexture(target.getColorTexture(),
         0xff000000);
-    return new PortalSceneManager.Scene(target, new Vector4f(1, 1, 0, 0));
+    return new PortalSceneManager.Scene(target, new Vector4f(1, 1, 0, 0), null, 0, null);
   }
 }

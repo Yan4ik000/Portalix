@@ -6,7 +6,8 @@ public final class PortalSceneCamera extends PortalViewCamera {
   // 1.21.1 stores the biome transition in static fields on FogRenderer.
   public record WaterFog(int target, int previous, long changedAt) {}
 
-  public WaterFog waterFog = new WaterFog(-1, -1, -1L);
+  static final WaterFog NO_WATER_FOG = new WaterFog(-1, -1, -1L);
+  public WaterFog waterFog = NO_WATER_FOG;
   private final PortalCameraRenderState state = new PortalCameraRenderState();
 
   public PortalCameraRenderState portalix$state() {

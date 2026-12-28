@@ -13,6 +13,6 @@ final class BlackTarget {
     target.setClearColor(0, 0, 0, 1);
     target.clear(Minecraft.ON_OSX);
     Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
-    return new PortalSceneManager.Scene(target, new Vector4f(1, 1, 0, 0));
+    return new PortalSceneManager.Scene(target, new Vector4f(1, 1, 0, 0), null, 0, null);
   }
 }

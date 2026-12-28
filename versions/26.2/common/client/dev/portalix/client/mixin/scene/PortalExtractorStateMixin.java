@@ -46,19 +46,18 @@ public abstract class PortalExtractorStateMixin implements SceneExtractorAccess 
   @Override
   public boolean portalix$dirtyTerrain(long section) {
     if (sectionUpdateTracker == null) return true;
-    var storage = (PortalRenderSections<SectionUpdateTracker.SectionDirtyState>)
-        ((SectionUpdateStorageAccess) sectionUpdateTracker).portalix$storage();
-    var state = storage.getExisting(section);
+    var storage = ((SectionUpdateStorageAccess) sectionUpdateTracker).portalix$storage();
+    if (!(storage instanceof PortalRenderSections<SectionUpdateTracker.SectionDirtyState> sections)) return true;
+    var state = sections.getExisting(section);
     return state == null || state.isDirty();
   }
 
   @Override
   public void portalix$unloadColumns(LongSet columns) {
     if (sectionUpdateTracker == null) return;
-    var storage =
-        (PortalRenderSections<?>)
-            ((SectionUpdateStorageAccess) sectionUpdateTracker).portalix$storage();
+    var storage = ((SectionUpdateStorageAccess) sectionUpdateTracker).portalix$storage();
+    if (!(storage instanceof PortalRenderSections<?> sections)) return;
     for (long column : columns)
-      storage.removeColumn(ChunkPos.getX(column), ChunkPos.getZ(column), value -> {});
+      sections.removeColumn(ChunkPos.getX(column), ChunkPos.getZ(column), value -> {});
   }
 }

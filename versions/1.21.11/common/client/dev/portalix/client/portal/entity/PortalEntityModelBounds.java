@@ -4,6 +4,8 @@ import dev.portalix.PortalixMod;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.compat.minecraft.MinecraftItemRendering;
 import dev.portalix.client.gun.model.PortalGunItemModel;
+import dev.portalix.item.ModItems;
+import dev.portalix.item.PortalGunVariant;
 import dev.portalix.portal.traversal.PortalPassagePose;
 import dev.portalix.portal.traversal.PortalProjectileRotation;
 import java.util.Arrays;
@@ -16,6 +18,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +26,6 @@ import net.minecraft.world.phys.AABB;
 import org.joml.Vector3f;
 
 final class PortalEntityModelBounds {
-  static final double TRIDENT_REACH = 28.0 / 16;
   private static final ItemModelBounds ITEM = new ItemModelBounds();
   private static final Map<ItemModel, double[]> FIXED_RADII = new IdentityHashMap<>();
   private static final int DISPLAY_CONTEXTS = ItemDisplayContext.values().length;
@@ -35,9 +37,22 @@ final class PortalEntityModelBounds {
     FIXED_RADII.clear();
   }
 
+  static void prepareGun(LivingEntity player) {
+    var stack = ModItems.gun(PortalGunVariant.STANDARD).getDefaultInstance();
+    itemRadius(player, stack, player.getMainArm() == HumanoidArm.RIGHT);
+  }
+
+  static boolean isTrident(Entity entity) {
+    return entity instanceof ThrownTrident;
+  }
+
+  static boolean isArrow(Entity entity) {
+    return entity instanceof AbstractArrow;
+  }
+
   // Some renderers only report the hitbox. TridentModel's pole extends
   // 27 model pixels from the pivot along its rotated Y axis.
-  static AABB tridentShaft(ThrownTrident entity, float partial) {
+  static AABB tridentShaft(Entity entity, float partial) {
     var tail = new Vector3f(0, 27f / 16, 0)
         .rotateZ((float) Math.toRadians(entity.getXRot(partial) + 90))
         .rotateY((float) Math.toRadians(entity.getYRot(partial) - 90));

@@ -2,21 +2,20 @@ package dev.portalix.client.portal.entity;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.client.PortalixClient;
+import dev.portalix.client.carry.CarriedBlockRenderState;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.EntityRenderAccess;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.client.mixin.entity.EntityRendererAccessor;
-import dev.portalix.client.portal.camera.PortalCameraController;
-import dev.portalix.client.portal.scene.PortalSceneFrame;
-import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.portal.PortalLink;
-import dev.portalix.portal.PortalTopology;
+import dev.portalix.client.portal.PortalEffectWarmup;
 import dev.portalix.client.portal.PortalEntityPlayback;
-import dev.portalix.portal.geometry.PortalAperture;
-import dev.portalix.portal.traversal.EntityPortalState;
+import dev.portalix.client.portal.scene.PortalSceneManager;
+import dev.portalix.item.ModItems;
+import dev.portalix.item.PortalGunVariant;
+import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.traversal.PortalItemRotation;
-import dev.portalix.portal.traversal.PortalPassagePose;
 import dev.portalix.portal.traversal.PortalProjectileRotation;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -28,17 +27,17 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
 import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
+import net.minecraft.client.renderer.entity.state.MinecartRenderState;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
-import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
@@ -50,6 +49,31 @@ public final class PortalEntityScenes {
   private static volatile Set<Entity> visibleEntities = Set.of();
 
   private PortalEntityScenes() {}
+
+  public static void warmup() {
+    var player = Minecraft.getInstance().player;
+    if (player != null) PortalEntityModelBounds.prepareGun(player);
+    ItemModelBounds.class.getNestMembers();
+    SubmitNodeStorage.class.getNestMembers();
+    EntityRenderState.class.getNestMembers();
+    PortalEntityShadows.class.getNestMembers();
+  }
+
+  public static void renderPreview(PortalLink link, Runnable draw) {
+    var player = Minecraft.getInstance().player;
+    if (player == null || SLICES_BY_ENTITY.containsKey(player)) {
+      draw.run();
+      return;
+    }
+    var bounds = player.getBoundingBox();
+    var anchor = PortalEntitySlice.anchor(player, bounds);
+    SLICES_BY_ENTITY.put(player, PortalEntitySlice.split(List.of(), link, bounds, anchor));
+    try {
+      draw.run();
+    } finally {
+      SLICES_BY_ENTITY.remove(player);
+    }
+  }
 
   public static void clear() {
     SLICES_BY_ENTITY.clear();
@@ -68,121 +92,7 @@ public final class PortalEntityScenes {
     SLICES_BY_ENTITY.clear();
     VIEW_ENTITIES.clear();
     PortalEntityClipping.clear();
-    boolean linked = !PortalTopology.links(level).isEmpty();
-    var client = Minecraft.getInstance();
-    var dispatcher = MinecraftRenderAccess.entityDispatcher(client);
-    var camera = client.getCameraEntity();
-    boolean cameraIncluded = false;
-    for (var entity : level.entitiesForRendering()) {
-      collectFrame(entity, level, delta, dispatcher, linked);
-      cameraIncluded |= entity == camera;
-    }
-    if (!cameraIncluded && camera != null && camera.level() == level)
-      collectFrame(camera, level, delta, dispatcher, linked);
-  }
-
-  private static void collectFrame(
-      Entity entity,
-      ClientLevel level,
-      DeltaTracker delta,
-      EntityRenderDispatcher dispatcher,
-      boolean linked) {
-    var motion = EntityPortalState.of(entity);
-
-    float partial =
-        delta.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(entity));
-    var pose = PortalEntityPlayback.pose(entity, partial);
-    if (!linked && pose == null) return;
-    var position = entity.position();
-    double dx, dy, dz;
-    if (pose != null) {
-      var rendered = pose.feet();
-      dx = rendered.x - position.x;
-      dy = rendered.y - position.y;
-      dz = rendered.z - position.z;
-    } else {
-      double tickStart = entity.tickCount - 1;
-      double fraction = (tickStart + partial) - tickStart;
-      dx = Mth.lerp(fraction, entity.xOld, position.x) - position.x;
-      dy = Mth.lerp(fraction, entity.yOld, position.y) - position.y;
-      dz = Mth.lerp(fraction, entity.zOld, position.z) - position.z;
-    }
-    var bounds = EntityRenderAccess.cullingBounds(dispatcher, entity);
-    var body = entity.getBoundingBox();
-    var carried = PortalixClient.carryController().renderCenter(entity, partial);
-    if (carried != null) {
-      var shift = carried.subtract(body.getCenter());
-      dx = shift.x;
-      dy = shift.y;
-      dz = shift.z;
-    }
-    double padding = .5 + PortalEntityModelBounds.itemPadding(entity);
-    var history =
-        carried == null && pose != null
-            ? pose.rewind()
-            : List.<PortalLink>of();
-    double reach = entity instanceof ThrownTrident ? PortalEntityModelBounds.TRIDENT_REACH : padding + .5;
-    if (history.isEmpty() && !nearPortal(level, body, bounds, dx, dy, dz, reach)) return;
-    bounds = bounds.minmax(PortalPassagePose.interactionBounds(entity)).inflate(padding);
-    if (entity instanceof ThrownTrident trident)
-      bounds = bounds.minmax(PortalEntityModelBounds.tridentShaft(trident, partial));
-    else if (entity instanceof AbstractArrow)
-      // The fletching reaches .685 blocks from the pivot at the bottom of the box.
-      bounds = bounds.minmax(body.expandTowards(0, -.7, 0));
-    bounds = bounds.move(dx, dy, dz);
-    var interpolatedBounds = bounds;
-    var interpolatedAnchor = PortalEntitySlice.anchor(entity, body).add(dx, dy, dz);
-    body = body.move(dx, dy, dz);
-    var last = motion.lastCrossing();
-    PortalLink preferred =
-        !history.isEmpty()
-            ? history.getLast().inverse()
-            : last == null ? null : last.link().inverse();
-    var projectedAnchor = interpolatedAnchor;
-    for (var link : history) {
-      bounds = link.transform().bounds(bounds);
-      body = link.transform().bounds(body);
-      projectedAnchor = link.transform().point(projectedAnchor);
-    }
-    var anchor = projectedAnchor;
-    var candidates = PortalTopology.intersecting(
-        level, bounds.minmax(body).inflate(PortalAperture.RIM_THICKNESS));
-    var selected = PortalAperture.selectIntersectingPortal(candidates, body, bounds, anchor, preferred);
-    if (selected != null || !history.isEmpty())
-      SLICES_BY_ENTITY.put(
-          entity,
-          PortalEntitySlice.split(history, selected, interpolatedBounds, interpolatedAnchor));
-  }
-
-  private static boolean nearPortal(
-      ClientLevel level,
-      AABB body,
-      AABB bounds,
-      double dx,
-      double dy,
-      double dz,
-      double padding) {
-    double minX = Math.min(body.minX, bounds.minX) - padding + dx;
-    double minY = Math.min(body.minY, bounds.minY) - padding + dy;
-    double minZ = Math.min(body.minZ, bounds.minZ) - padding + dz;
-    double maxX = Math.max(body.maxX, bounds.maxX) + padding + dx;
-    double maxY = Math.max(body.maxY, bounds.maxY) + padding + dy;
-    double maxZ = Math.max(body.maxZ, bounds.maxZ) + padding + dz;
-    double margin = PortalAperture.MAX_APERTURE_EXTENT + PortalAperture.PLANE_EPSILON;
-    var entrances = PortalTopology.entrances(level, minX - margin, minZ - margin, maxX + margin, maxZ + margin);
-    for (int i = 0; i < entrances.size(); i++) {
-      var link = entrances.get(i);
-      var portal = link.entrance().endpoint();
-      var center = portal.center();
-      double extent = (portal.width() + portal.height()) / 2 + PortalAperture.PLANE_EPSILON;
-      if (maxX >= center.x - extent
-          && minX <= center.x + extent
-          && maxY >= center.y - extent
-          && minY <= center.y + extent
-          && maxZ >= center.z - extent
-          && minZ <= center.z + extent) return true;
-    }
-    return false;
+    PortalEntityFrame.collect(level, delta, SLICES_BY_ENTITY);
   }
 
   public static EntityRenderState extractWorld(EntityRenderDispatcher dispatcher, Entity entity,
@@ -206,7 +116,7 @@ public final class PortalEntityScenes {
     var view = PortalSceneManager.path();
     if (!view.isEmpty()) {
       PortalEntityShadows.clipFloor(state, view.getLast().exit().endpoint());
-      VIEW_ENTITIES.add(entity);
+      if (!PortalEffectWarmup.active()) VIEW_ENTITIES.add(entity);
     } else if (isManaged(entity)) VIEW_ENTITIES.add(entity);
     var presentation = (PortalEntityRenderStateAccess) state;
     var modelRotation =
@@ -216,15 +126,14 @@ public final class PortalEntityScenes {
     if (modelRotation != null && modelRotation.equals(new Quaternionf(), 1e-6f))
       modelRotation = null;
     presentation.portalix$modelRotation(modelRotation);
-    presentation.portalix$carryRotation(
-        PortalixClient.carryController().renderRotation(entity, partial));
-    if (PortalPassagePose.compact(entity)) {
-      var dimensions = PortalPassagePose.interactionDimensions(entity);
-      state.boundingBoxWidth = dimensions.width();
-      state.boundingBoxHeight = dimensions.height();
-      state.eyeHeight = dimensions.eyeHeight();
+    Quaternionf cart = null;
+    if (state instanceof MinecartRenderState minecart) {
+      // The two vanilla cart renderers use opposite yaw conventions.
+      float yaw = minecart.isNewRender ? minecart.yRot : 180 - minecart.yRot;
+      cart = new Quaternionf().rotationY((float) Math.toRadians(yaw)).rotateZ((float) Math.toRadians(-minecart.xRot));
     }
-    if (!isManaged(entity)
+    presentation.portalix$carryRotation(PortalBodyPose.rotation(entity, partial, cart));
+    if (!isManaged(entity) && pose == null
         && presentation.portalix$carryRotation() == null
         && !isFirstPersonEntity(entity)) {
       presentation.portalix$slices(null);
@@ -232,8 +141,8 @@ public final class PortalEntityScenes {
     }
     var client = Minecraft.getInstance();
     var access = (EntityRendererAccessor) MinecraftRenderAccess.entityDispatcher(client).getRenderer(entity);
-    var probe =
-        entity.getLightProbePosition(1).subtract(entity.position()).add(state.x, state.y, state.z);
+    var probe = PortalBodyPose.lightProbe(
+        entity, new Vec3(state.x, state.y, state.z), presentation.portalix$carryRotation());
     var camera = MinecraftRenderAccess.camera(client).position();
     boolean projectShadow = !IrisShaders.shadowPass() && IrisShaders.vanillaEntityShadows();
     presentation.portalix$slices(
@@ -250,18 +159,17 @@ public final class PortalEntityScenes {
                                 slice.position(new Vec3(state.x, state.y, state.z)),
                                 camera, slice.replica() ? slice.portal() : null,
                                 view.isEmpty() ? null : view.getLast().exit().endpoint()));
-                  if (slice.portal() == null) return slice;
-                  var point = slice.position(probe);
-                  double distance = PortalAperture.signedDistance(slice.portal(), point);
-
-                  point = point.add(slice.portal().normal().scale(Math.max(0, .001 - distance)));
-                  var position = BlockPos.containing(point);
+                  if (slice.portal() == null && entity instanceof CarriedBlock) return slice;
+                  var position = PortalBodyPose.lightPosition(slice, probe);
                   return slice.withLight(
                       MinecraftRenderAccess.packLight(
                           access.portalix$blockLight(entity, position),
                           access.portalix$skyLight(entity, position)));
                 })
             .toList());
+    if (state instanceof CarriedBlockRenderState block && entity instanceof CarriedBlock carried)
+      for (var slice : presentation.portalix$slices())
+        block.extractProjection(carried, slice, presentation.portalix$carryRotation());
   }
 
   public static boolean isManaged(Entity entity) {
@@ -289,16 +197,7 @@ public final class PortalEntityScenes {
                   PortalEntitySlice.anchor(entity, entity.getBoundingBox()),
                   -1));
     if (!isFirstPersonEntity(entity) || IrisShaders.shadowPass()) return slices;
-    var cameraFrame = PortalSceneManager.cameraPath();
-    var root = PortalCameraController.currentView();
-    var rootFrame = root == null ? List.<PortalLink>of() : root.spacePath();
-    var camera = PortalSceneFrame.cameraState();
-    var cameraPosition =
-        camera == null ? MinecraftRenderAccess.camera(Minecraft.getInstance()).position() : camera.pos;
-    var view = PortalSceneManager.path();
-    return slices.stream()
-        .filter(slice -> slice.visibleInFirstPerson(rootFrame, cameraFrame, view, cameraPosition, entity))
-        .toList();
+    return PortalEntityFrame.firstPerson(entity, slices);
   }
 
   private static boolean isFirstPersonEntity(Entity entity) {
@@ -319,6 +218,17 @@ public final class PortalEntityScenes {
       // A projected local player has its own world state, independent of the GUI player.
       var state = entity == client.player ? dispatcher.getRenderer(entity).createRenderState(entity, partial)
           : dispatcher.extractEntity(entity, partial);
+      if (entity == client.player && PortalEffectWarmup.active() && !IrisShaders.active()
+          && state instanceof ArmedEntityRenderState armed) {
+        // Only the detached render state holds the gun. Exercise the player's
+        // third-person item layer without changing equipment or playing a sound.
+        var gun = ModItems.gun(PortalGunVariant.STANDARD).getDefaultInstance();
+        boolean right = armed.mainArm == HumanoidArm.RIGHT;
+        if (right) armed.rightHandItemStack = gun;
+        else armed.leftHandItemStack = gun;
+        var hand = right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND;
+        client.getItemModelResolver().updateForLiving(armed.getMainHandItemState(), gun, hand, client.player);
+      }
       onEntityExtracted(entity, state, partial);
       var presentation = (PortalEntityRenderStateAccess) state;
       presentation.portalix$slices(
@@ -344,9 +254,11 @@ public final class PortalEntityScenes {
       SliceSubmitter submitter) {
     var presentation = (PortalEntityRenderStateAccess) state;
     for (var slice : slices) {
-      var position = slice.position(new Vec3(state.x, state.y, state.z)).subtract(cameraPosition);
-      var rotation = slice.rotation();
       var carriedRotation = presentation.portalix$carryRotation();
+      var feet = new Vec3(state.x, state.y, state.z);
+      var origin = PortalBodyPose.origin(feet, state.boundingBoxHeight, carriedRotation);
+      var position = slice.position(origin).subtract(cameraPosition);
+      var rotation = slice.rotation();
       if (carriedRotation != null) rotation.mul(carriedRotation);
       var display = state instanceof DisplayEntityRenderState value ? value : null;
       float displayX = display == null ? 0 : display.cameraXRot;
@@ -368,12 +280,11 @@ public final class PortalEntityScenes {
           for (var link : slice.frame().reversed())
             localPosition = link.transform().inverse().point(localPosition);
           if (carriedRotation != null) {
-            var anchor = new Vec3(state.x, state.y, state.z);
             var relative =
                 carriedRotation
                     .conjugate(new Quaternionf())
-                    .transform(localPosition.subtract(anchor).toVector3f());
-            localPosition = anchor.add(relative.x, relative.y, relative.z);
+                    .transform(localPosition.subtract(origin).toVector3f());
+            localPosition = feet.add(relative.x, relative.y, relative.z);
           }
           var forward = localOrientation.transform(new Vector3f(0, 0, -1));
           pitch = (float) Math.toDegrees(Math.atan2(-forward.y, Math.hypot(forward.x, forward.z)));

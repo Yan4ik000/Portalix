@@ -1,9 +1,11 @@
 package dev.portalix.client.compat;
 
 import dev.portalix.client.compat.minecraft.MinecraftPortalChunks;
+import dev.portalix.client.compat.minecraft.MinecraftSceneRenderer;
 import dev.portalix.client.compat.minecraft.VanillaSceneTerrain;
 import dev.portalix.client.mixin.scene.LevelRendererAccessor;
 import dev.portalix.client.portal.terrain.PortalTerrainDemand;
+import dev.portalix.client.portal.terrain.PortalTerrainViewArea;
 import dev.portalix.client.portal.terrain.PortalTranslucentIndices;
 import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.client.portal.scene.PortalSceneManager;
@@ -14,6 +16,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.renderer.LevelRenderer;
 import dev.portalix.client.portal.scene.PortalCameraRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -88,6 +91,14 @@ public final class PortalTerrainBackend {
     var renderer = Minecraft.getInstance().levelRenderer;
     return SODIUM != null ? SODIUM.primaryOccludes(camera, bounds)
         : VanillaSceneTerrain.occludes(renderer, camera, bounds);
+  }
+
+  public static boolean primaryOccluderReady(PortalCameraRenderState camera, BlockPos wall) {
+    var renderer = Minecraft.getInstance().levelRenderer;
+    if (!MinecraftSceneRenderer.isSectionVisible(renderer, wall)) return false;
+    if (SODIUM != null) return SODIUM.primaryOccluderReady(camera, wall);
+    return ((LevelRendererAccessor) renderer).portalix$viewArea() instanceof PortalTerrainViewArea area
+        && area.canOcclude(renderer, camera);
   }
 
   public static void invalidatePrimaryDemand() {

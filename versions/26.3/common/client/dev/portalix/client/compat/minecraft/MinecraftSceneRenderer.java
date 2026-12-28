@@ -17,7 +17,6 @@ import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.mixin.scene.GameRendererAccessor;
 import dev.portalix.client.mixin.scene.LevelRendererAccessor;
 import dev.portalix.client.mixin.scene.MinecraftAccessor;
-import dev.portalix.client.mixin.scene.SkyRendererAccessor;
 import dev.portalix.client.portal.clip.PortalClipping;
 import dev.portalix.client.portal.scene.PortalSceneCamera;
 import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
@@ -86,9 +85,8 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
             1,
             1);
     ((LevelRendererAccessor) renderer).portalix$state(state);
-    ((SceneTransientBlocks) renderer).portalix$transientBlockOwner(terrainOwner);
-    extractor = new LevelExtractor(client, state, renderer);
-    extractor.setLevel(level);
+    ((SceneTransientBlocks) renderer).portalix$terrainOwner(terrainOwner);
+    extractor = new PortalLevelExtractor(client, state, renderer, level);
     target = new TextureTarget("Portal", 1, 1, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     // Allocate the shared clip uniform with the view's other mapped buffers.
     PortalClipping.uniform();
@@ -104,6 +102,15 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
 
   public RenderTarget target() {
     return target;
+  }
+
+  public RenderTarget rotateHistory(RenderTarget spare) {
+    var previous = target;
+    target = spare != null ? spare
+        : new TextureTarget("Portal history", target.width, target.height,
+            target.getColorTexture().getFormat(), target.getDepthTexture().getFormat());
+    PortalLevelPass.retargetSky(renderer, target);
+    return previous;
   }
 
   public Lightmap lightmap() {
@@ -151,8 +158,8 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     if (exchangeImage) {
       ((GameRendererAccessor) client.gameRenderer).portalix$mainTarget(target);
       target = primary;
-      retargetSky(client.levelRenderer, client.gameRenderer.mainRenderTarget());
-      retargetSky(renderer, target);
+      PortalLevelPass.retargetSky(client.levelRenderer, client.gameRenderer.mainRenderTarget());
+      PortalLevelPass.retargetSky(renderer, target);
     } else {
       iris.invalidateHistory();
       IrisShaders.invalidatePrimaryHistory();
@@ -165,6 +172,10 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
   }
 
   public boolean isSectionVisible(BlockPos position) {
+    return isSectionVisible(renderer, position);
+  }
+
+  public static boolean isSectionVisible(LevelRenderer renderer, BlockPos position) {
     var fade = Minecraft.getInstance().gameRenderer.gameRenderState().optionsRenderState.chunkSectionFadeInTime;
     return renderer.isSectionCompiledAndVisible(position, Util.toMillis(fade));
   }
@@ -229,7 +240,7 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
       var previous = target;
       target = resources.acquire(targetDescriptor(width, height, previous));
       releaseTarget(previous);
-      retargetSky(renderer, target);
+      PortalLevelPass.retargetSky(renderer, target);
     }
     if (outline.width != width || outline.height != height) {
       access.portalix$outlineTarget(resources.acquire(targetDescriptor(width, height, outline)));
@@ -261,14 +272,8 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
       PortalClipping.begin(
           state.projectionMatrix, state.viewRotationMatrix, state.pos, exit);
       fog.updateBuffer(state.fogData);
-      renderer.render(
-          resources,
-          ((GameRendererAccessor) client.gameRenderer).portalix$renderBlockOutline(),
-          state,
-          fog.getBuffer(FogRenderer.FogMode.WORLD),
-          state.fogData.color,
-          true,
-          true);
+      PortalLevelPass.render(renderer, resources, state, fog,
+          ((GameRendererAccessor) client.gameRenderer).portalix$renderBlockOutline());
       renderer.endFrame();
       fog.endFrame();
     } finally {
@@ -290,11 +295,16 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
         depth == null ? null : new TextureProperties(new Vector4f(), depth.getFormat()));
   }
 
-  @Override
-  public void close() {
+  public void release() {
     PortalFrameTerrainBudget.release(renderer);
     iris.close();
     PortalTerrainBackend.detach(renderer);
+    renderer.clearVisibleSections();
+  }
+
+  @Override
+  public void close() {
+    release();
     renderer.close();
     target.destroyBuffers();
     projection.close();
@@ -303,10 +313,5 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     globals.close();
     postProcessBuffers.values().forEach(MappableRingBuffer::close);
     postProcessBuffers.clear();
-  }
-
-  static void retargetSky(LevelRenderer renderer, RenderTarget target) {
-    if (renderer.skyRenderer() != null)
-      ((SkyRendererAccessor) renderer.skyRenderer()).portalix$target(target);
   }
 }

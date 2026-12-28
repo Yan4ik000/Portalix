@@ -3,9 +3,9 @@ package dev.portalix.client.platform;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import dev.portalix.client.compat.minecraft.PipelineVariant;
 import dev.portalix.client.gun.model.GunMaterialTypes;
-import dev.portalix.client.portal.render.PortalSurfaceRenderer;
-import dev.portalix.client.render.LinearParticleRenderer;
+import dev.portalix.client.portal.render.PortalSurfacePipelines;
 import dev.portalix.client.render.ParticleRenderTypes;
+import dev.portalix.client.render.ShotLightPass;
 import java.util.ServiceLoader;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -43,9 +43,9 @@ public interface ClientPlatform {
   void registerRenderEvents();
 
   static void registerPipelines(Consumer<RenderPipeline> register) {
-    PortalSurfaceRenderer.registerPipelines(register);
+    PortalSurfacePipelines.registerPipelines(register);
     GunMaterialTypes.registerPipelines(register);
-    LinearParticleRenderer.registerPipelines(register);
+    ShotLightPass.registerPipelines(register);
     ParticleRenderTypes.registerPipelines(register);
   }
 

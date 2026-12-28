@@ -2,27 +2,41 @@ package dev.portalix.client.portal.render;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.portalix.client.compat.ShaderBackend;
+import dev.portalix.client.portal.scene.PortalSceneManager;
+import dev.portalix.platform.ModPresence;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelTargetBundle;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.jspecify.annotations.Nullable;
 
 public final class PortalLevelDraws {
+  private static final boolean NEOFORGE = ModPresence.INSTANCE.isLoaded("neoforge");
   private static final ScopedValue<PortalLevelDraws> CURRENT = ScopedValue.newInstance();
   private final List<Runnable> solid = new ArrayList<>();
   private final List<Runnable> beforeOit = new ArrayList<>();
   private final List<Runnable> afterTerrain = new ArrayList<>();
-  private Consumer<OitInputs> oitLight;
+  private OitLight oitLight;
   private Runnable releaseOitLight;
   private OitPortalRefraction oitRefraction;
   private GraphicsResourceAllocator resources;
 
-  public void render(GraphicsResourceAllocator resources, Runnable render) {
+  public void render(GraphicsResourceAllocator resources, CameraRenderState camera, Runnable render) {
+    if (!PortalSceneManager.isPortalView())
+      PortalSceneManager.render(Minecraft.getInstance().getDeltaTracker(), camera.viewRotationMatrix, false);
+    var shaders = ShaderBackend.INSTANCE;
     this.resources = resources;
     try {
-      ScopedValue.where(CURRENT, this).run(render);
+      ScopedValue.where(CURRENT, this).run(() -> {
+        if (shaders == null) render.run();
+        else shaders.renderLevel(render);
+      });
     } finally {
       solid.clear();
       beforeOit.clear();
@@ -59,22 +73,51 @@ public final class PortalLevelDraws {
     CURRENT.get().beforeOit.add(draw);
   }
 
-  public static boolean hasSolid() {
-    return !CURRENT.get().solid.isEmpty();
+  public static @Nullable RenderPass finishSolid(RenderPass pass) {
+    if (CURRENT.get().solid.isEmpty()) return null;
+    // Fabric can flush at the start of OIT. NeoForge posts AfterOpaqueFeatures with this pass.
+    if (!NEOFORGE && Minecraft.getInstance().gameRenderer.useImprovedTransparency()) return null;
+    pass.close();
+    drawSolid();
+    return resume("After portal surfaces");
   }
 
-  public static boolean hasAfterTerrain() {
-    return !CURRENT.get().afterTerrain.isEmpty();
+  public static @Nullable RenderPass finishTerrain(RenderPass pass) {
+    if (CURRENT.get().afterTerrain.isEmpty()) return null;
+    pass.close();
+    drawAfterTerrain();
+    return resume("Weather and clouds");
   }
 
-  public static void oitLight(Consumer<OitInputs> draw) {
-    CURRENT.get().oitLight = draw;
+  private static RenderPass resume(String label) {
+    var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+    var pass = PortalSurfacePipelines.begin(label, target.getColorTextureView(), target.getDepthTextureView());
+    RenderSystem.bindDefaultUniforms(pass);
+    return pass;
+  }
+
+  private record OitLight(PortalScreenRegion bounds, Consumer<OitInputs> draw) {}
+
+  public static void oitLight(PortalScreenRegion bounds, Consumer<OitInputs> draw) {
+    CURRENT.get().oitLight = new OitLight(bounds, draw);
+  }
+
+  static @Nullable PortalScreenRegion oitLightBounds() {
+    var light = CURRENT.get().oitLight;
+    return light == null ? null : light.bounds;
+  }
+
+  static GraphicsResourceAllocator resources() {
+    return CURRENT.get().resources;
   }
 
   public static void drawOitLight(LevelTargetBundle targets) {
+    if (oitLightBounds() != null) drawOitLight(targets, targets.main.get().getDepthTextureView());
+  }
+
+  static void drawOitLight(LevelTargetBundle targets, GpuTextureView opaqueDepth) {
     var draws = CURRENT.get();
-    if (draws.oitLight == null) return;
-    draws.oitLight.accept(oitInputs(targets));
+    draws.oitLight.draw.accept(oitInputs(targets, opaqueDepth));
     draws.oitLight = null;
   }
 
@@ -96,13 +139,13 @@ public final class PortalLevelDraws {
     if (refraction == null) return;
     draws.oitRefraction = null;
     try (refraction) {
-      var inputs = oitInputs(targets);
+      var inputs = oitInputs(targets, targets.main.get().getDepthTextureView());
       refraction.draw(inputs.depthBounds(), inputs.transmittance(), targets.accumulate.get().getColorTextureView());
     }
   }
 
-  private static OitInputs oitInputs(LevelTargetBundle targets) {
-    return new OitInputs(targets.main.get().getDepthTextureView(),
+  private static OitInputs oitInputs(LevelTargetBundle targets, GpuTextureView opaqueDepth) {
+    return new OitInputs(opaqueDepth,
         targets.depthBoundsCulled.get().getColorTextureView(),
         targets.transmittance.stream().map(handle -> handle.get().getColorTextureView()).toList());
   }

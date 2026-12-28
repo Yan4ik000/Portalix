@@ -9,6 +9,8 @@ import dev.portalix.client.PortalixClient;
 import dev.portalix.client.portal.camera.CameraOrientationAccess;
 import dev.portalix.client.portal.camera.PortalCameraController;
 import dev.portalix.client.portal.camera.PortalCameraEnvironment;
+import dev.portalix.client.portal.camera.PortalNearPlane;
+import dev.portalix.client.portal.scene.PortalCameraAdapter;
 import dev.portalix.client.portal.scene.PortalViewHorizon;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.camera.PortalEyePose;
@@ -82,16 +84,20 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
   }
 
   @Inject(method = "update", at = @At(value = "INVOKE",
-      target = "Lnet/minecraft/client/Camera;createProjectionMatrixForCulling()Lorg/joml/Matrix4f;"))
-  private void portalix$portalFarPlane(DeltaTracker tracker, CallbackInfo ci) {
+      target = PortalCameraAdapter.PREPARE_CULLING))
+  private void portalix$projectionLimits(DeltaTracker tracker, CallbackInfo ci) {
     var client = Minecraft.getInstance();
     if ((Object) this != MinecraftRenderAccess.camera(client)) return;
     var view = PortalCameraController.currentView();
-    if (view == null || view.spacePath().isEmpty()) return;
-    var link = view.spacePath().getLast();
+    if (view == null) return;
     var camera = (Camera) (Object) this;
-    int radius = PortalixClient.portalPreviewRadius(link, client.options.getEffectiveRenderDistance());
-    depthFar = PortalViewHorizon.farPlane(link.exit().endpoint(), camera.position(), radius, depthFar);
+    if (!view.spacePath().isEmpty()) {
+      var link = view.spacePath().getLast();
+      int radius = PortalixClient.portalPreviewRadius(link, client.options.getEffectiveRenderDistance());
+      depthFar = PortalViewHorizon.farPlane(link.exit().endpoint(), camera.position(), radius, depthFar);
+    }
+    var window = client.getWindow();
+    PortalNearPlane.fitHand(camera, depthFar, camera.getFov(), (float) window.getWidth() / window.getHeight());
   }
 
   @WrapOperation(
@@ -107,7 +113,7 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
       Operation<Void> original) {
     original.call(
         camera,
-        PortalCameraController.nearPlane(camera, near, far, fov, width / height),
+        PortalNearPlane.distance(camera, near, far, fov, width / height),
         far,
         fov,
         width,
@@ -115,7 +121,7 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
   }
 
   @WrapOperation(
-      method = "createProjectionMatrixForCulling",
+      method = PortalCameraAdapter.CULLING_PROJECTION,
       at =
           @At(
               value = "INVOKE",
@@ -132,14 +138,14 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
         matrix,
         fov,
         aspect,
-        PortalCameraController.nearPlane(
+        PortalNearPlane.distance(
             (Camera) (Object) this, near, far, (float) Math.toDegrees(fov), aspect),
         far,
         zeroToOne);
   }
 
   @WrapOperation(
-      method = "getFluidInCamera",
+      method = PortalCameraAdapter.FOG_METHOD,
       at =
           @At(
               value = "INVOKE",
@@ -155,7 +161,7 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
   }
 
   @WrapOperation(
-      method = "getFluidInCamera",
+      method = PortalCameraAdapter.FOG_METHOD,
       at =
           @At(
               value = "INVOKE",

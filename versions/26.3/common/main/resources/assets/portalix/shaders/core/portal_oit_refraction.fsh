@@ -2,9 +2,7 @@
 #extension GL_ARB_separate_shader_objects : require
 #include <portalix:portal_particle_depth.glsl>
 #include <portalix:color_space.glsl>
-#include <minecraft:oit_common.glsl>
-#include <minecraft:oit_depth_sample.glsl>
-#include <minecraft:oit_sample.glsl>
+#include <portalix:oit_sample.glsl>
 
 uniform sampler2D Sampler0;
 uniform sampler2D OpaqueColor;
@@ -42,7 +40,7 @@ BehindWave backgroundAt(ivec2 pixel, vec4 foreground) {
     float visibility = exp(-foreground.a);
     if (visibility < OIT_FULLY_OPAQUE_TOTAL_TRANSMITTANCE) return BehindWave(scene, 0.0);
 
-    float transmission = sampleTransmittance(pixel, 100000.0, 1.0);
+    float transmission = portalTotalTransmittance(pixel);
     if (transmission < OIT_FULLY_OPAQUE_TOTAL_TRANSMITTANCE) transmission = 0.0;
     vec4 accumulated = texelFetch(PortalAccumulated, pixel, 0);
     float normalization = accumulated.a > 0.00001 ? (1.0 - transmission) / accumulated.a : 1.0;
@@ -67,7 +65,7 @@ vec3 backgroundTap(ivec2 pixel, float waveDepth, vec2 waveSlope, vec3 original) 
     vec4 bounds = texelFetch(DepthBoundsSampler, pixel, 0);
     if (!inFront(bounds.b, tapDepth)) return texelFetch(CompositedColor, pixel, 0).rgb;
     if (bounds.g < deviceToLinearDepth(tapDepth)
-            && sampleTransmittance(pixel, 100000.0, 1.0) >= OIT_FULLY_OPAQUE_TOTAL_TRANSMITTANCE)
+            && portalTotalTransmittance(pixel) >= OIT_FULLY_OPAQUE_TOTAL_TRANSMITTANCE)
         return texelFetch(OpaqueColor, pixel, 0).rgb;
     return original;
 }
@@ -127,7 +125,7 @@ void main() {
     bool opaqueOnly = foreground && bounds.g > deviceToLinearDepth(depth);
     float visibility = 1.0;
     if (foreground) {
-        visibility = sampleTransmittance(pixel, 100000.0, 1.0);
+        visibility = portalTotalTransmittance(pixel);
         if (visibility < OIT_FULLY_OPAQUE_TOTAL_TRANSMITTANCE) discard;
     }
     vec3 originalColor = foreground ? texelFetch(OpaqueColor, pixel, 0).rgb : scene;

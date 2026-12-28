@@ -5,8 +5,8 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.portalix.client.compat.ShaderBackend.PortalDepthTextures;
 import dev.portalix.client.gun.model.GunMaterialTypes;
-import dev.portalix.client.portal.render.PortalSurfaceRenderer;
-import dev.portalix.client.render.LinearParticleRenderer;
+import dev.portalix.client.portal.render.PortalSurfacePipelines;
+import dev.portalix.client.render.ShotLightPass;
 import dev.portalix.client.render.ParticleRenderTypes;
 import java.util.ArrayList;
 import java.util.List;
@@ -70,9 +70,9 @@ public final class IrisPortalComposite {
       RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(GunMaterialTypes.indicatorPipeline(), format));
       ParticleRenderTypes.visitSpritecards(source ->
           RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(source, format)));
-      PortalSurfaceRenderer.visitEffectPipelines(source ->
+      PortalSurfacePipelines.visitEffectPipelines(source ->
           RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(source, format)));
-      LinearParticleRenderer.visitEffectPipelines(source ->
+      ShotLightPass.visitEffectPipelines(source ->
           RenderSystem.getCompiledPipeline(IrisEffectTarget.pipeline(source, format)));
       preparedEffects = pipeline;
     }

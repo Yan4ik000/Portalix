@@ -1,6 +1,8 @@
 package dev.portalix.client;
 
 import dev.portalix.client.portal.render.OitPortalRefraction;
+import dev.portalix.client.portal.render.OitWavePipelines;
+import dev.portalix.client.render.ShotLightPass;
 import java.io.IOException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -10,9 +12,12 @@ import net.minecraft.server.packs.resources.ResourceManager;
 final class VanillaShaderResources {
   private VanillaShaderResources() {}
 
+  static boolean bundledShotComposite(ResourceManager resources) {
+    return matches(resources, ShotLightPass.vanillaShaderResources());
+  }
+
   static boolean bundledPortalRefraction(ResourceManager resources) {
-    return matches(resources, "shaders/include/oit_common.glsl", "shaders/include/oit_depth_sample.glsl",
-        "shaders/include/oit_sample.glsl")
+    return matches(resources, OitWavePipelines.vanillaShaderResources())
         && ModResourceReload.bundledShaders(resources, OitPortalRefraction.shaderResources());
   }
 

@@ -1,14 +1,16 @@
 package dev.portalix.client.portal;
 
+import com.google.common.collect.MapMaker;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.compat.minecraft.MinecraftEntityMotion;
+import dev.portalix.client.portal.entity.PortalBodyPose;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.portal.traversal.PortalEntityMovement.Crossing;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.WeakHashMap;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -37,7 +39,7 @@ public final class PortalEntityPlayback {
   }
 
   public record Pose(Vec3 feet, List<PortalLink> rewind) {}
-  private static final WeakHashMap<Entity, Arrival> arrivals = new WeakHashMap<>();
+  private static final Map<Entity, Arrival> arrivals = new MapMaker().weakKeys().makeMap();
 
   private PortalEntityPlayback() {}
 
@@ -78,7 +80,8 @@ public final class PortalEntityPlayback {
     }
     Vec3 end = entity.tickCount == arrival.tick ? arrival.end
         : new Vec3(entity.xOld, entity.yOld, entity.zOld).lerp(entity.position(), partial);
-    return PortalInterpolationPath.render(arrival.route, arrival.start, end, Math.clamp(elapsed, 0, 1));
+    return PortalInterpolationPath.render(
+        arrival.route, arrival.start, end, Math.clamp(elapsed, 0, 1), PortalBodyPose.pivotHeight(entity));
   }
 
   private static PortalInterpolationPath.Sample projectile(Entity entity, Arrival arrival, double elapsed) {
@@ -93,7 +96,7 @@ public final class PortalEntityPlayback {
       return new PortalInterpolationPath.Sample(
           arrival.start.lerp(approach.point, 1 + progress / approach.ticks), List.of());
     var crossing = PortalInterpolationPath.render(
-        arrival.route, approach.point, arrival.end, Math.min(1, progress));
+        arrival.route, approach.point, arrival.end, Math.min(1, progress), 0);
     if (progress <= 1) return crossing;
     Vec3 point;
     if (entity.tickCount == arrival.tick + 1) point = arrival.end.lerp(entity.position(), progress - 1);
@@ -109,10 +112,13 @@ public final class PortalEntityPlayback {
     var arrival = arrivals.get(entity);
     if (arrival != null && arrival.active(entity.tickCount + (double) partial)) {
       var sample = sample(entity, partial, arrival);
-      Vec3 feet = sample.position();
       var remaining = arrival.route.subList(sample.crossings().size(), arrival.route.size());
-      for (var crossing : remaining) feet = crossing.link().transform().point(feet);
-      return new Pose(feet, remaining.reversed().stream().map(c -> c.link().inverse()).toList());
+      if (remaining.isEmpty()) return new Pose(sample.position(), List.of());
+      double height = PortalBodyPose.pivotHeight(entity);
+      Vec3 pivot = sample.position().add(0, height, 0);
+      for (var crossing : remaining) pivot = crossing.link().transform().point(pivot);
+      return new Pose(pivot.subtract(0, height, 0),
+          remaining.reversed().stream().map(c -> c.link().inverse()).toList());
     }
     if (arrival != null) arrivals.remove(entity);
     var history = EntityPortalState.of(entity).cameraHistory();
@@ -122,9 +128,11 @@ public final class PortalEntityPlayback {
 
   public static void clear() {
     arrivals.clear();
+    PortalBodyPose.clear();
   }
 
   public static void reset(Entity entity) {
     arrivals.remove(entity);
+    PortalBodyPose.reset(entity);
   }
 }

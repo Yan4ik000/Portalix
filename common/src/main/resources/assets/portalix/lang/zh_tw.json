@@ -1,4 +1,5 @@
 {
+  "entity.portalix.carried_block": "搬運中的方塊",
   "message.portalix.protocol.incompatible": "Portalix 網路通訊協定不相容。請在用戶端和伺服器上使用相同版本的 Portalix。",
   "message.portalix.access.denied": "你無權在此伺服器上使用傳送門槍。",
   "message.portalix.update.available": "有可用更新",

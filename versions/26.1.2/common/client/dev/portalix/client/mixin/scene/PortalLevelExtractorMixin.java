@@ -1,7 +1,10 @@
 package dev.portalix.client.mixin.scene;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.client.portal.PortalMousePicking;
 import dev.portalix.client.portal.entity.PortalEntityRenderHooks;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
@@ -42,6 +45,13 @@ public abstract class PortalLevelExtractorMixin {
       "Lnet/minecraft/world/entity/Entity;hasIndirectPassenger(Lnet/minecraft/world/entity/Entity;)Z"))
   private boolean portalix$deferPassengerParts(Entity entity, Entity passenger, Operation<Boolean> original) {
     return !PortalEntityScenes.isManaged(entity) && original.call(entity, passenger);
+  }
+
+  @ModifyExpressionValue(method = "extractVisibleEntities", at = @At(value = "INVOKE", target =
+      "Lnet/minecraft/client/renderer/LevelRenderer;isSectionCompiledAndVisible(Lnet/minecraft/core/BlockPos;)Z"))
+  private boolean portalix$carriedSection(boolean visible, @Local Entity entity) {
+    // The predicted model can be at the exit while the tracked section is still at the entrance.
+    return visible || entity instanceof CarriedBlock;
   }
 
   @Inject(method = "extractVisibleEntities", at = @At("TAIL"))

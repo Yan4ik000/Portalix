@@ -21,7 +21,8 @@ public record PortalEntitySlice(
     Vec3 anchor,
     int light,
     PortalEntityShadows shadow,
-    boolean oval) {
+    boolean oval,
+    int blockPart) {
   public PortalEntitySlice(
       List<PortalLink> frame,
       PortalEndpoint portal,
@@ -37,15 +38,20 @@ public record PortalEntitySlice(
         anchor,
         light,
         null,
-        portal != null && portal.normal().y > .999);
+        portal != null && portal.normal().y > .999,
+        -1);
+  }
+
+  public boolean includesPart(int index) {
+    return blockPart < 0 || blockPart == index;
   }
 
   public PortalEntitySlice withLight(int value) {
-    return new PortalEntitySlice(frame, portal, bounds, replica, anchor, value, shadow, oval);
+    return new PortalEntitySlice(frame, portal, bounds, replica, anchor, value, shadow, oval, blockPart);
   }
 
   public PortalEntitySlice withShadow(PortalEntityShadows value) {
-    return new PortalEntitySlice(frame, portal, bounds, replica, anchor, light, value, oval);
+    return new PortalEntitySlice(frame, portal, bounds, replica, anchor, light, value, oval, blockPart);
   }
 
   public Vec3 position(Vec3 position) {
@@ -65,7 +71,7 @@ public record PortalEntitySlice(
     return entity instanceof AbstractArrow ? entity.position() : body.getCenter();
   }
 
-  private AABB bodyBounds(Entity entity, AABB body) {
+  AABB bodyBounds(Entity entity, AABB body) {
     var shift = anchor.subtract(position(anchor(entity, body)));
     for (var link : frame) body = link.transform().bounds(body);
     return body.move(shift);
@@ -77,21 +83,13 @@ public record PortalEntitySlice(
     return PortalAperture.touches(portal, bodyBounds(entity, PortalPassagePose.interactionBounds(entity)));
   }
 
-  boolean visibleInFirstPerson(
-      List<PortalLink> rootFrame,
-      List<PortalLink> cameraFrame,
-      List<PortalLink> view,
-      Vec3 camera,
-      Entity entity) {
-    if (frame.equals(cameraFrame) || bodyBounds(entity, entity.getBoundingBox()).contains(camera)) return false;
-    // A slice can protrude past the edge of a pillar even when the eye is behind
-    // the portal plane. Let the depth buffer occlude only the covered pixels.
-    if (view.isEmpty()) return portal != null;
-    return frame.equals(rootFrame) || view.getLast().exit().endpoint().equals(portal);
-  }
-
   public static List<PortalEntitySlice> split(
       List<PortalLink> history, PortalLink crossing, AABB bounds, Vec3 anchor) {
+    return split(history, crossing, bounds, anchor, -1);
+  }
+
+  static List<PortalEntitySlice> split(
+      List<PortalLink> history, PortalLink crossing, AABB bounds, Vec3 anchor, int blockPart) {
     var frame = new ArrayList<PortalLink>();
     for (var link : history) {
       PortalRoutes.append(frame, link);
@@ -111,7 +109,8 @@ public record PortalEntitySlice(
             anchor,
             -1,
             null,
-            oval);
+            oval,
+            blockPart);
     if (crossing == null) return List.of(source);
     PortalRoutes.append(frame, crossing);
     return List.of(
@@ -124,6 +123,7 @@ public record PortalEntitySlice(
             crossing.transform().point(anchor),
             -1,
             null,
-            oval));
+            oval,
+            blockPart));
   }
 }

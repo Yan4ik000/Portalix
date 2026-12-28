@@ -117,7 +117,7 @@ public final class VanillaSceneTerrain {
     return true;
   }
 
-  public static PortalRenderSections<SectionRenderDispatcher.RenderSection> sectionStorage(LevelRenderer renderer) {
+  private static PortalRenderSections<SectionRenderDispatcher.RenderSection> sectionStorage(LevelRenderer renderer) {
     var area = renderer.viewArea();
     if (area == null) return null;
     var storage = ((ViewAreaAccessor) area).portalix$sections();

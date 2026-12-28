@@ -13,6 +13,7 @@ import dev.portalix.client.compat.iris.IrisEffectTarget;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.particle.PortalParticleMesh;
 import dev.portalix.client.platform.ClientPlatform.Phase;
+import dev.portalix.client.portal.scene.PortalOcclusionHistory;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.render.LinearParticleRenderer;
 import dev.portalix.client.render.PortalDraw;
@@ -87,9 +88,10 @@ public final class PortalSurfaceRenderer {
   }
 
   private record PreparedDraw(
+      PortalOcclusionHistory.Query query,
       List<PortalSurfaceMesh.Vertex> surface, PortalParticleMesh.Batch particles,
-      Matrix4f texture, Vector4f tint, Vector3f offset, int sampler1, int color, int scene,
-      boolean writeDepth) {}
+      Matrix4f texture, Vector4f tint, Vector3f offset, int sampler1, int color,
+      PortalSceneManager.Scene scene, boolean writeDepth) {}
 
   private static boolean reachesDepth(List<PortalSurfaceMesh.Vertex> mesh, Matrix4f viewProjection, float depth) {
     // The surface shader survives near clipping, but the supporting wall normally
@@ -162,11 +164,12 @@ public final class PortalSurfaceRenderer {
         int noise = PortalTextures.id(PortalixMod.id(
             "textures/portals/models/portals/noise-blur-256x256.png"));
         int rgb = tintedRim ? submit.variant.rimColor(submit.orange) : 0;
-        var draw = new PreparedDraw(mesh, null, PortalSurfaceMesh.surfaceTextureTransform(
-            basis, scene == null ? null : scene.uvTransform(), tintedRim, false),
+        var draw = new PreparedDraw(PortalOcclusionHistory.query(endpoint), mesh, null,
+            PortalSurfaceMesh.surfaceTextureTransform(
+                basis, scene == null ? null : scene.uvTransform(), scene == null ? 0 : scene.phase(), tintedRim, false),
             PortalSurfaceMesh.surfaceColor(endpoint, submit.camera, rgb),
             new Vector3f(submit.open, staticAmount, submit.time), noise, color,
-            scene == null ? 0 : scene.target().getColorTextureId(),
+            scene,
             scene != null && !IrisShaders.active() && reachesDepth(mesh, viewProjection, -1));
         if (scene != null && IrisShaders.active() && !PortalSceneManager.isPortalView()
             && client.options.getCameraType().isFirstPerson() && reachesDepth(mesh, viewProjection, HAND_CLIP_Z))
@@ -182,8 +185,8 @@ public final class PortalSurfaceRenderer {
       var texture = PortalSurfaceMesh.particleTextureTransform(basis, plane, submit.open, submit.active, tintedRim, false);
       for (var batch : batches) {
         if (batch.refract()) backgroundRegion = PortalScreenRegion.full(width, height);
-        draws.add(new PreparedDraw(null, batch, texture, new Vector4f(1), center.toVector3f(),
-            color, PortalTextures.id(batch.texture().id()), 0, false));
+        draws.add(new PreparedDraw(null, null, batch, texture, new Vector4f(1), center.toVector3f(),
+            color, PortalTextures.id(batch.texture().id()), null, false));
       }
     }
     if (draws.isEmpty()) return;
@@ -233,13 +236,25 @@ public final class PortalSurfaceRenderer {
           pass.linear(shader, "Sampler0", 0, background.background(), false);
           pass.linear(shader, "Sampler1", 1, draw.sampler1, true);
           pass.texture(shader, "Sampler2", 2, draw.color);
-          pass.linear(shader, "PortalScene", 3, draw.scene == 0 ? background.background() : draw.scene, false);
+          var scene = draw.scene;
+          pass.linear(shader, "PortalScene", 3,
+              scene == null || scene.target() == null ? background.background() : scene.target().getColorTextureId(), false);
+          if (scene != null && scene.previous() != null) {
+            pass.linear(shader, "PortalHistory", 4, scene.previous().getColorTextureId(), false);
+            if (scene.reprojection() != null) {
+              shader.matrix("PortalReprojection", scene.reprojection());
+              pass.texture(shader, "PortalSceneDepth", 5, scene.target().getDepthTextureId());
+              pass.texture(shader, "PortalHistoryDepth", 6, scene.previous().getDepthTextureId());
+            }
+          }
           if (depth != null) {
             pass.texture(shader, "PortalWorldDepth", 4, depth.world());
             pass.texture(shader, "PortalHandDepth", 5, depth.hand());
           }
           if (draw.writeDepth) GL11.glDepthMask(true);
-          PortalDraw.draw(VertexFormat.Mode.TRIANGLES, builder -> PortalSurfaceMesh.write(draw.surface, builder));
+          try (var samples = draw.query == null ? null : draw.query.begin()) {
+            PortalDraw.draw(VertexFormat.Mode.TRIANGLES, builder -> PortalSurfaceMesh.write(draw.surface, builder));
+          }
           if (draw.writeDepth) GL11.glDepthMask(false);
         } else {
           var shader = (batch.refract() ? Program.REFRACTION

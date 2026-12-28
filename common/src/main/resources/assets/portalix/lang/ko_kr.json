@@ -1,4 +1,5 @@
 {
+  "entity.portalix.carried_block": "운반 중인 블록",
   "message.portalix.protocol.incompatible": "Portalix 네트워크 프로토콜이 호환되지 않습니다. 클라이언트와 서버에서 같은 버전의 Portalix를 사용하세요.",
   "message.portalix.access.denied": "이 서버에서는 포털 건을 사용할 수 없습니다.",
   "message.portalix.update.available": "업데이트가 있습니다",

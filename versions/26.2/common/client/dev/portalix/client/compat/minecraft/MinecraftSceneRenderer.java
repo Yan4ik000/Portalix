@@ -83,8 +83,7 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
             1,
             1);
     ((LevelRendererAccessor) renderer).portalix$state(state);
-    extractor = new LevelExtractor(client, state, renderer);
-    extractor.setLevel(level);
+    extractor = new PortalLevelExtractor(client, state, renderer, level);
     target = new TextureTarget("Portal", 1, 1, true, GpuFormat.RGBA8_UNORM);
   }
 
@@ -98,6 +97,15 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
 
   public RenderTarget target() {
     return target;
+  }
+
+  public RenderTarget rotateHistory(RenderTarget spare) {
+    var previous = target;
+    target = spare != null ? spare
+        : new TextureTarget("Portal history", target.width, target.height, true,
+            target.getColorTexture().getFormat());
+    retargetSky(renderer, target);
+    return previous;
   }
 
   public Lightmap lightmap() {
@@ -159,6 +167,10 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
   }
 
   public boolean isSectionVisible(BlockPos position) {
+    return isSectionVisible(renderer, position);
+  }
+
+  public static boolean isSectionVisible(LevelRenderer renderer, BlockPos position) {
     return renderer.isSectionCompiledAndVisible(position);
   }
 
@@ -292,11 +304,16 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
         target);
   }
 
-  @Override
-  public void close() {
+  public void release() {
     PortalFrameTerrainBudget.release(renderer);
     iris.close();
     PortalTerrainBackend.detach(renderer);
+    renderer.clearVisibleSections();
+  }
+
+  @Override
+  public void close() {
+    release();
     renderer.close();
     target.destroyBuffers();
     projection.close();

@@ -9,7 +9,11 @@ layout(location = 0) out vec4 fragColor;
 #endif
 #include <portalix:color_space.glsl>
 #include <portalix:particle_light.glsl>
+#ifdef PORTALIX_SHOT_TRANSMITTANCE
+#include <portalix:oit_sample.glsl>
+#else
 #include <minecraft:oit.glsl>
+#endif
 
 vec4 particleColor() {
     vec4 texel = texture(Sampler0, texCoord0);
@@ -29,15 +33,15 @@ void main() {
     vec4 color = particleColor();
 #ifdef OIT_ALPHA_ONLY
     executeAlphaOnlyPhase(gl_FragCoord.z, min(0.99, color.a));
-#elif defined(OIT_ACCUMULATE)
-#if PARTICLE_LINEAR_OUTPUT == 1
-    // Store linear light separately while using the same transmittance as world geometry.
+#elif defined(PORTALIX_SHOT_TRANSMITTANCE)
+    float transmittance = portalTransmittance(ivec2(gl_FragCoord.xy), gl_FragCoord.z);
+    fragColor = vec4(color.rgb, color.a * transmittance);
+#elif defined(OIT_ACCUMULATE) && PARTICLE_LINEAR_OUTPUT == 1
     float transmittance = sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0);
     fragColor = vec4(color.rgb, color.a * transmittance);
-#else
+#elif defined(OIT_ACCUMULATE)
     color.a = min(0.99, color.a);
     fragColor = sampleColorForAccumulation(color);
-#endif
 #else
     fragColor = color;
 #endif

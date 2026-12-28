@@ -2,8 +2,10 @@ package dev.portalix.client.mixin.entity;
 
 import dev.portalix.client.portal.entity.ItemMeshBoundsAccess;
 import dev.portalix.client.portal.entity.ItemModelBounds;
+import java.util.List;
 import java.util.function.Supplier;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.item.BlockModelWrapper;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
@@ -23,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(BlockModelWrapper.class)
 abstract class PortalItemBoundsMixin implements ItemMeshBoundsAccess {
-  @Shadow @Final private Supplier<Vector3fc[]> extents;
+  @Shadow @Final private List<BakedQuad> quads;
   @Shadow @Final private ModelRenderProperties properties;
   @Unique private @Nullable Supplier<Vector3fc[]> portalix$meshExtents;
 
@@ -45,9 +47,10 @@ abstract class PortalItemBoundsMixin implements ItemMeshBoundsAccess {
     if (!(state instanceof ItemModelBounds)) return;
     state.appendModelIdentityElement(this);
     var layer = state.newLayer();
-    layer.setExtents(portalix$meshExtents == null ? extents : portalix$meshExtents);
+    if (portalix$meshExtents == null)
+      portalix$meshExtents = ItemModelBounds.extents(quads, BakedQuad::position);
+    layer.setExtents(portalix$meshExtents);
     properties.applyToLayer(layer, context);
     ci.cancel();
   }
-
 }

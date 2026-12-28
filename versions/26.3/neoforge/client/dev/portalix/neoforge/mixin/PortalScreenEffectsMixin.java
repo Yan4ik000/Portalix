@@ -10,7 +10,6 @@ import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityFluidInteraction;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.fluids.FluidType;
 import org.apache.commons.lang3.tuple.Pair;
 import org.spongepowered.asm.mixin.Mixin;
@@ -40,11 +39,6 @@ abstract class PortalScreenEffectsMixin {
       EntityFluidInteraction interaction, Operation<FluidType> original) {
     var client = Minecraft.getInstance();
     if (!PortalCameraEnvironment.applies(client.player)) return original.call(interaction);
-    var eye = client.gameRenderer.mainCamera().position();
-    var block = BlockPos.containing(eye);
-    var fluid = client.level.getFluidState(block);
-    return !fluid.isEmpty() && eye.y < block.getY() + fluid.getHeight(client.level, block)
-        ? fluid.getFluidType()
-        : NeoForgeMod.EMPTY_TYPE.value();
+    return PortalCameraEnvironment.cameraFluid(client).getFluidType();
   }
 }

@@ -78,9 +78,8 @@ public final class ModResourceReload extends SimplePreparableReloadListener<Void
     boolean sharedShaders = VanillaShaderResources.matches(resources,
         "shaders/include/projection.glsl", "shaders/include/dynamictransforms.glsl")
         && bundledShaders(resources, "shaders/include/color_space.glsl");
-    boolean vanillaScreenQuad = VanillaShaderResources.matches(resources, "shaders/core/screenquad.vsh");
     bundledParticleShaders = sharedShaders
-        && vanillaScreenQuad
+        && VanillaShaderResources.bundledShotComposite(resources)
         && bundledShaders(resources, "shaders/core/effect_particle.vsh",
             "shaders/core/effect_particle.fsh", "shaders/core/shot_light_composite.fsh",
             "shaders/include/particle_light.glsl");
@@ -88,7 +87,8 @@ public final class ModResourceReload extends SimplePreparableReloadListener<Void
     bundledPortalRefraction = sharedShaders && VanillaShaderResources.bundledPortalRefraction(resources);
     bundledPortalShaders = sharedShaders
         && bundledShaders(resources, "shaders/core/portal.fsh", "shaders/core/portal.vsh",
-            "shaders/include/portal_vertex.glsl", "shaders/include/portal_surface.glsl");
+            "shaders/include/portal_vertex.glsl", "shaders/include/portal_surface.glsl",
+            "shaders/include/portal_transforms.glsl");
   }
 
   @Override

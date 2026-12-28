@@ -7,6 +7,10 @@ import net.minecraft.server.packs.resources.ResourceManager;
 final class VanillaShaderResources {
   private VanillaShaderResources() {}
 
+  static boolean bundledShotComposite(ResourceManager resources) {
+    return matches(resources, "shaders/core/screenquad.vsh");
+  }
+
   static boolean bundledPortalRefraction(ResourceManager resources) {
     return false;
   }

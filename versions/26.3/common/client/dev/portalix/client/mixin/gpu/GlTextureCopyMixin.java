@@ -1,28 +1,28 @@
 package dev.portalix.client.mixin.gpu;
 
-import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import dev.portalix.client.portal.render.PortalBackgroundCopy;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(targets = "com.mojang.renderpearl.backend.opengl.GlCommandEncoder")
 abstract class GlTextureCopyMixin {
-  @Redirect(
+  @ModifyArgs(
       method = "copyTextureToTexture",
       at = @At(
           value = "INVOKE",
           target = "Lcom/mojang/renderpearl/backend/opengl/DirectStateAccess;blitFrameBuffers(IIIIIIIIIIII)V"),
       require = 1,
       allow = 1)
-  private void portalix$copyTextureRegion(
-      DirectStateAccess gl, int source, int destination,
-      int sourceX, int sourceY, int width, int height,
-      int destinationX, int destinationY, int destinationWidth, int destinationHeight,
-      int mask, int filter) {
-    // The encoder accepts an extent, while a framebuffer blit takes two corners.
-    gl.blitFrameBuffers(
-        source, destination, sourceX, sourceY, sourceX + width, sourceY + height,
-        destinationX, destinationY, destinationX + destinationWidth, destinationY + destinationHeight,
-        mask, filter);
+  private void portalix$copyTextureRegion(Args args, GpuTexture source, GpuTexture destination,
+      int mip, int destX, int destY, int sourceX, int sourceY, int width, int height) {
+    if (!PortalBackgroundCopy.targets(destination)) return;
+    // A blit needs two corners. Leave coordinates already fixed by another renderer alone.
+    if (args.<Integer>get(4) == width) args.set(4, sourceX + width);
+    if (args.<Integer>get(5) == height) args.set(5, sourceY + height);
+    if (args.<Integer>get(8) == width) args.set(8, destX + width);
+    if (args.<Integer>get(9) == height) args.set(9, destY + height);
   }
 }

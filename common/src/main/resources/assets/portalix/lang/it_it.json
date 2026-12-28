@@ -1,4 +1,5 @@
 {
+  "entity.portalix.carried_block": "Blocco trasportato",
   "message.portalix.protocol.incompatible": "I protocolli di rete di Portalix sono incompatibili. Usa la stessa versione di Portalix sul client e sul server.",
   "message.portalix.access.denied": "Non puoi usare lo sparaportali su questo server.",
   "message.portalix.update.available": "Aggiornamento disponibile",

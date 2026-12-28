@@ -72,7 +72,8 @@ final class PortalScenePlanner {
   private List<View> plan(Vec3 rootPosition, Quaternionfc rootOrientation, Matrix4fc modelView, int recursionDepth) {
     var views = new ArrayList<View>();
     var parents = new ArrayList<View>();
-    collectViews(List.of(), rootPosition, rootOrientation, modelView, PortalScreenVisibility.SCREEN, parents, views);
+    collectViews(List.of(), rootPosition, rootOrientation, modelView, PortalScreenVisibility.SCREEN,
+        parents, views, recursionDepth > 0);
     if (parents.isEmpty()) return views;
     if (recursionDepth == 0 && views.isEmpty()) return parents;
     views.addAll(0, parents);
@@ -84,7 +85,7 @@ final class PortalScenePlanner {
       for (var parent : parents) {
         childView.rotation(inverse.set(parent.orientation()).conjugate()).mulLocal(viewEffects);
         collectViews(parent.path(), parent.position(), parent.orientation(),
-            childView, parent.bounds(), children, views);
+            childView, parent.bounds(), children, views, depth < recursionDepth);
       }
       if (children.isEmpty()) break;
       views.addAll(0, children);
@@ -95,7 +96,7 @@ final class PortalScenePlanner {
 
   private void collectViews(
       List<PortalLink> path, Vec3 parentPosition, Quaternionfc parentOrientation, Matrix4fc modelView,
-      PortalScreenVisibility.Bounds parentBounds, List<View> visible, List<View> hidden) {
+      PortalScreenVisibility.Bounds parentBounds, List<View> visible, List<View> hidden, boolean hasChildren) {
     var origin = path.isEmpty() ? rootOrigin : PortalViewLimits.origin(path.getLast().exit().endpoint());
     var viewThrough = path.isEmpty() ? cameraView : path.getLast();
     int radius = viewThrough == null ? 0
@@ -104,6 +105,8 @@ final class PortalScenePlanner {
     if (candidates.isEmpty()) return;
     PortalCullPlane exitPlane = null;
     Matrix4f viewProjection = null;
+    // Include two texels for filtering when a child is sampled through this view.
+    double pad = hasChildren ? 4.0 / PortalSceneViewport.resolutionScale(path.size()) : 0;
     for (var link : candidates) {
       var entrance = link.entrance().endpoint();
       if (!entrance.dimension().equals(dimension)
@@ -117,7 +120,8 @@ final class PortalScenePlanner {
         viewProjection = new Matrix4f(projection).mul(modelView);
         if (!path.isEmpty()) exitPlane = PortalCullPlane.of(path.getLast().exit().endpoint());
       }
-      var bounds = visibility.project(entrance, parentPosition, viewProjection, parentBounds, exitPlane);
+      var bounds = visibility.project(entrance, parentPosition, viewProjection, parentBounds, exitPlane,
+          pad / screenWidth, pad / screenHeight);
       if (bounds != null && path.isEmpty() && !primaryVisible.test(entrance)) bounds = null;
       if (!path.isEmpty() && (bounds == null || tooSmall(bounds))) continue;
       List<PortalLink> child;

@@ -4,6 +4,7 @@ import dev.portalix.carry.CarryBindings;
 import dev.portalix.client.ClientNetworking;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.portal.camera.PortalCameraController;
+import dev.portalix.client.portal.entity.PortalBodyPose;
 import dev.portalix.client.portal.scene.PortalViewHorizon;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.network.portal.EntityPortalCrossingPayload;
@@ -68,6 +69,7 @@ public final class ClientPortalMovement {
         (entity, event) -> {
           // A predicted body turns when its visible center crosses. The packet
           // can arrive after it has already crossed back.
+          if (!PortalixClient.carryController().predicted(entity)) PortalBodyPose.crossed(entity, event.link());
           if (entity != Minecraft.getInstance().player) return;
           PortalCameraController.bodyCrossed(
               event.eventId(),

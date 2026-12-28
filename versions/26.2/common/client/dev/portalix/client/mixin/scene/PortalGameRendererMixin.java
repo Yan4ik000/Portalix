@@ -15,16 +15,12 @@ import dev.portalix.client.portal.entity.PortalEntityScenes;
 import dev.portalix.client.portal.render.PortalSurfaceRenderer;
 import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.client.portal.scene.PortalViewHorizon;
 import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
 import dev.portalix.portal.traversal.PortalEntityCollisions;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.fog.FogData;
-import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.extract.LevelExtractor;
@@ -49,17 +45,6 @@ public abstract class PortalGameRendererMixin {
     int refreshRate = client.options.enableVsync().get() ? client.getWindow().getRefreshRate() : 0;
     PortalFrameTerrainBudget.beginFrame(client, now, refreshRate);
     if (client.level != null) PortalixClient.beginRenderFrame();
-  }
-
-  @WrapOperation(method = "extractCamera", at = @At(value = "INVOKE",
-      target = "Lnet/minecraft/client/renderer/fog/FogRenderer;setupFog(Lnet/minecraft/client/Camera;ILnet/minecraft/client/DeltaTracker;FLnet/minecraft/client/multiplayer/ClientLevel;)Lnet/minecraft/client/renderer/fog/FogData;"))
-  private FogData portalix$cameraFog(FogRenderer renderer, Camera camera, int distance, DeltaTracker delta,
-      float darkening, ClientLevel level, Operation<FogData> original) {
-    PortalViewHorizon.beginFrame(delta);
-    double radius = PortalSceneManager.fogRadius(distance);
-    var fog = original.call(renderer, camera, (int) Math.ceil(radius), delta, darkening, level);
-    PortalSceneManager.positionTerrainFog(fog, camera.position(), radius);
-    return fog;
   }
 
   @WrapMethod(method = "renderItemInHand")
@@ -172,6 +157,7 @@ public abstract class PortalGameRendererMixin {
     PortalEntityScenes.endFrame();
     PortalClipping.endFrame();
     PortalSurfaceRenderer.endFrame();
+    PortalFrameTerrainBudget.endFrame();
   }
 
   @Inject(method = "close", at = @At("TAIL"))

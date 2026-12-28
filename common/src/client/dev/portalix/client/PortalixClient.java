@@ -7,14 +7,12 @@ import dev.portalix.client.compat.minecraft.MinecraftSoundOcclusion;
 import dev.portalix.client.config.PortalixClientSettings;
 import dev.portalix.client.gun.GunInputHandler;
 import dev.portalix.client.gun.animation.GunAnimator;
-import dev.portalix.client.gun.model.GunModels;
 import dev.portalix.client.gun.render.GunRenderEvents;
 import dev.portalix.client.particle.GunShotEffects;
 import dev.portalix.client.portal.ClientPortalRegistry;
 import dev.portalix.client.portal.PortalViewReadiness;
 import dev.portalix.client.portal.audio.PortalAudioRouter;
 import dev.portalix.client.portal.camera.PortalCameraController;
-import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
@@ -128,12 +126,6 @@ public final class PortalixClient {
   public static void tick(Minecraft client) {
     ensureSession(client);
     current.tick(client);
-  }
-
-  static void prepareGunUse() {
-    GunModels.view().warmupActiveShaders();
-    GunModels.world().warmupActiveShaders();
-    PortalSceneManager.requestPipelineWarmup();
   }
 
   public static void disconnected(LocalPlayer player) {

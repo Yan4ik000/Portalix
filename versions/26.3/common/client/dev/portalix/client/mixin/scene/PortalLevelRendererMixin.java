@@ -6,19 +6,14 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import dev.portalix.client.compat.ShaderBackend;
 import dev.portalix.client.portal.render.PortalLevelDraws;
-import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.platform.ModPresence;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LevelTargetBundle;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -36,7 +31,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelRenderer.class)
 abstract class PortalLevelRendererMixin {
-  @Unique private static final boolean portalix$NEOFORGE = ModPresence.INSTANCE.isLoaded("neoforge");
   @Shadow @Final private LevelTargetBundle targets;
   @Unique private final PortalLevelDraws portalix$draws = new PortalLevelDraws();
   @Unique private RenderPass portalix$solidContinuation;
@@ -52,14 +46,8 @@ abstract class PortalLevelRendererMixin {
       boolean sky,
       boolean consistentDepth,
       Operation<Void> original) {
-    if (!PortalSceneManager.isPortalView())
-      PortalSceneManager.render(Minecraft.getInstance().getDeltaTracker(), camera.viewRotationMatrix, false);
-    var shaders = ShaderBackend.INSTANCE;
-    portalix$draws.render(resources, () -> {
-      Runnable render = () -> original.call(resources, outline, camera, fog, fogColor, sky, consistentDepth);
-      if (shaders == null) render.run();
-      else shaders.renderLevel(render);
-    });
+    portalix$draws.render(resources, camera,
+        () -> original.call(resources, outline, camera, fog, fogColor, sky, consistentDepth));
   }
 
   @WrapOperation(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
@@ -86,18 +74,8 @@ abstract class PortalLevelRendererMixin {
       PreparedFrame frame, RenderPass solid, Operation<Void> original,
       @Local(argsOnly = true) LocalRef<RenderPass> currentPass) {
     original.call(frame, solid);
-    if (!PortalLevelDraws.hasSolid()) return;
-    var gameRenderer = Minecraft.getInstance().gameRenderer;
-    // Fabric can flush at the start of OIT. NeoForge posts AfterOpaqueFeatures with this pass.
-    if (!portalix$NEOFORGE && gameRenderer.useImprovedTransparency()) return;
-
-    solid.close();
-    PortalLevelDraws.drawSolid();
-    var target = gameRenderer.mainRenderTarget();
-    portalix$solidContinuation = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-        () -> "After portal surfaces", target.getColorTextureView(), Optional.empty(),
-        target.getDepthTextureView(), OptionalDouble.empty());
-    RenderSystem.bindDefaultUniforms(portalix$solidContinuation);
+    portalix$solidContinuation = PortalLevelDraws.finishSolid(solid);
+    if (portalix$solidContinuation == null) return;
     currentPass.set(portalix$solidContinuation);
   }
 
@@ -139,15 +117,8 @@ abstract class PortalLevelRendererMixin {
       PreparedFrame frame, RenderPass pass, Operation<Void> original,
       @Local(argsOnly = true) LocalRef<RenderPass> currentPass) {
     original.call(frame, pass);
-    if (!PortalLevelDraws.hasAfterTerrain()) return;
-
-    pass.close();
-    PortalLevelDraws.drawAfterTerrain();
-    var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-    portalix$weatherPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-        () -> "Weather and clouds", target.getColorTextureView(), Optional.empty(),
-        target.getDepthTextureView(), OptionalDouble.empty());
-    RenderSystem.bindDefaultUniforms(portalix$weatherPass);
+    portalix$weatherPass = PortalLevelDraws.finishTerrain(pass);
+    if (portalix$weatherPass == null) return;
     currentPass.set(portalix$weatherPass);
   }
 

@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.Unique;
     SubmitNodeStorage.ShadowSubmit.class, SubmitNodeStorage.FlameSubmit.class,
     SubmitNodeStorage.LeashSubmit.class, SubmitNodeStorage.NameTagSubmit.class,
     SubmitNodeStorage.TextSubmit.class, SubmitNodeStorage.MovingBlockSubmit.class,
-    SubmitNodeStorage.BlockModelSubmit.class,
+    SubmitNodeStorage.BlockSubmit.class, SubmitNodeStorage.BlockModelSubmit.class,
     SubmitNodeStorage.CustomGeometrySubmit.class})
 abstract class PortalEntityFeatureCaptureMixin implements PortalEntitySubmission {
   @Unique private final PortalEntityClipMask portalix$mask = PortalEntityClipping.submitting();

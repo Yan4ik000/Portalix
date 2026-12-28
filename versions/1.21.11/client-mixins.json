@@ -1,4 +1,7 @@
 {
+  "terrain.vanilla.TerrainCompileQueueMixin": [
+    "terrain.vanilla.SectionTaskAccessor"
+  ],
   "world.PortalLightUpdatesMixin": [
     "world.PortalTerrainDirtyMixin"
   ],
@@ -17,6 +20,7 @@
     "entity.PortalEntityFeatureCaptureMixin",
     "entity.PortalEntityFeatureLayerMixin",
     "entity.PortalEntityFeatureRenderMixin",
+    "entity.PortalMovingBlockFeatureMixin",
     "entity.PortalEntityFeatureShadowMixin",
     "entity.PortalEntityBufferSourceMixin",
     "entity.PortalItemBufferMixin",
@@ -31,9 +35,6 @@
     "feature.PortalRenderDispatchMixin",
     "feature.PortalRenderLifecycleMixin",
     "feature.RenderSetupAccessor"
-  ],
-  "terrain.vanilla.TerrainCompileQueueMixin": [
-    "terrain.vanilla.SectionTaskAccessor"
   ],
   "terrain.PortalSectionStorageMixin": [
     "terrain.vanilla.TerrainViewCenterMixin"

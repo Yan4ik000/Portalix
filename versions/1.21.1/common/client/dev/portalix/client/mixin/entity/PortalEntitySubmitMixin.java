@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.client.portal.entity.PortalEntityRenderHooks;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
 import net.minecraft.client.Camera;
@@ -32,7 +33,9 @@ abstract class PortalEntitySubmitMixin {
       target = "Lnet/minecraft/client/renderer/LevelRenderer;isSectionCompiled(Lnet/minecraft/core/BlockPos;)Z"))
   private boolean portalix$remoteSection(LevelRenderer renderer, BlockPos position,
       Operation<Boolean> original, @Local Entity entity) {
-    return PortalEntityScenes.isManaged(entity) || original.call(renderer, position);
+    // The carried model covers a newly occupied section until its first mesh is ready.
+    return entity instanceof CarriedBlock || PortalEntityScenes.isManaged(entity)
+        || original.call(renderer, position);
   }
 
   @WrapOperation(method = "renderLevel", at = @At(value = "INVOKE",

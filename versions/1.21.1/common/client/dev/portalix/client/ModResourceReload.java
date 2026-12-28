@@ -8,6 +8,7 @@ import dev.portalix.client.particle.PortalParticleSystem;
 import dev.portalix.client.platform.ClientPlatform;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.scene.PortalSceneWarmup;
+import dev.portalix.client.portal.terrain.PortalDistanceSort;
 import dev.portalix.client.render.ParticleRenderTypes;
 import dev.portalix.client.render.PortalShader;
 import dev.portalix.resource.ModAssetLoader;
@@ -91,6 +92,7 @@ public final class ModResourceReload extends SimplePreparableReloadListener<ModR
   protected Prepared prepare(ResourceManager resources, ProfilerFiller profiler) {
     PortalParticleSystem.loadResources();
     PortalSceneWarmup.prepare();
+    PortalDistanceSort.warmup();
     // Includes are shared by multiple stages. Compare those same bytes to the
     // bundled transforms before deciding whether bounded passes are safe.
     var files = new HashMap<ResourceLocation, byte[]>();
@@ -106,7 +108,8 @@ public final class ModResourceReload extends SimplePreparableReloadListener<ModR
             "shaders/include/particle_light.glsl"),
         shared && bundled(files, "shaders/core/portal_particle.vsh"),
         shared && bundled(files, "shaders/core/portal.fsh", "shaders/core/portal.vsh",
-            "shaders/include/portal_vertex.glsl", "shaders/include/portal_surface.glsl"));
+            "shaders/include/portal_vertex.glsl", "shaders/include/portal_surface.glsl",
+            "shaders/include/portal_transforms.glsl"));
     return new Prepared(sources, vanillaParticles);
   }
 

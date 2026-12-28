@@ -8,6 +8,7 @@ import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.client.portal.camera.CameraOrientationAccess;
 import dev.portalix.client.portal.camera.PortalCameraController;
 import dev.portalix.client.portal.camera.PortalCameraEnvironment;
+import dev.portalix.client.portal.camera.PortalNearPlane;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.camera.PortalLookAngles;
@@ -89,7 +90,7 @@ abstract class CameraTransitionMixin implements CameraOrientationAccess {
     var window = client.getWindow();
     float aspect = (float) window.getWidth() / window.getHeight();
     float fov = client.options.fov().get();
-    float near = PortalCameraController.nearPlane(camera, GameRenderer.PROJECTION_Z_NEAR,
+    float near = PortalNearPlane.distance(camera, GameRenderer.PROJECTION_Z_NEAR,
         client.gameRenderer.getDepthFar(), fov, aspect);
     return MinecraftRenderAccess.nearPlane(camera, fov, near, aspect);
   }

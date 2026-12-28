@@ -10,6 +10,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.portal.camera.PortalCameraController;
+import dev.portalix.client.portal.camera.PortalNearPlane;
 import dev.portalix.client.portal.clip.PortalClipping;
 import dev.portalix.client.portal.entity.PortalEntityScenes;
 import dev.portalix.client.portal.render.PortalSurfaceRenderer;
@@ -85,7 +86,7 @@ public abstract class PortalGameRendererMixin {
       float far, Operation<Matrix4f> original) {
     var camera = ((GameRenderer) (Object) this).getMainCamera();
     return original.call(matrix, fov, aspect,
-        PortalCameraController.nearPlane(camera, near, far, (float) Math.toDegrees(fov), aspect, false), far);
+        PortalNearPlane.distance(camera, near, far, (float) Math.toDegrees(fov), aspect, false), far);
   }
 
   @ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE", ordinal = 0,
@@ -133,6 +134,7 @@ public abstract class PortalGameRendererMixin {
     PortalEntityScenes.endFrame();
     PortalClipping.endFrame();
     PortalSurfaceRenderer.endFrame();
+    PortalFrameTerrainBudget.endFrame();
   }
 
   @Inject(method = "close", at = @At("TAIL"))

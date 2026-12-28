@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.portalix.client.gun.model.GunAttachment;
 import dev.portalix.client.gun.model.GunModel;
 import dev.portalix.client.particle.PortalParticleProgram.Renderer;
+import dev.portalix.client.portal.PortalEffectWarmup;
 import dev.portalix.client.render.BillboardOrientation;
 import dev.portalix.client.render.ParticleGeometry;
 import dev.portalix.resource.ModAssetLoader;
@@ -72,7 +73,8 @@ public final class GunIndicatorRenderer {
       int rgb,
       float age) {
     var palette = new Palette(rgb, mesh.isWorld());
-    Playback current = playback.get(palette);
+    boolean warmup = PortalEffectWarmup.active();
+    Playback current = warmup ? null : playback.get(palette);
     if (current == null || age < current.age) {
       var color = ParticleColor.channels(rgb);
       current =
@@ -80,7 +82,7 @@ public final class GunIndicatorRenderer {
               new PortalParticleSystem(
                   SYSTEMS, List.of(ROOTS.get(mesh.isWorld() ? 1 : 0)), color, rgb, age),
               age);
-      playback.put(palette, current);
+      if (!warmup) playback.put(palette, current);
     } else {
       current.simulation.advance(age - current.age);
       current.age = age;

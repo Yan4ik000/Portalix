@@ -1,7 +1,9 @@
 package dev.portalix.client;
 
+import dev.portalix.client.carry.CarriedBlockHandoff;
 import dev.portalix.client.carry.CarriedSong;
 import dev.portalix.client.particle.PortalPickupEvent;
+import dev.portalix.network.carry.CarryBlockPayload;
 import dev.portalix.network.carry.CarryGrabPayload;
 import dev.portalix.network.carry.CarryReleasePayload;
 import dev.portalix.network.carry.CarrySongPayload;
@@ -21,6 +23,10 @@ final class ClientPayloadHandlers {
   private ClientPayloadHandlers() {}
 
   static void register(ClientNetworking.Registration registration) {
+    registerReceiver(registration, CarryBlockPayload.TYPE,
+        (session, change) -> {
+          if (session.level != null) CarriedBlockHandoff.of(session.level).receive(session.level, change);
+        });
     registerReceiver(registration, CarrySongPayload.TYPE,
         (session, song) -> {
           if (session.level != null) CarriedSong.resume(session.level, song);

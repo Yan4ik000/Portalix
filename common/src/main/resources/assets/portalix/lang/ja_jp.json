@@ -1,4 +1,5 @@
 {
+  "entity.portalix.carried_block": "運搬中のブロック",
   "message.portalix.protocol.incompatible": "Portalixのネットワークプロトコルに互換性がありません。クライアントとサーバーで同じバージョンのPortalixを使用してください。",
   "message.portalix.access.denied": "このサーバーではポータルガンを使用できません。",
   "message.portalix.update.available": "アップデートがあります",

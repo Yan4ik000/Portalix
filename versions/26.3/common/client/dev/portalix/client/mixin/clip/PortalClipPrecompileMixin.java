@@ -3,7 +3,7 @@ package dev.portalix.client.mixin.clip;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import dev.portalix.client.compat.TerrainIntegration;
-import dev.portalix.client.compat.iris.IrisEffectTarget;
+import dev.portalix.client.compat.iris.IrisEffectPipelines;
 import dev.portalix.client.gun.model.GunMeshMaterials;
 import dev.portalix.client.portal.clip.PortalClipPipelineCache;
 import dev.portalix.client.render.ParticleRenderTypes;
@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class PortalClipPrecompileMixin {
   @Inject(method = "apply", at = @At("RETURN"))
   private void portalix$replaceEffectPipelines(CallbackInfo ci) {
-    IrisEffectTarget.clearPipelines();
+    IrisEffectPipelines.clear();
   }
 
   @ModifyExpressionValue(method = "lambda$reload$1", at = @At(value = "INVOKE",

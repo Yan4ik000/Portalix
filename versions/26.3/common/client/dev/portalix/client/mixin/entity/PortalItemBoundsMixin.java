@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.item.CuboidItemModelWrapper;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.item.ModelRenderProperties;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.resources.model.geometry.QuadCollection;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -26,7 +27,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(CuboidItemModelWrapper.class)
 abstract class PortalItemBoundsMixin {
-  @Shadow @Final private Supplier<Vector3fc[]> extents;
   @Shadow @Final private ModelRenderProperties properties;
   @Shadow @Final private Matrix4fc transformation;
   @Unique private Supplier<Vector3fc[]> portalix$extents;
@@ -34,7 +34,8 @@ abstract class PortalItemBoundsMixin {
   @Inject(method = "<init>", at = @At("RETURN"))
   private void portalix$modelExtents(List<ItemTintSource> tints, QuadCollection quads,
       ModelRenderProperties properties, Matrix4fc transformation, CallbackInfo ci) {
-    portalix$extents = ClientPlatform.INSTANCE.itemExtents(quads, extents);
+    portalix$extents = ClientPlatform.INSTANCE.itemExtents(
+        quads, ItemModelBounds.extents(quads.getAll(), BakedQuad::position));
   }
 
   @Inject(method = "update", at = @At("HEAD"), cancellable = true)
@@ -55,5 +56,4 @@ abstract class PortalItemBoundsMixin {
     properties.applyToLayer(layer, context);
     ci.cancel();
   }
-
 }

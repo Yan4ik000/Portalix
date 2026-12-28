@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import java.nio.ByteBuffer;
 import net.minecraft.client.renderer.GlobalSettingsUniform;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
@@ -26,6 +27,10 @@ abstract class UniformUploadMixin {
       ByteBuffer data,
       Operation<Void> original) {
 
+    if (!PortalSceneManager.isPortalView()) {
+      original.call(encoder, destination, data);
+      return;
+    }
     var staging = encoder.transientMemory().uploadStaging(data, 4, GpuBuffer.USAGE_COPY_SRC);
     encoder.copyToBuffer(staging, destination);
   }

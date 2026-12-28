@@ -92,7 +92,7 @@ public final class VanillaSceneTerrain {
     return sections != null && sections.getExisting(section.getSectionNode()) == section;
   }
 
-  public static PortalRenderSections sectionStorage(LevelRenderer renderer) {
+  private static PortalRenderSections sectionStorage(LevelRenderer renderer) {
     var area = ((LevelRendererAccessor) renderer).portalix$viewArea();
     return area instanceof PortalTerrainViewArea view ? view.storage() : null;
   }

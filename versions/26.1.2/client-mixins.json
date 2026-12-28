@@ -1,25 +1,12 @@
 {
+  "scene.PortalGameRendererMixin": [
+    "scene.PortalFogMixin"
+  ],
   "world.PortalLightUpdatesMixin": [
     "world.PortalTerrainDirtyMixin"
   ],
   "gpu.ProjectionBufferMixin": [
     "clip.PostChainPrecompileMixin"
-  ],
-  "scene.GameRendererAccessor": [
-    "scene.LightmapRenderStateExtractorAccessor"
-  ],
-  "entity.PortalEntitySubmitMixin": [
-    "entity.PortalEntityFeatureCaptureMixin",
-    "entity.PortalEntityFeatureLayerMixin",
-    "entity.PortalEntityFeatureRenderMixin",
-    "entity.PortalEntityFeatureShadowMixin",
-    "entity.PortalEntityBufferSourceMixin",
-    "entity.PortalEntityRenderTypeMixin"
-  ],
-  "carry.CarryPositionPacketMixin": [
-    "scene.PortalRenderTargetMixin",
-    "feature.PortalRenderQueueMixin",
-    "feature.PortalRenderDispatchMixin"
   ],
   "terrain.vanilla.TerrainPortalAsyncBuildMixin": [
     "terrain.vanilla.TerrainAllocationMapMixin"
@@ -36,6 +23,23 @@
   "terrain.vanilla.TerrainCompileQueueMixin": [
     "terrain.vanilla.SectionTaskAccessor",
     "terrain.vanilla.TerrainTaskMeshMixin"
+  ],
+  "scene.GameRendererAccessor": [
+    "scene.LightmapRenderStateExtractorAccessor"
+  ],
+  "entity.PortalEntitySubmitMixin": [
+    "entity.PortalEntityFeatureCaptureMixin",
+    "entity.PortalEntityFeatureLayerMixin",
+    "entity.PortalEntityFeatureRenderMixin",
+    "entity.PortalMovingBlockFeatureMixin",
+    "entity.PortalEntityFeatureShadowMixin",
+    "entity.PortalEntityBufferSourceMixin",
+    "entity.PortalEntityRenderTypeMixin"
+  ],
+  "carry.CarryPositionPacketMixin": [
+    "scene.PortalRenderTargetMixin",
+    "feature.PortalRenderQueueMixin",
+    "feature.PortalRenderDispatchMixin"
   ],
   "terrain.PortalSectionStorageMixin": [
     "terrain.vanilla.TerrainViewCenterMixin"

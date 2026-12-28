@@ -2,8 +2,8 @@ package dev.portalix.client.portal.render;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
-import com.mojang.blaze3d.resource.RenderTargetDescriptor;
 import com.mojang.blaze3d.resource.RenderTargetDescriptor.TextureProperties;
+import com.mojang.blaze3d.resource.RenderTargetDescriptor;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
@@ -26,7 +26,11 @@ public final class OitRefractionLayers implements AutoCloseable {
     return RenderSystem.getDevice().getDeviceInfo().limits().maxColorAttachments() >= 2;
   }
 
-  public OitRefractionLayers(GraphicsResourceAllocator resources, int width, int height) {
+  static OitRefractionLayers create(GraphicsResourceAllocator resources, RenderTarget opaque) {
+    return supported() ? new OitRefractionLayers(resources, opaque.width, opaque.height) : null;
+  }
+
+  private OitRefractionLayers(GraphicsResourceAllocator resources, int width, int height) {
     this.resources = resources;
     foregroundDescriptor = new RenderTargetDescriptor(width, height,
         new TextureProperties(new Vector4f(), FOREGROUND_FORMAT), null);

@@ -97,6 +97,13 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     return target;
   }
 
+  public RenderTarget rotateHistory(RenderTarget spare) {
+    var previous = target;
+    target = spare != null ? spare
+        : new TextureTarget("Portal history", target.width, target.height, true);
+    return previous;
+  }
+
   public Lightmap lightmap() {
     return lightmap;
   }
@@ -151,6 +158,10 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
   }
 
   public boolean isSectionVisible(BlockPos position) {
+    return isSectionVisible(renderer, position);
+  }
+
+  public static boolean isSectionVisible(LevelRenderer renderer, BlockPos position) {
     return renderer.isSectionCompiledAndVisible(position);
   }
 
@@ -262,11 +273,17 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     resources.release(new RenderTargetDescriptor(target.width, target.height, true, 0), target);
   }
 
-  @Override
-  public void close() {
+  public void release() {
     PortalFrameTerrainBudget.release(renderer);
     iris.close();
     PortalTerrainBackend.detach(renderer);
+    renderer.getVisibleSections().clear();
+    ((LevelRendererAccessor) renderer).portalix$nearbySections().clear();
+  }
+
+  @Override
+  public void close() {
+    release();
     renderer.close();
     features.close();
     target.destroyBuffers();

@@ -1,4 +1,5 @@
 {
+  "entity.portalix.carried_block": "Блок, що переноситься",
   "message.portalix.protocol.incompatible": "Мережеві протоколи Portalix несумісні. Установіть однакову версію Portalix на клієнті й сервері.",
   "message.portalix.access.denied": "На цьому сервері ви не маєте права користуватися портальною гарматою.",
   "message.portalix.update.available": "Доступне оновлення",

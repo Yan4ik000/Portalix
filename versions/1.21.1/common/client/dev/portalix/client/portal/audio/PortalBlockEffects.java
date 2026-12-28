@@ -3,8 +3,6 @@ package dev.portalix.client.portal.audio;
 import dev.portalix.portal.audio.PortalSoundPropagation.Observer;
 import dev.portalix.portal.geometry.PortalAperture;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 
 // ClientLevel animates blocks, but LevelRenderer decides which particles are actually created.
@@ -15,17 +13,7 @@ public final class PortalBlockEffects {
 
   public static void animateRemote(
       ClientLevel level, PortalEffectObservers.Animation animation, Block marker) {
-    var pos = new BlockPos.MutableBlockPos();
-    var random = RandomSource.create();
-    try {
-      animation.animateRemote(level.getRandom(), (observer, bx, by, bz) -> {
-        OBSERVER.set(observer);
-        // A radius of one keeps vanilla's block, fluid and ambient effects at the chosen position.
-        level.doAnimateTick(bx, by, bz, 1, random, marker, pos);
-      });
-    } finally {
-      OBSERVER.remove();
-    }
+    animation.animateRemote(level, marker, OBSERVER);
   }
 
   public static boolean visible(double x, double y, double z) {

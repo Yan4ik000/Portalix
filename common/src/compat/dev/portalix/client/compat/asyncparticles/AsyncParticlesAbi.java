@@ -25,7 +25,6 @@ record AsyncParticlesAbi(String clientPackage, QueueAccess queues) {
 
   static final String BEGIN_FRAME = "beginFrame(F)V";
   static final String COMPUTE = "compute()V";
-  static final String RESULT = GPU + "ComputeResult";
 
   private static final int NO_INSTANCE_BODY = Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE;
 
@@ -62,11 +61,17 @@ record AsyncParticlesAbi(String clientPackage, QueueAccess queues) {
       return "expected an instance method with a body at " + behavior.name + "." + BEGIN_FRAME;
     if (queues == QueueAccess.ENGINE) return engineMismatch(behavior);
 
-    for (String selector : new String[] {COMPUTE, "ensureComputeReady()L" + clientPackage + RESULT + ";"}) {
-      if (!hasMethod(behavior, selector, 0, NO_INSTANCE_BODY))
-        return "expected an instance method with a body at " + behavior.name + "." + selector;
-    }
-    readClass(resources, clientPackage + RESULT);
+    if (!hasMethod(behavior, COMPUTE, 0, NO_INSTANCE_BODY))
+      return "expected an instance method with a body at " + behavior.name + "." + COMPUTE;
+    // The portal pass cancels the method without accessing the returned GPU object.
+    var ready = behavior.methods.stream().filter(method -> method.name.equals("ensureComputeReady")).toList();
+    String gpu = clientPackage + GPU;
+    if (ready.size() != 1 || (ready.getFirst().access & NO_INSTANCE_BODY) != 0
+        || !(ready.getFirst().desc.equals("()L" + gpu + "ComputeResult;")
+            || ready.getFirst().desc.equals("()L" + gpu + "ParticleLayout;")))
+      return "expected an unambiguous GPU result at " + behavior.name + ".ensureComputeReady";
+    String result = ready.getFirst().desc;
+    readClass(resources, result.substring(3, result.length() - 1));
 
     var config = readClass(resources, clientPackage + "config/ConfigHelper");
     if ((config.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE)) != Opcodes.ACC_PUBLIC

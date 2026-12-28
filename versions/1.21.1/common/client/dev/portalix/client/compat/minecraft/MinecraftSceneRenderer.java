@@ -21,6 +21,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.core.BlockPos;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL30;
 
 @SuppressWarnings("try")
 public final class MinecraftSceneRenderer implements AutoCloseable {
@@ -63,6 +64,34 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     return target;
   }
 
+  private RenderTarget createHistory() {
+    try (var ignored = new FramebufferState()) {
+      var image = new RenderTarget(true) {
+        @Override
+        public void destroyBuffers() {
+          // Releasing an idle view must not unbind the current camera's draw target.
+          try (var state = new FramebufferState()) {
+            super.destroyBuffers();
+          }
+        }
+      };
+      image.resize(target.width, target.height, Minecraft.ON_OSX);
+      return image;
+    }
+  }
+
+  public RenderTarget rotateHistory(RenderTarget image) {
+    // The outline and Fabulous post chains retain the original framebuffer on 1.21.1.
+    if (image == null) image = createHistory();
+    try (var ignored = new FramebufferState()) {
+      GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId);
+      GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, image.frameBufferId);
+      GL30.glBlitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height,
+          GL30.GL_COLOR_BUFFER_BIT | GL30.GL_DEPTH_BUFFER_BIT, GL30.GL_NEAREST);
+    }
+    return image;
+  }
+
   public void retarget() {
     iris.invalidateHistory();
     PortalTerrainBackend.retargetView(renderer);
@@ -89,6 +118,10 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
   }
 
   public boolean isSectionVisible(BlockPos position) {
+    return isSectionVisible(renderer, position);
+  }
+
+  public static boolean isSectionVisible(LevelRenderer renderer, BlockPos position) {
     return renderer.isSectionCompiled(position);
   }
 
@@ -133,6 +166,28 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     }
   }
 
+  // Hidden views already cull terrain and compile sections during extract().
+  public void maintain() {}
+
+  public void prepareTarget() {
+    try (var ignored = new FramebufferState()) {
+      prepareTarget(1, 1, Minecraft.useShaderTransparency());
+    }
+  }
+
+  private boolean prepareTarget(int width, int height, boolean fabulous) {
+    boolean resize = target.width != width || target.height != height;
+    if (resize) target.resize(width, height, Minecraft.ON_OSX);
+    if (!initialized || fabulous != transparency) {
+      if (!initialized) renderer.initOutline();
+      renderer.graphicsChanged();
+      transparency = fabulous;
+      initialized = true;
+    }
+    if (resize) renderer.resize(width, height);
+    return resize;
+  }
+
   public void render(DeltaTracker delta, PortalSceneCamera camera, PortalEndpoint exit, int width, int height) {
     var client = Minecraft.getInstance();
     var main = ((MinecraftAccessor) client).portalix$mainTarget();
@@ -140,16 +195,8 @@ public final class MinecraftSceneRenderer implements AutoCloseable {
     var oldProjection = new Matrix4f(RenderSystem.getProjectionMatrix());
     var sorting = RenderSystem.getVertexSorting();
     try {
-      boolean resize = target.width != width || target.height != height;
-      if (resize) target.resize(width, height, Minecraft.ON_OSX);
       boolean fabulous = Minecraft.useShaderTransparency();
-      if (!initialized || fabulous != transparency) {
-        if (!initialized) renderer.initOutline();
-        renderer.graphicsChanged();
-        transparency = fabulous;
-        initialized = true;
-      }
-      if (resize) renderer.resize(width, height);
+      boolean resize = prepareTarget(width, height, fabulous);
       // Fabulous composites the clouds target even when renderLevel stops clearing it.
       // Keep this flag across scene reuse, just like the target itself.
       var clouds = fabulous ? renderer.getCloudsTarget() : null;

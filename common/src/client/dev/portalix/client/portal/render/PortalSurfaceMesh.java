@@ -75,13 +75,15 @@ public final class PortalSurfaceMesh {
   /**
    * Packs parameters for {@code portal.vsh}/{@code portal.fsh} into the texture matrix:
    * columns 0-1 hold scaled right/up axes, column 2 holds {@code sceneUv} (or identity
-   * when absent), and bottom row 3 holds {@code (hasSceneUv, tintedRim, zeroToOneDepth, UV_SCALE)}.
+   * when absent), column 0.w holds the interleaved phase, and column 3 holds
+   * {@code (hasSceneUv, tintedRim, zeroToOneDepth, UV_SCALE)}.
    */
   static Matrix4f surfaceTextureTransform(
-      Matrix4fc basis, Vector4fc sceneUv, boolean tintedRim, boolean zeroToOneDepth) {
+      Matrix4fc basis, Vector4fc sceneUv, float phase, boolean tintedRim, boolean zeroToOneDepth) {
     return new Matrix4f(basis)
         .scale(GRID_STEP_X, GRID_STEP_Y, GRID_STEP_X)
         .setColumn(2, sceneUv == null ? new Vector4f(1, 1, 0, 0) : sceneUv)
+        .m03(phase)
         .m30(sceneUv == null ? 0 : 1)
         .m31(tintedRim ? 1 : 0)
         .m32(zeroToOneDepth ? 1 : 0)

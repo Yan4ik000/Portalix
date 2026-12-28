@@ -34,8 +34,8 @@ public final class PortalDraw implements AutoCloseable {
   private final int equationRgb = glGetInteger(GL_BLEND_EQUATION_RGB);
   private final int equationAlpha = glGetInteger(GL_BLEND_EQUATION_ALPHA);
   private final boolean[] write = new boolean[4];
-  private final int[] textures = new int[6];
-  private final int[] samplers = new int[6];
+  private final int[] textures = new int[7];
+  private final int[] samplers = new int[7];
   private int bound;
   private static int clamp;
   private static int repeat;

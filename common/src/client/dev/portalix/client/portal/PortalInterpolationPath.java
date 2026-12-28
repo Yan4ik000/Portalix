@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 public final class PortalInterpolationPath {
   private final List<Crossing> crossings = new ArrayList<>();
@@ -59,17 +60,17 @@ public final class PortalInterpolationPath {
   }
 
   public Sample advance(Vec3 position, Vec3 target, double alpha) {
-    var sample = sample(crossings, position, target, alpha, false);
+    var sample = sample(crossings, position, target, alpha, null);
     crossings.subList(0, sample.crossings().size()).clear();
     return sample;
   }
 
-  static Sample render(List<Crossing> route, Vec3 position, Vec3 target, double alpha) {
-    return sample(route, position, target, alpha, true);
+  static Sample render(List<Crossing> route, Vec3 position, Vec3 target, double alpha, double pivotHeight) {
+    return sample(route, position, target, alpha, new Vec3(0, pivotHeight, 0));
   }
 
   private static Sample sample(List<Crossing> crossings, Vec3 position, Vec3 target, double alpha,
-      boolean render) {
+      @Nullable Vec3 renderPivot) {
     double length = 0;
     Vec3 cursor = position;
     for (var crossing : crossings) {
@@ -91,8 +92,9 @@ public final class PortalInterpolationPath {
     var next = passed.size() == crossings.size() ? null : crossings.get(passed.size());
     Vec3 end = next == null ? target : next.beforeFeet();
     double segment = position.distanceTo(end);
-    // Fitting an upright hitbox at the exit can move its feet relative to the transformed model.
-    if (render && next != null) end = next.link().transform().inverse().point(next.afterFeet());
+    // Fit the same model pivot on both sides even when the exit hitbox stays upright.
+    if (renderPivot != null && next != null)
+      end = next.link().transform().inversePoint(next.afterFeet().add(renderPivot)).subtract(renderPivot);
     return new Sample(
         segment == 0 ? end : position.lerp(end, Math.min(1, remaining / segment)),
         List.copyOf(passed));

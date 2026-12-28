@@ -1,4 +1,5 @@
 {
+  "entity.portalix.carried_block": "Carried Block",
   "message.portalix.protocol.incompatible": "Incompatible Portalix network protocol. Use matching Portalix versions on the client and server.",
   "message.portalix.access.denied": "You cannot use the portal gun on this server.",
   "message.portalix.update.available": "Update available",

@@ -1,40 +1,17 @@
 {
+  "scene.PortalGameRendererMixin": [
+    "scene.PortalFogMixin"
+  ],
   "scene.PortalPostPassMixin": [
     "gpu.UniformUploadMixin",
     "gpu.VulkanDescriptorBindingsMixin"
   ],
   "gpu.ProjectionBufferMixin": [
     "clip.PostChainPrecompileMixin",
-    "gpu.StagedBufferPoolMixin",
-    "gpu.TransientBlockPoolMixin",
     "gpu.GlTransientMemoryAccessor",
     "gpu.GlPersistentMappingMixin",
     "gpu.GlTransientFallbackMixin",
     "gpu.VulkanTransientMemoryMixin"
-  ],
-  "scene.PortalLevelExtractorMixin": [
-    "scene.TerrainOnlyExtractionMixin"
-  ],
-  "scene.GameRendererAccessor": [
-    "scene.LightmapRenderStateExtractorAccessor"
-  ],
-  "gpu.GlTextureCopyMixin": [
-    "gpu.GlBufferMapMixin",
-    "gpu.GlBufferFlushMixin"
-  ],
-  "scene.PortalBlockEntityRangeMixin": [
-    "terrain.ViewAreaAccessor"
-  ],
-  "scene.PortalExtractorStateMixin": [
-    "scene.SkyRendererAccessor"
-  ],
-  "entity.PortalEntitySubmitMixin": [
-    "entity.PortalSimpleSubmitMixin"
-  ],
-  "entity.PortalItemBoundsMixin": [
-    "entity.PortalTranslucentSubmitMixin",
-    "entity.PortalFeatureGroupMixin",
-    "entity.PortalFeatureGroupingMixin"
   ],
   "terrain.vanilla.TerrainPortalAsyncBuildMixin": [
     "terrain.vanilla.TerrainAllocationMapMixin"
@@ -52,8 +29,32 @@
     "terrain.vanilla.SectionTaskAccessor",
     "terrain.vanilla.TerrainTaskMeshMixin"
   ],
+  "scene.PortalLevelExtractorMixin": [
+    "scene.TerrainOnlyExtractionMixin"
+  ],
+  "scene.GameRendererAccessor": [
+    "scene.LightmapRenderStateExtractorAccessor"
+  ],
+  "gpu.GlTextureCopyMixin": [
+    "gpu.GlBufferMapMixin",
+    "gpu.GlBufferFlushMixin"
+  ],
+  "scene.PortalBlockEntityRangeMixin": [
+    "terrain.ViewAreaAccessor"
+  ],
   "terrain.PortalSectionStorageMixin": [
     "terrain.SectionUpdateTrackerAccessor",
     "terrain.SharedTerrainViewMixin"
+  ],
+  "scene.PortalExtractorStateMixin": [
+    "scene.SkyRendererAccessor"
+  ],
+  "entity.PortalEntitySubmitMixin": [
+    "entity.PortalSimpleSubmitMixin"
+  ],
+  "entity.PortalItemBoundsMixin": [
+    "entity.PortalTranslucentSubmitMixin",
+    "entity.PortalFeatureGroupMixin",
+    "entity.PortalFeatureGroupingMixin"
   ]
 }

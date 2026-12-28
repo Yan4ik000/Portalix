@@ -13,6 +13,6 @@ final class BlackTarget {
     var target = new TextureTarget("Shader test", 1, 1, false, GpuFormat.RGBA8_UNORM);
     RenderSystem.getDevice().createCommandEncoder().clearColorTexture(target.getColorTexture(),
         new Vector4f(0, 0, 0, 1));
-    return new PortalSceneManager.Scene(target, new Vector4f(1, 1, 0, 0));
+    return new PortalSceneManager.Scene(target, new Vector4f(1, 1, 0, 0), null, 0, null);
   }
 }

@@ -1,4 +1,5 @@
 {
+  "entity.portalix.carried_block": "كتلة محمولة",
   "message.portalix.protocol.incompatible": "بروتوكول شبكة Portalix غير متوافق. استخدم الإصدار نفسه من Portalix على جهازك وعلى الخادم.",
   "message.portalix.access.denied": "لا يمكنك استخدام مدفع البوابات على هذا الخادم.",
   "message.portalix.update.available": "يتوفر تحديث",

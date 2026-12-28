@@ -1,10 +1,12 @@
 package dev.portalix.client.portal.camera;
 
+import dev.portalix.api.PortalEndpoint;
 import dev.portalix.client.compat.minecraft.MinecraftCamera;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.geometry.PortalAperture;
+import dev.portalix.portal.geometry.PortalEllipse;
 import dev.portalix.portal.query.PortalRaycast;
 import dev.portalix.portal.traversal.PortalCollisionWorld;
 import dev.portalix.portal.traversal.PortalEntityMovement;
@@ -14,12 +16,17 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -96,13 +103,51 @@ public final class PortalCameraEnvironment {
         .getLocation();
   }
 
+  public static Vec3 exitSample(PortalEndpoint exit, Vec3 position) {
+    if (PortalAperture.signedDistance(exit, position) >= 0) return position;
+    Vec3 relative = position.subtract(exit.center());
+    double x = Math.clamp(relative.dot(exit.right()), -exit.width() / 2, exit.width() / 2);
+    double y = Math.clamp(relative.dot(exit.up()), -exit.height() / 2, exit.height() / 2);
+    Vec3 sample = exit.center().add(exit.right().scale(x)).add(exit.up().scale(y)).add(exit.normal().scale(.001));
+    return exit.normal().y == 1 ? new PortalEllipse(exit, 0).project(sample) : sample;
+  }
+
+  public static FogType nearPlaneFog(BlockGetter level, Vec3 eye, PortalEndpoint exit, Camera.NearPlane plane) {
+    for (var offset :
+        List.of(
+            plane.getPointOnPlane(0, 0),
+            plane.getTopLeft(),
+            plane.getTopRight(),
+            plane.getBottomLeft(),
+            plane.getBottomRight())) {
+      Vec3 point = eye.add(offset);
+      if (PortalAperture.signedDistance(exit, point) < 0) continue;
+      var pos = BlockPos.containing(point);
+      var sample = level.getFluidState(pos);
+      if (sample.is(FluidTags.LAVA) && point.y <= pos.getY() + sample.getHeight(level, pos)) return FogType.LAVA;
+      if (level.getBlockState(pos).is(Blocks.POWDER_SNOW)) return FogType.POWDER_SNOW;
+    }
+    return FogType.NONE;
+  }
+
   public static boolean eyeInFluid(Player player, TagKey<Fluid> tag) {
     return inFluidAt(player.level(), MinecraftCamera.position(Minecraft.getInstance()), tag);
   }
 
   public static boolean inFluidAt(BlockGetter level, Vec3 eye, TagKey<Fluid> tag) {
+    var fluid = fluidAt(level, eye);
+    return !fluid.isEmpty() && fluid.is(tag);
+  }
+
+  public static FluidState cameraFluid(Minecraft client) {
+    return fluidAt(client.level, MinecraftCamera.position(client));
+  }
+
+  private static FluidState fluidAt(BlockGetter level, Vec3 eye) {
     BlockPos block = BlockPos.containing(eye);
     var fluid = level.getFluidState(block);
-    return fluid.is(tag) && eye.y < block.getY() + fluid.getHeight(level, block);
+    return !fluid.isEmpty() && eye.y < block.getY() + fluid.getHeight(level, block)
+        ? fluid
+        : Fluids.EMPTY.defaultFluidState();
   }
 }

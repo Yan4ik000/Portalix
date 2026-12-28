@@ -11,6 +11,10 @@ public final class PortalEntityClipping {
 
   private PortalEntityClipping() {}
 
+  public static PortalEntitySlice slice() {
+    return slice;
+  }
+
   public static void begin(PortalEntitySlice value) {
     slice = value;
     submitting =

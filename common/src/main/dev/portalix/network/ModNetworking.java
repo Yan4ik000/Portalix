@@ -1,5 +1,6 @@
 package dev.portalix.network;
 
+import dev.portalix.network.carry.CarryBlockPayload;
 import dev.portalix.network.carry.CarryGrabPayload;
 import dev.portalix.network.carry.CarryReleasePayload;
 import dev.portalix.network.carry.CarrySongPayload;
@@ -69,6 +70,7 @@ public final class ModNetworking {
     registration.clientbound(GunShotPayload.TYPE, GunShotPayload.CODEC);
     registration.clientbound(GunStatePayload.TYPE, GunStatePayload.CODEC);
     registration.clientbound(PortalImpactPayload.TYPE, PortalImpactPayload.CODEC);
+    registration.clientbound(CarryBlockPayload.TYPE, CarryBlockPayload.CODEC);
     registration.clientbound(CarryGrabPayload.TYPE, CarryGrabPayload.CODEC);
     registration.clientbound(CarryStatePayload.TYPE, CarryStatePayload.CODEC);
     registration.clientbound(CarryReleasePayload.TYPE, CarryReleasePayload.CODEC);

@@ -2,13 +2,16 @@ package dev.portalix.client.mixin.entity;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.portalix.client.carry.CarriedBlockRenderState;
 import dev.portalix.client.portal.entity.PortalEntityRenderHooks;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -30,7 +33,8 @@ public abstract class PortalEntitySubmitMixin {
       double z,
       PoseStack poses,
       SubmitNodeCollector collector,
-      Operation<Void> original) {
+      Operation<Void> original, @Local(argsOnly = true) LevelRenderState world) {
+    if (state instanceof CarriedBlockRenderState block) block.matchTerrain(world.blockEntityRenderStates);
     PortalEntityRenderHooks.submit(dispatcher, state, camera, x, y, z, poses, collector, original);
   }
 }

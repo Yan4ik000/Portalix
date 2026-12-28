@@ -7,6 +7,7 @@ import dev.portalix.client.config.PortalixClientSettings;
 import dev.portalix.client.particle.ParticleCollector;
 import dev.portalix.client.platform.ClientPlatform;
 import dev.portalix.client.portal.PortalCollector;
+import dev.portalix.client.portal.PortalEffectWarmup;
 import dev.portalix.client.render.ParticleView;
 import dev.portalix.gun.GunPermissions;
 import dev.portalix.item.ModItems;
@@ -32,6 +33,16 @@ public final class GunRenderEvents {
         new Vec3(camera.orientation.transform(new Vector3f(1, 0, 0))),
         new Vec3(camera.orientation.transform(new Vector3f(0, 1, 0))),
         camera.initialized ? camera.cullFrustum::isVisible : bounds -> true);
+    if (PortalEffectWarmup.active()) {
+      if (PortalEffectWarmup.primaryView() && !IrisShaders.shadowPass()) {
+        // Populate the hotbar atlas off screen while the level is loading.
+        var client = Minecraft.getInstance();
+        var graphics = new GuiGraphicsExtractor(client, GuiAccess.renderState(client), 0, 0);
+        graphics.fakeItem(ModItems.gun(PortalGunVariant.STANDARD).getDefaultInstance(), -16, -16);
+      }
+      PortalEffectWarmup.submit(view, new ParticleCollector(collector.order(0)));
+      return;
+    }
     PortalixClient.portals().submit(view, new PortalCollector(collector));
     PortalixClient.shotEffects().submit(view, new ParticleCollector(collector.order(0)));
   }

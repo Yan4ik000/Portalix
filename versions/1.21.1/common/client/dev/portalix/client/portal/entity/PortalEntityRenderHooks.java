@@ -16,15 +16,16 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.OutlineBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 
 public final class PortalEntityRenderHooks {
   private PortalEntityRenderHooks() {}
 
-  public record Projection(Entity entity, Vec3 feet, Quaternionf rotation, PortalEntitySlice slice,
+  public record Projection(Entity entity, Vec3 sourceFeet, Vec3 feet, Quaternionf rotation, PortalEntitySlice slice,
       MultiBufferSource buffers) {}
 
   private static Projection current;
@@ -37,7 +38,10 @@ public final class PortalEntityRenderHooks {
       double x, double y, double z, float yaw, float partial, PoseStack poses,
       MultiBufferSource buffers, int light, Operation<Void> original) {
     var carried = PortalixClient.carryController().renderCenter(entity, partial);
-    var orientation = PortalixClient.carryController().renderRotation(entity, partial);
+    var cart = entity instanceof AbstractMinecart
+        ? new Quaternionf().rotationY((float) Math.toRadians(180 - yaw))
+            .rotateZ((float) Math.toRadians(-Mth.lerp(partial, entity.xRotO, entity.getXRot()))) : null;
+    var orientation = PortalBodyPose.rotation(entity, partial, cart);
     var playback = PortalEntityPlayback.pose(entity, partial);
     if (!PortalEntityScenes.isManaged(entity) && orientation == null && carried == null && playback == null) {
       PortalEntityScenes.seen(entity);
@@ -46,23 +50,24 @@ public final class PortalEntityRenderHooks {
     }
     var feet = carried != null ? carried.subtract(0, entity.getBbHeight() * .5, 0)
         : playback != null ? playback.feet() : eye.add(x, y, z);
+    var probe = PortalBodyPose.lightProbe(entity, feet, orientation);
     var view = PortalSceneFrame.currentCameraState();
     for (var slice : PortalEntityScenes.slices(entity)) {
       if (!IrisShaders.shadowPass() && view != null && PortalEntityScenes.isManaged(entity)
           && !PortalSceneManager.entityFrustum(view.cullFrustum).isVisible(slice.bounds())) continue;
       PortalEntityScenes.seen(entity);
-      var projected = slice.position(feet);
+      var projected = slice.position(PortalBodyPose.origin(feet, entity.getBbHeight(), orientation));
       var offset = projected.subtract(eye);
       var rotation = slice.rotation();
       if (orientation != null) rotation.mul(orientation);
       var mask = slice.portal() == null ? null
           : new PortalEntityClipMask(slice.portal(), slice.anchor(), slice.replica(), slice.oval(), false);
-      int packed = light(dispatcher, entity, feet, slice, light);
+      int packed = light(dispatcher, entity, probe, slice);
       var previous = current;
       var camera = dispatcher.cameraOrientation();
       poses.pushPose();
       try {
-        current = new Projection(entity, projected, rotation, slice, buffers);
+        current = new Projection(entity, feet, projected, rotation, slice, buffers);
         poses.translate(offset.x, offset.y, offset.z);
         poses.mulPose(rotation);
         dispatcher.overrideCameraOrientation(rotation.conjugate(new Quaternionf()).mul(camera));
@@ -88,13 +93,8 @@ public final class PortalEntityRenderHooks {
     }
   }
 
-  private static int light(EntityRenderDispatcher dispatcher, Entity entity, Vec3 feet,
-      PortalEntitySlice slice, int fallback) {
-    if (slice.portal() == null) return fallback;
-    var probe = entity.getLightProbePosition(1).subtract(entity.position()).add(feet);
-    var point = slice.position(probe);
-    double distance = PortalAperture.signedDistance(slice.portal(), point);
-    var pos = BlockPos.containing(point.add(slice.portal().normal().scale(Math.max(0, .001 - distance))));
+  private static int light(EntityRenderDispatcher dispatcher, Entity entity, Vec3 probe, PortalEntitySlice slice) {
+    var pos = PortalBodyPose.lightPosition(slice, probe);
     var access = (EntityRendererAccessor) dispatcher.getRenderer(entity);
     return LightTexture.pack(access.portalix$blockLight(entity, pos), access.portalix$skyLight(entity, pos));
   }

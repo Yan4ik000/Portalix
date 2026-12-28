@@ -40,7 +40,7 @@ public final class PortalShader {
         #define PARTICLE_TINTED PortalixMaterial.z
         #define PARTICLE_LINEAR_OUTPUT PortalixMaterial.w"""),
     MARKER("portal_marker", "portal_marker", ""),
-    SURFACE("portal", "portal", ""),
+    SURFACE("portal", "portal", "#define PORTALIX_TEMPORAL\n#define PORTALIX_LEGACY"),
     RIM("portal_particle", "portal_particle", ""),
     TINTED_RIM("portal_particle", "portal_particle", "#define PORTALIX_TINTED_PARTICLE"),
     REFRACTION("portal_particle", "portal_particle_refract", ""),

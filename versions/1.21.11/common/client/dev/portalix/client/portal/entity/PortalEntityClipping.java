@@ -16,6 +16,10 @@ public final class PortalEntityClipping {
 
   private PortalEntityClipping() {}
 
+  public static PortalEntitySlice slice() {
+    return slice;
+  }
+
   public static void begin(PortalEntitySlice value) {
     slice = value;
     submitting =
@@ -80,11 +84,15 @@ public final class PortalEntityClipping {
     // Keep glint in its fixed buffer. A cloned layer could flush the shared base
     // buffer too early. The depth-equal pass follows the clipped base geometry.
     if (source.pipeline() == RenderPipelines.GLINT) return source;
-    return LAYERS.computeIfAbsent(new Layer(source, mask), key -> {
-      RenderType layer = RenderType.create("portalix_clipped", ((RenderTypeStateAccessor) source).portalix$state());
-      MASKS.put(layer, mask);
-      return layer;
-    });
+    var key = new Layer(source, mask);
+    var cached = LAYERS.get(key);
+    if (cached != null) return cached;
+    var layer = source instanceof WrappedLayer wrapped
+        ? wrapped.portalix$clipped(mask)
+        : RenderType.create("portalix_clipped", ((RenderTypeStateAccessor) source).portalix$state());
+    LAYERS.put(key, layer);
+    MASKS.put(layer, mask);
+    return layer;
   }
 
   public static PortalEntityClipMask mask(RenderType type) {
@@ -96,6 +104,10 @@ public final class PortalEntityClipping {
     LAYERS.clear();
     rendering = null;
     end();
+  }
+
+  public interface WrappedLayer {
+    RenderType portalix$clipped(PortalEntityClipMask mask);
   }
 
   private record Layer(RenderType type, PortalEntityClipMask mask) {}
