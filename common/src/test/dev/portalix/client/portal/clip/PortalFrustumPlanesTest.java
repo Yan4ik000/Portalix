@@ -1,7 +1,10 @@
 package dev.portalix.client.portal.clip;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -11,6 +14,43 @@ import org.junit.jupiter.api.Test;
 
 class PortalFrustumPlanesTest {
   private static final float[][] ANGLES = {{0, 0, 0}, {90, 35, 0}};
+
+  @Test void preparedSectionsCoverTheWholeCameraCellAcrossZero() {
+    var low = new Vec3(-8, 64, 0);
+    var high = new Vec3(-.001, 71.999, 7.999);
+    assertEquals(low, PortalFrustumPlanes.preparationCell(low));
+    assertEquals(low, PortalFrustumPlanes.preparationCell(high));
+    assertEquals(new Vec3(0, 72, -8), PortalFrustumPlanes.preparationCell(new Vec3(0, 72, -.001)));
+
+    var projection = new Matrix4f().perspective(radians(70), 16f / 9, .05f, 128);
+    var intersection = PortalFrustumPlanes.set(new FrustumIntersection(), projection);
+    for (int corner = 0; corner < 8; corner++) {
+      var eye = new Vec3((corner & 1) == 0 ? low.x : high.x,
+          (corner & 2) == 0 ? low.y : high.y, (corner & 4) == 0 ? low.z : high.z);
+      for (int x = -64; x <= 64; x += 16) {
+        for (int z = -64; z <= 16; z += 16) {
+          int prepared = PortalFrustumPlanes.intersectPreparationCell(
+              intersection, low, x, 64, z, x + 16, 80, z + 16);
+          float dx = (float) (x - eye.x);
+          float dy = (float) (64 - eye.y);
+          float dz = (float) (z - eye.z);
+          if (intersection.testAab(dx, dy, dz, dx + 16, dy + 16, dz + 16))
+            assertTrue(prepared == FrustumIntersection.INSIDE || prepared == FrustumIntersection.INTERSECT);
+        }
+      }
+    }
+  }
+
+  @Test void infinitePlaneStillAllowsTheCameraCubeInside() {
+    var projection = new Matrix4f().perspective(radians(70), 16f / 9, .05f, 128);
+    assertFalse(PortalFrustumPlanes.hasInfiniteDepth(projection));
+    for (int sign : new int[] {1, -1}) {
+      projection.m22(sign * projection.m23()).m32(-sign * .1f);
+      assertTrue(PortalFrustumPlanes.hasInfiniteDepth(projection));
+      var frustum = PortalFrustumPlanes.set(new FrustumIntersection(), projection);
+      assertEquals(FrustumIntersection.INSIDE, frustum.intersectAab(-4, -4, -20, 4, 4, -12));
+    }
+  }
 
   @Test void frustumClassificationMatchesTheProjectedView() {
     var intersection = new FrustumIntersection();

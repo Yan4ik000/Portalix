@@ -26,6 +26,11 @@ record PortalSceneViewport(
     return targetDimension(width, screenWidth, resolutionScale(recursionDepth));
   }
 
+  int interleavedWidth() {
+    int raster = targetWidth();
+    return recursionDepth == 0 ? raster : Math.min(raster, Math.ceilDiv(3 * raster, 4 * TARGET_TILE) * TARGET_TILE);
+  }
+
   int targetHeight() {
     return targetDimension(height, screenHeight, resolutionScale(recursionDepth));
   }
@@ -55,6 +60,16 @@ record PortalSceneViewport(
 
   static PortalSceneViewport of(
       PortalScreenVisibility.Bounds bounds, int width, int height, int recursionDepth) {
+    return of(bounds, width, height, recursionDepth, TILE);
+  }
+
+  static PortalSceneViewport raster(PortalScreenVisibility.Bounds bounds, int width, int height) {
+    // Culling only needs the filter margin, not the extra pixels in the final allocation tile.
+    return of(bounds, width, height, 0, 1);
+  }
+
+  private static PortalSceneViewport of(
+      PortalScreenVisibility.Bounds bounds, int width, int height, int recursionDepth, int tile) {
     float scale = resolutionScale(recursionDepth);
     // Keep at least one target texel around the bounds so linear filtering never samples outside.
     int pad = Math.max(1, (int) Math.ceil(1.0 / scale));
@@ -62,8 +77,8 @@ record PortalSceneViewport(
     int y = Math.max(0, (int) Math.floor((bounds.bottom() + 1) * .5 * height - pad));
     int right = Math.min(width, (int) Math.ceil((bounds.right() + 1) * .5 * width + pad));
     int top = Math.min(height, (int) Math.ceil((bounds.top() + 1) * .5 * height + pad));
-    int w = Math.min(width, Math.ceilDiv(Math.max(1, right - x), TILE) * TILE);
-    int h = Math.min(height, Math.ceilDiv(Math.max(1, top - y), TILE) * TILE);
+    int w = Math.min(width, Math.ceilDiv(Math.max(1, right - x), tile) * tile);
+    int h = Math.min(height, Math.ceilDiv(Math.max(1, top - y), tile) * tile);
     return new PortalSceneViewport(
         Math.min(x, width - w), Math.min(y, height - h), w, h, width, height, recursionDepth);
   }

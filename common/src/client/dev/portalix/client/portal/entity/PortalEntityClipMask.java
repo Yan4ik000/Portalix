@@ -3,12 +3,35 @@ package dev.portalix.client.portal.entity;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.portal.geometry.PortalAperture;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4fc;
 import org.joml.Vector4f;
 
 public record PortalEntityClipMask(
     PortalEndpoint portal, Vec3 anchor, boolean replica, boolean oval, boolean shadow) {
   public float bias() {
-    return shadow ? (float) PortalAperture.PLANE_EPSILON : 0;
+    // A flat face resting on the jamb belongs to the source. Use the same
+    // shifted plane on both sides so rounding cannot erase it from both.
+    return (float) (shadow || replica ? PortalAperture.PLANE_EPSILON : -PortalAperture.PLANE_EPSILON);
+  }
+
+  static boolean replicaInView(PortalEndpoint portal, Vec3 anchor, Vec3 eye, Matrix4fc viewProjection) {
+    // Replica fragments lie on rays from the anchor through the aperture. If the
+    // entire aperture is outside one side plane and all its rays point
+    // farther out, even a held item extending past the frame cannot be visible.
+    if (PortalAperture.signedDistance(portal, anchor) >= -PortalAperture.PLANE_EPSILON) return true;
+    var center = portal.center().subtract(eye);
+    var direction = portal.center().subtract(anchor);
+    var right = portal.right();
+    var plane = new Vector4f();
+    for (int i = Matrix4fc.PLANE_NX; i <= Matrix4fc.PLANE_PY; i++) {
+      viewProjection.frustumPlane(i, plane);
+      var normal = new Vec3(plane.x, plane.y, plane.z);
+      double extent = (Math.abs(normal.dot(right)) * portal.width()
+          + Math.abs(normal.dot(portal.up())) * portal.height()) * .5;
+      if (normal.dot(center) + plane.w + extent < -PortalAperture.PLANE_EPSILON
+          && normal.dot(direction) + extent < -PortalAperture.PLANE_EPSILON) return false;
+    }
+    return true;
   }
 
   public Vector4f[] aperture() {
