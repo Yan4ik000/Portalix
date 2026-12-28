@@ -36,6 +36,7 @@
     "compat.iris.IrisClipShaderMixin"${irisSodiumShaders},
     "compat.iris.IrisClipBindingsMixin",
     "compat.iris.IrisShadowClipMixin",
+    "compat.iris.IrisShadowPlanesAccessor",
     "compat.iris.IrisShadowReceiversMixin",
     "compat.iris.IrisSceneFormatMixin",
     "compat.iris.IrisPrewarmTargetMixin",

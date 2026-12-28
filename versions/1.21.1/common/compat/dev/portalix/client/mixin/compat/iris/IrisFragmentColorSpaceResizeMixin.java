@@ -1,6 +1,7 @@
 package dev.portalix.client.mixin.compat.iris;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import dev.portalix.client.compat.iris.IrisGl;
 import dev.portalix.client.compat.iris.IrisScene;
 import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
@@ -23,7 +24,7 @@ abstract class IrisFragmentColorSpaceResizeMixin {
   @Shadow private int swapTexture;
 
   @ModifyExpressionValue(method = "rebuildProgram", at = @At(value = "INVOKE", target =
-      "Lcom/mojang/blaze3d/platform/GlStateManager;_genTexture()I"), allow = 1)
+      IrisGl.STATE_MANAGER + "_genTexture()I"), allow = 1)
   private int portalix$trackSwapTexture(int texture) {
     return IrisScene.trackTexture(texture);
   }
@@ -38,6 +39,7 @@ abstract class IrisFragmentColorSpaceResizeMixin {
   @Inject(method = "rebuildProgram", at = @At("HEAD"), cancellable = true)
   private void portalix$resizeStorage(
       int width, int height, ColorSpace colorSpace, CallbackInfo ci) {
+    if (!IrisScene.preparing() && IrisScene.current() == null) return;
     if (program == null || this.colorSpace != colorSpace) return;
     if (this.width != width || this.height != height) {
       IrisRenderSystem.texImage2D(

@@ -8,6 +8,8 @@ import net.irisshaders.iris.gl.image.GlImage;
 import net.minecraft.client.Minecraft;
 
 public final class IrisSceneTargets {
+  public static final float CENTER_DEPTH_CLEAR = 0.0F;
+
   private IrisSceneTargets() {}
 
   public static RenderTarget primaryTarget() {

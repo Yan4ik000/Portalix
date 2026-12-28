@@ -4,9 +4,16 @@ import dev.portalix.client.compat.sodium.SodiumRenderVersions;
 import dev.portalix.client.portal.clip.PortalShaderInterface;
 import dev.portalix.client.render.GlslSource;
 import java.util.Map;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 
 final class IrisShaderAbi {
+  static final boolean HARDWARE_CLIPPING = true;
+
   private IrisShaderAbi() {}
+
+  static boolean clouds(ShaderKey key) {
+    return key == ShaderKey.CLOUDS;
+  }
 
   private static boolean generatedClouds(GlslSource source) {
     // Only the core transformer injects/renames UV1; compatibility clouds generate vertices.

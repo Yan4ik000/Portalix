@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.portalix.client.compat.iris.IrisEffectTarget;
 import dev.portalix.client.compat.iris.IrisPortalComposite;
+import dev.portalix.client.portal.render.PortalHandRenderer;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.irisshaders.iris.pathways.HandRenderer;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
@@ -18,20 +19,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(HandRenderer.class)
 abstract class IrisPortalHandMixin {
-  @Inject(
-      method = {"renderSolid", "renderTranslucent"},
-      at = @At("HEAD"),
-      cancellable = true)
-  private void portalix$cameraLocalHand(CallbackInfo ci) {
-    if (PortalSceneManager.isPortalView()) ci.cancel();
-  }
-
   @WrapMethod(method = {"renderSolid", "renderTranslucent"})
-  private void portalix$handEffects(Matrix4fc modelMatrix, float tickDelta, Camera camera,
+  private void portalix$cameraLocalHand(Matrix4fc modelMatrix, float tickDelta, Camera camera,
       CameraRenderState cameraState, GameRenderer gameRenderer, WorldRenderingPipeline pipeline,
       Operation<Void> original) {
-    IrisEffectTarget.handPass(() ->
-        original.call(modelMatrix, tickDelta, camera, cameraState, gameRenderer, pipeline));
+    if (PortalSceneManager.isPortalView()) return;
+    var player = gameRenderer.gameRenderState().levelRenderState.playerRenderState;
+    PortalHandRenderer.render(player, () -> IrisEffectTarget.handPass(() ->
+        original.call(modelMatrix, tickDelta, camera, cameraState, gameRenderer, pipeline)));
   }
 
   @Inject(method = {"renderSolid", "renderTranslucent"}, at = @At(value = "INVOKE", target =

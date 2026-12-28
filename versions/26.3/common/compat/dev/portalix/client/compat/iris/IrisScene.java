@@ -1,1 +1,0 @@
-../../../../../../../../1.21.11/common/compat/dev/portalix/client/compat/iris/IrisScene.java

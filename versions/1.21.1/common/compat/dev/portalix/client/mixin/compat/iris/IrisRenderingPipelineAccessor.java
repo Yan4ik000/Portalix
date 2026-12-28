@@ -1,6 +1,6 @@
 package dev.portalix.client.mixin.compat.iris;
 
-import dev.portalix.client.compat.iris.IrisScenePipeline;
+import dev.portalix.client.compat.iris.IrisLegacyPipeline;
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.gl.program.ComputeProgram;
@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(IrisRenderingPipeline.class)
-public interface IrisRenderingPipelineAccessor extends IrisScenePipeline.Legacy {
+public interface IrisRenderingPipelineAccessor extends IrisLegacyPipeline {
   @Accessor("initializedBlockIds")
   boolean portalix$blockIdsInitialized();
 

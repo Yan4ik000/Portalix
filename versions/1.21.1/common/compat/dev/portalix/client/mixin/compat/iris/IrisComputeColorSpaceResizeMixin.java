@@ -1,5 +1,6 @@
 package dev.portalix.client.mixin.compat.iris;
 
+import dev.portalix.client.compat.iris.IrisScene;
 import net.irisshaders.iris.gl.program.ComputeProgram;
 import net.irisshaders.iris.pathways.colorspace.ColorSpace;
 import net.irisshaders.iris.pathways.colorspace.ColorSpaceComputeConverter;
@@ -19,6 +20,7 @@ abstract class IrisComputeColorSpaceResizeMixin {
   @Inject(method = "rebuildProgram", at = @At("HEAD"), cancellable = true)
   private void portalix$resizeDispatch(
       int width, int height, ColorSpace colorSpace, CallbackInfo ci) {
+    if (!IrisScene.preparing() && IrisScene.current() == null) return;
     if (program == null || this.colorSpace != colorSpace) return;
     // Dimensions affect dispatch, while only the color space specializes the shader.
     this.width = width;

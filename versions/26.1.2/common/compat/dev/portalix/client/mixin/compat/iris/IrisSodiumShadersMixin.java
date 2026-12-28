@@ -1,5 +1,6 @@
 package dev.portalix.client.mixin.compat.iris;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import dev.portalix.client.compat.iris.IrisPortalShaders;
 import java.util.Map;
 import net.irisshaders.iris.gl.blending.AlphaTest;
@@ -9,14 +10,12 @@ import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = SodiumPrograms.class, remap = false)
 abstract class IrisSodiumShadersMixin {
-  @Inject(method = "transformShaders", at = @At("RETURN"), cancellable = true)
-  private void portalix$clip(ProgramSource source, AlphaTest alphaTest, ProgramSet programs, boolean shadow,
-      CallbackInfoReturnable<Map<PatchShaderType, String>> ci) {
-    ci.setReturnValue(IrisPortalShaders.sodium(ci.getReturnValue(), shadow));
+  @ModifyReturnValue(method = "transformShaders", at = @At("RETURN"))
+  private Map<PatchShaderType, String> portalix$clip(Map<PatchShaderType, String> shaders,
+      ProgramSource source, AlphaTest alphaTest, ProgramSet programs, boolean shadow) {
+    return IrisPortalShaders.sodium(shaders, shadow);
   }
 }

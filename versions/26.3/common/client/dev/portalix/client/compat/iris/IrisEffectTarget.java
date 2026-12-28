@@ -1,36 +1,17 @@
 package dev.portalix.client.compat.iris;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import dev.portalix.PortalixMod;
 import dev.portalix.client.compat.RenderScope;
 import dev.portalix.client.compat.ShaderBackend;
-import dev.portalix.client.compat.minecraft.PipelineVariant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
 public final class IrisEffectTarget {
   private static final ScopedValue<List<Runnable>> handDraws = ScopedValue.newInstance();
-  private static final Map<PipelineFormat, RenderPipeline> pipelines = new HashMap<>();
   private static RenderTarget target;
 
   private IrisEffectTarget() {}
-
-  public static RenderPipeline pipeline(RenderPipeline source, GpuFormat format) {
-    if (source.getColorTargetStates().getFirst().format() == format) return source;
-    return pipelines.computeIfAbsent(new PipelineFormat(source, format), key ->
-        new PipelineVariant(key.source, PortalixMod.id("pipeline/iris/"
-            + key.source.getLocation().getNamespace() + "/" + key.source.getLocation().getPath()
-            + "/" + key.format.name().toLowerCase(Locale.ROOT)))
-            .colorFormat(key.format).build());
-  }
-
-  private record PipelineFormat(RenderPipeline source, GpuFormat format) {}
 
   public static GpuTextureView color(RenderTarget fallback) {
     return (target == null ? fallback : target).getColorTextureView();
@@ -78,12 +59,6 @@ public final class IrisEffectTarget {
 
   public static void clear() {
     if (ShaderBackend.INSTANCE != null) ShaderBackend.INSTANCE.clearEffects();
-  }
-
-  // The device cache keys compiled pipelines by identity. Level resets release
-  // framebuffers but must keep the same descriptors until the shader cache changes.
-  public static void clearPipelines() {
-    pipelines.clear();
   }
 
   public static void endFrame() {

@@ -3,13 +3,14 @@ package dev.portalix.client.compat.iris;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import dev.portalix.client.compat.RenderScope;
 import dev.portalix.client.compat.ShaderBackend;
-import dev.portalix.client.compat.minecraft.FramebufferState;
 import dev.portalix.client.mixin.compat.iris.PipelineManagerAccessor;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.PipelineManager;
@@ -22,17 +23,17 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 
 @SuppressWarnings("try")
-public final class IrisScene implements ShaderBackend.Scene {
+public abstract class IrisScene implements ShaderBackend.Scene {
   private static final int PREWARM_COUNT = 4;
   private enum Creation { PRIMARY, PREWARM, PORTAL }
   private static WorldRenderingPipeline current;
   private static final Map<WorldRenderingPipeline, PipelinePool> pipelinePools = new IdentityHashMap<>();
   private static Creation creation = Creation.PRIMARY;
   private static RenderTarget prewarmTarget;
-  private static IrisPipelineCreation pendingCreation;
-  private WorldRenderingPipeline pipeline;
-  private PipelinePool pool;
-  private boolean needsHistoryReset = true;
+  private static Resources pendingCreation;
+  WorldRenderingPipeline pipeline;
+  PipelinePool pool;
+  boolean needsHistoryReset = true;
 
   @Override
   public void invalidateHistory() {
@@ -48,21 +49,13 @@ public final class IrisScene implements ShaderBackend.Scene {
     if (activePool == null || activePool.closed || activePool.manager != activeManager) return false;
     if (current != null) throw new IllegalStateException("Cannot exchange an active Iris view");
 
-    // Walking backwards through a hidden entrance leaves the old primary view
-    // visible through the exit. Preserve its history and start the new side clean.
-    WorldRenderingPipeline promoted;
-    if (pipeline == null) {
-      var spare = activePool.available.pollFirst();
-      if (spare == null) return false;
-      pool = activePool;
-      promoted = spare.pipeline();
-      ((IrisPipelineHistory) promoted).portalix$invalidateHistory();
-    } else {
-      if (pool != activePool || needsHistoryReset || !(pipeline instanceof IrisRenderingPipeline)) return false;
-      promoted = pipeline;
-      exchangeView(promoted);
-    }
-    var access = (PipelineManagerAccessor) activeManager;
+    return exchangePrimary(activePool, primary);
+  }
+
+  abstract boolean exchangePrimary(PipelinePool activePool, WorldRenderingPipeline primary);
+
+  final void promote(WorldRenderingPipeline primary, WorldRenderingPipeline promoted) {
+    var access = (PipelineManagerAccessor) pool.manager;
     access.portalix$dimensions().put(pool.dimension, promoted);
     access.portalix$pipeline(promoted);
     bindStorage(promoted);
@@ -71,13 +64,6 @@ public final class IrisScene implements ShaderBackend.Scene {
     pool.pipelines.set(pool.pipelines.indexOf(promoted), primary);
     pipeline = primary;
     needsHistoryReset = false;
-    exchangeView(primary);
-    return true;
-  }
-
-  private static void exchangeView(WorldRenderingPipeline pipeline) {
-    var targets = ((IrisScenePipeline) pipeline).portalix$targets();
-    ((IrisTargetHistory) targets).portalix$exchangeView();
   }
 
   public static boolean preparing() {
@@ -90,6 +76,16 @@ public final class IrisScene implements ShaderBackend.Scene {
 
   public static RenderTarget prewarmTarget() {
     return prewarmTarget;
+  }
+
+  // Older Iris versions allocate GL resources before a failed pipeline can own and release them.
+  public abstract static class Resources {
+    final IntOpenHashSet programs = new IntOpenHashSet();
+    final IntOpenHashSet shaders = new IntOpenHashSet();
+    final List<Runnable> resources = new ArrayList<>();
+
+    abstract void trackTexture(int texture);
+    abstract void rollback();
   }
 
   public static int trackProgram(int program) {
@@ -122,12 +118,12 @@ public final class IrisScene implements ShaderBackend.Scene {
         || current != null
         || pipelinePools.containsKey(primary)) return;
     for (var previous : List.copyOf(pipelinePools.keySet())) release(previous);
-    var pool = new PipelinePool(manager, dimension, primary instanceof IrisScenePipeline.Legacy);
-    pipelinePools.put(primary, pool);
     var access = (IrisScenePipeline) primary;
+    var pool = new PipelinePool(manager, dimension, access.portalix$resourceTracker());
+    pipelinePools.put(primary, pool);
     // Shadow compute can read screen-sized storage before Iris resizes it on the first frame.
     boolean compact = access.portalix$compactPrewarm();
-    try (var ignored = new FramebufferState()) {
+    try (var ignored = IrisTargetHistory.preserveFramebuffer()) {
       if (compact) pool.prewarmTarget = IrisSceneTargets.createPrewarmTarget();
       for (int i = 0; i < PREWARM_COUNT; i++) {
         var pipeline = pool.create(compact ? Creation.PREWARM : Creation.PORTAL);
@@ -148,14 +144,14 @@ public final class IrisScene implements ShaderBackend.Scene {
   public static void release(WorldRenderingPipeline primary) {
     var pool = pipelinePools.remove(primary);
     if (pool == null) return;
-    try (var ignored = new FramebufferState()) {
+    try (var ignored = IrisTargetHistory.preserveFramebuffer()) {
       pool.close();
     }
   }
 
-  private record SparePipeline(WorldRenderingPipeline pipeline, boolean resetHistory) {}
+  record SparePipeline(WorldRenderingPipeline pipeline, boolean resetHistory) {}
 
-  private static final class PipelinePool {
+  static final class PipelinePool {
     final PipelineManager manager;
     final NamespacedId dimension;
     final List<WorldRenderingPipeline> pipelines = new ArrayList<>();
@@ -164,16 +160,16 @@ public final class IrisScene implements ShaderBackend.Scene {
     RenderTarget prewarmTarget;
     boolean closed;
 
-    final boolean trackResources;
+    final Supplier<Resources> resourceTracker;
 
-    PipelinePool(PipelineManager manager, NamespacedId dimension, boolean trackResources) {
-      this.trackResources = trackResources;
+    PipelinePool(PipelineManager manager, NamespacedId dimension, Supplier<Resources> resourceTracker) {
+      this.resourceTracker = resourceTracker;
       this.manager = manager;
       this.dimension = dimension;
     }
 
     WorldRenderingPipeline create(Creation mode) {
-      var resources = trackResources ? new IrisPipelineCreation() : null;
+      var resources = resourceTracker == null ? null : resourceTracker.get();
       var previous = creation;
       var previousTarget = IrisScene.prewarmTarget;
       var previousCreation = pendingCreation;
@@ -181,7 +177,7 @@ public final class IrisScene implements ShaderBackend.Scene {
       IrisScene.prewarmTarget = mode == Creation.PREWARM ? prewarmTarget : null;
       pendingCreation = resources;
       boolean completed = false;
-      try (var ignored = new FramebufferState()) {
+      try (var ignored = IrisTargetHistory.preserveFramebuffer()) {
         var pipeline = ((PipelineManagerAccessor) manager).portalix$factory().apply(dimension);
         if (pipeline instanceof IrisRenderingPipeline) {
           ((IrisScenePipeline) pipeline).portalix$blockIdsInitialized(true);
@@ -211,7 +207,7 @@ public final class IrisScene implements ShaderBackend.Scene {
         return;
       }
       pipelines.remove(pipeline);
-      try (var ignored = new FramebufferState()) {
+      try (var ignored = IrisTargetHistory.preserveFramebuffer()) {
         pipeline.destroy();
       } finally {
         bindStorage(manager.getPipelineNullable());
@@ -254,22 +250,18 @@ public final class IrisScene implements ShaderBackend.Scene {
     return current;
   }
 
-  @Override
-  public RenderScope extract() {
-    // Hidden views only prepare terrain. Visible passes compute their own fog in renderLevel
-    // and share the current frame's light texture, including the player's darkness effect.
-    return IrisShaders.active() ? Environment.capture() : null;
-  }
+  abstract RenderScope preserveRenderState();
 
-  private record Environment(Vector3d color, float density, float darkness) implements RenderScope {
+  void applyEnvironment() {}
+
+  record Environment(Vector3d color, float density, float darkness) {
     static Environment capture() {
       var state = CapturedRenderingState.INSTANCE;
       return new Environment(
           state.getFogColor(), state.getFogDensity(), state.getDarknessLightFactor());
     }
 
-    @Override
-    public void close() {
+    void apply() {
       var state = CapturedRenderingState.INSTANCE;
       state.setFogColor((float) color.x, (float) color.y, (float) color.z);
       state.setFogDensity(density);
@@ -288,6 +280,11 @@ public final class IrisScene implements ShaderBackend.Scene {
       pool = activePool;
     }
     if (pool == null) return null;
+    preparePipeline();
+    return new Scope();
+  }
+
+  final void preparePipeline() {
     if (pipeline == null) {
       var spare = pool.available.pollFirst();
       pipeline = spare != null ? spare.pipeline()
@@ -298,7 +295,6 @@ public final class IrisScene implements ShaderBackend.Scene {
       if (pipeline instanceof IrisPipelineHistory history) history.portalix$invalidateHistory();
       needsHistoryReset = false;
     }
-    return new Scope();
   }
 
   @Override
@@ -327,7 +323,7 @@ public final class IrisScene implements ShaderBackend.Scene {
     private final int item = CapturedRenderingState.INSTANCE.getCurrentRenderedItem();
     private final boolean rendering = ImmediateState.isRenderingLevel;
     private final boolean extended = ImmediateState.renderWithExtendedVertexFormat;
-    private final float realTickDelta = CapturedRenderingState.INSTANCE.getRealTickDelta();
+    private final RenderScope renderState = preserveRenderState();
     private final boolean bypass = ImmediateState.bypass;
     private final boolean tessellation = ImmediateState.usingTessellation;
 
@@ -335,6 +331,7 @@ public final class IrisScene implements ShaderBackend.Scene {
       current = pipeline;
       ((PipelineManagerAccessor) manager).portalix$pipeline(pipeline);
       bindStorage(pipeline);
+      applyEnvironment();
     }
 
     @Override
@@ -345,7 +342,7 @@ public final class IrisScene implements ShaderBackend.Scene {
       CapturedRenderingState.INSTANCE.setGbufferModelView(modelView);
       CapturedRenderingState.INSTANCE.setGbufferProjection(projection);
       var state = CapturedRenderingState.INSTANCE;
-      previousEnvironment.close();
+      previousEnvironment.apply();
       state.setCloudTime(cloudTime);
       state.setTickDelta(tickDelta);
       state.setCurrentAlphaTest(alphaTest);
@@ -354,7 +351,7 @@ public final class IrisScene implements ShaderBackend.Scene {
       state.setCurrentRenderedItem(item);
       ImmediateState.isRenderingLevel = rendering;
       ImmediateState.renderWithExtendedVertexFormat = extended;
-      state.setRealTickDelta(realTickDelta);
+      renderState.close();
       ImmediateState.bypass = bypass;
       ImmediateState.usingTessellation = tessellation;
     }

@@ -1,7 +1,9 @@
 package dev.portalix.client.mixin.compat.iris;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import dev.portalix.client.compat.iris.IrisGl;
 import dev.portalix.client.compat.iris.IrisScene;
+import dev.portalix.client.compat.iris.IrisSceneTargets;
 import dev.portalix.client.compat.iris.IrisViewHistory;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.pathways.CenterDepthSampler;
@@ -20,7 +22,7 @@ abstract class IrisCenterDepthHistoryMixin implements IrisViewHistory {
   @Shadow private boolean everRetrieved;
 
   @ModifyExpressionValue(method = "<init>", at = @At(value = "INVOKE", target =
-      "Lcom/mojang/blaze3d/platform/GlStateManager;_genTexture()I"), require = 2, allow = 2)
+      IrisGl.STATE_MANAGER + "_genTexture()I"), require = 2, allow = 2)
   private int portalix$trackDepthSample(int texture) {
     return IrisScene.trackTexture(texture);
   }
@@ -44,11 +46,11 @@ abstract class IrisCenterDepthHistoryMixin implements IrisViewHistory {
 
   @Unique
   private void portalix$clearDepth() {
-    // Iris stores the raw depth; its clear value is one.
+    // Iris stores raw depth, so the far plane is zero with reversed Z.
     int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
     GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, altTexture);
     GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 1, 1,
-        GL11C.GL_RED, GL11C.GL_FLOAT, new float[] {1.0F});
+        GL11C.GL_RED, GL11C.GL_FLOAT, new float[] {IrisSceneTargets.CENTER_DEPTH_CLEAR});
     GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
   }
 }

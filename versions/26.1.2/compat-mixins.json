@@ -2,6 +2,7 @@
   "irisDrawing": [
     "compat.iris.IrisTerrainMixin",
     "compat.iris.IrisEffectDrawMixin",
+    "compat.iris.IrisWrappedRenderTypeMixin",
     "compat.iris.IrisMeshDataAccessor"
   ],
   "irisSodiumShaders": [

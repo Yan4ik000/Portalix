@@ -3,9 +3,16 @@ package dev.portalix.client.compat.iris;
 import dev.portalix.client.portal.clip.PortalShaderInterface;
 import dev.portalix.client.render.GlslSource;
 import java.util.Map;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 
 final class IrisShaderAbi {
+  static final boolean HARDWARE_CLIPPING = true;
+
   private IrisShaderAbi() {}
+
+  static boolean clouds(ShaderKey key) {
+    return key == ShaderKey.CLOUDS;
+  }
 
   private static boolean generatedClouds(GlslSource source) {
     return source.hasIdentifier("iris_cloudPos") || source.hasIdentifier("iris_cloudsMain");

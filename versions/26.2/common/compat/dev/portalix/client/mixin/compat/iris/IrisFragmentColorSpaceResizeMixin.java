@@ -1,1 +1,1 @@
-../../../../../../../../../1.21.11/common/compat/dev/portalix/client/mixin/compat/iris/IrisFragmentColorSpaceResizeMixin.java
+../../../../../../../../../1.21.1/common/compat/dev/portalix/client/mixin/compat/iris/IrisFragmentColorSpaceResizeMixin.java

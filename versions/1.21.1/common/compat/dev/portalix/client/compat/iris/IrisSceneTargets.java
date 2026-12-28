@@ -8,6 +8,8 @@ import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.ARBClearTexture;
 
 public final class IrisSceneTargets {
+  public static final float CENTER_DEPTH_CLEAR = 1.0F;
+
   private IrisSceneTargets() {}
 
   public static RenderTarget primaryTarget() {

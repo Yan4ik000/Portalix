@@ -21,7 +21,6 @@ import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shadows.ShadowRenderTargets;
 import net.irisshaders.iris.targets.ClearPass;
 import net.irisshaders.iris.targets.RenderTargets;
-import net.minecraft.client.Minecraft;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
@@ -129,7 +128,7 @@ abstract class IrisPipelineHistoryMixin implements IrisPipelineHistory {
       slice = @Slice(
           from = @At(value = "FIELD", opcode = Opcodes.GETFIELD, target =
               "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;shadowComputes:[Lnet/irisshaders/iris/gl/program/ComputeProgram;"),
-          to = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getMainRenderTarget()Lcom/mojang/blaze3d/pipeline/RenderTarget;")), allow = 1)
+          to = @At(value = "INVOKE", target = IrisTargetHistory.SHADOW_CLEARS_END)), allow = 1)
   private ImmutableList<ClearPass> portalix$deferShadowClears(ImmutableList<ClearPass> passes) {
     if (portalix$deferredShadowClears == null) return passes;
     portalix$deferredShadowClears = passes;
@@ -137,8 +136,7 @@ abstract class IrisPipelineHistoryMixin implements IrisPipelineHistory {
   }
 
   @ModifyVariable(method = "beginLevelRendering", at = @At("LOAD"), name = "changed",
-      slice = @Slice(from = @At(value = "INVOKE", target =
-          "Lcom/mojang/blaze3d/pipeline/RenderTarget;bindWrite(Z)V")), allow = 1)
+      slice = @Slice(from = @At(value = "INVOKE", target = IrisTargetHistory.BIND_MAIN_TARGET)), allow = 1)
   private boolean portalix$restoreSetup(boolean changed) {
     return ((IrisTargetHistory) renderTargets).portalix$consumeSetupReset() || changed;
   }
@@ -159,6 +157,6 @@ abstract class IrisPipelineHistoryMixin implements IrisPipelineHistory {
     }
     var white = new Vector4f(1);
     for (var clear : clears) clear.execute(white);
-    Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
+    IrisTargetHistory.bindMainTarget();
   }
 }

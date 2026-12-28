@@ -2,12 +2,19 @@ package dev.portalix.client.compat.iris;
 
 import dev.portalix.client.portal.clip.PortalShaderInterface;
 import dev.portalix.client.render.GlslSource;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 
 final class IrisShaderAbi {
+  static final boolean HARDWARE_CLIPPING = false;
+
   private IrisShaderAbi() {}
 
+  static boolean clouds(ShaderKey key) {
+    return false;
+  }
+
   static PortalShaderInterface vertex(
-      GlslSource source, boolean shadow, boolean terrain) {
+      GlslSource source, boolean shadow, boolean terrain, boolean clouds) {
     String position;
     if (terrain) {
       if (!source.hasDeclaration("mat4", "iris_ProjectionMatrix")
