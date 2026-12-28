@@ -1,12 +1,15 @@
 package dev.portalix.fabric.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.portalix.carry.CarriedBlock;
+import dev.portalix.client.carry.CarriedBlockRenderer;
 import dev.portalix.client.gun.render.GunRenderEvents;
 import dev.portalix.client.platform.ClientPlatform;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
 import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
@@ -26,6 +29,10 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 
 public final class FabricClientPlatform implements ClientPlatform {
+  static void registerRenderers() {
+    EntityRendererRegistry.register(CarriedBlock.TYPE.get(), CarriedBlockRenderer::new);
+  }
+
   @Override
   public void registerReloadListener(ResourceLocation id, PreparableReloadListener listener) {
     ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(

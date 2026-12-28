@@ -1,5 +1,6 @@
 package dev.portalix.client.carry;
 
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.carry.CarryBindings;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.carry.prediction.CarriedEntityPrediction;
@@ -38,6 +39,7 @@ public final class ClientCarryController {
 
   public void tick() {
     if (client.level == null || client.player == null) return;
+    CarriedBlockHandoff.of(client.level).tick(client.level);
     ticks++;
     var iterator = tracks.values().iterator();
     while (iterator.hasNext()) {
@@ -135,6 +137,12 @@ public final class ClientCarryController {
     if (track != null) track.crossed(link);
   }
 
+  public void portalsRetired(Entity entity) {
+    var track = existing(entity);
+    if (track != null && track.hasRetiredFrame())
+      track.teleport(entity.position(), clock(PortalixClient.partialTick()));
+  }
+
   public Player owner(Entity target) {
     if (client.level == null || target.level() != client.level) return null;
     CarriedEntityPrediction track = existing(target);
@@ -167,6 +175,10 @@ public final class ClientCarryController {
   }
 
   public Vec3 renderCenter(Entity entity, float partial) {
+    if (entity instanceof CarriedBlock block) {
+      var center = CarriedBlockHandoff.gridCenter(block);
+      if (center != null) return center;
+    }
     CarriedEntityPrediction track = existing(entity);
     return track == null || track.phase() == CarriedEntityPrediction.Phase.VANILLA
         ? null

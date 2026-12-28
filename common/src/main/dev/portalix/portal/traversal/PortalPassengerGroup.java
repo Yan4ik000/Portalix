@@ -1,6 +1,7 @@
 package dev.portalix.portal.traversal;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.camera.PortalLookAngles;
@@ -71,10 +72,14 @@ public final class PortalPassengerGroup {
   }
 
   public static AABB exitHull(Entity entity, PortalLink link, AABB hull) {
-    return hull;
+    return entity instanceof CarriedBlock block ? block.exitHull(hull, link) : hull;
   }
 
   public static Optional<Vec3> fitHull(Entity entity, PortalEndpoint portal, AABB hull, Vec3 center) {
+    // Blocks stay upright and snap to quarter turns. At an arbitrarily rotated ceiling
+    // the projected AABB can be wider than the opening, just as it can at a floor.
+    if (entity instanceof CarriedBlock && portal.normal().y == -1)
+      return Optional.of(PortalAperture.confine(portal, center));
     return PortalAperture.fitHull(portal, hull, center);
   }
 

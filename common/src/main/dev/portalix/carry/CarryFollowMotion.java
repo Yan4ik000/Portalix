@@ -24,18 +24,20 @@ public final class CarryFollowMotion {
   public CarryMotionPath step(
       CarryCollisionWorld collisions, Vec3 current, CarryAnchor.Goal desired, double seconds) {
     if (seconds <= 0.0) return CarryMotionPath.stationary(current);
-    Vec3 target = path.steeringTarget(collisions, current, desired);
+    Vec3 fit = desired.crossing() == null ? collisions.fitOpening(current, desired.point()) : null;
+    if (fit != null) path.clear();
+    Vec3 target = fit != null ? fit : path.steeringTarget(collisions, current, desired);
     // Only a freely moving aim carries its displacement directly into the next
     // frame. Fitting the hull to a jamb or wall can change the goal in one step.
-    boolean tracking = !path.hasDetour() && desired.crossing() == null && target.equals(desired.aim());
+    boolean tracking = fit == null && !path.hasDetour() && desired.crossing() == null && target.equals(desired.aim());
     if (!tracking) trackingError = null;
-    if (path.hasDetour()) return followDetour(collisions, current, seconds);
+    if (path.hasDetour()) return followDetour(collisions, current, desired, seconds);
     Vec3 error = trackingError == null ? current.subtract(target) : trackingError;
     double decay = Math.exp(-RESPONSE * seconds);
     Vec3 offset = tracking ? error.scale(decay) : new Vec3(
         approach(error.x, decay), approach(error.y, decay), approach(error.z, decay));
-    var swept = collisions.sweep(current, target.add(offset));
-    velocity = swept.path().movement(1).scale(1.0 / seconds);
+    var swept = collisions.sweep(current, target.add(offset), desired);
+    velocity = swept.path().movement().scale(1.0 / seconds);
     trackingError = tracking && swept.contactNormals().isEmpty()
         ? swept.path().end().subtract(swept.path().point(target)) : null;
     return swept.path();
@@ -49,7 +51,7 @@ public final class CarryFollowMotion {
   }
 
   private CarryMotionPath followDetour(
-      CarryCollisionWorld collisions, Vec3 current, double seconds) {
+      CarryCollisionWorld collisions, Vec3 current, CarryAnchor.Goal desired, double seconds) {
     List<Vec3> route = path.remainingWaypoints();
     double distance = 0.0;
     Vec3 previous = current;
@@ -81,7 +83,7 @@ public final class CarryFollowMotion {
       }
       double amount = Math.min(travel, span);
       Vec3 requested = current.add(delta.scale(amount / span));
-      var swept = collisions.sweep(current, requested);
+      var swept = collisions.sweep(current, requested, desired);
       Vec3 resolved = swept.path().end();
       velocity = swept.constrain(delta.scale(nextSpeed / span));
       traversed.addAll(swept.path().nodes().subList(1, swept.path().nodes().size()));

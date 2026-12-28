@@ -1,69 +1,28 @@
 package dev.portalix.neoforge.client;
 
-import dev.portalix.PortalixMod;
 import dev.portalix.client.gun.model.GunMeshFeatureRenderer;
 import dev.portalix.client.gun.render.GunRenderEvents;
 import dev.portalix.client.platform.ClientPlatform;
 import dev.portalix.client.portal.render.PortalSurfaceRenderer;
 import dev.portalix.client.render.LinearParticleRenderer;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.feature.submit.SubmitNode;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.resources.PreparableReloadListener;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterFeatureRenderersEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
-import net.neoforged.neoforge.client.resources.VanillaClientListeners;
 import net.neoforged.neoforge.client.submit.RenderPhaseKeys;
 import net.neoforged.neoforge.common.NeoForge;
 
-abstract class NeoForgeFeatureClientPlatform implements ClientPlatform {
+abstract class NeoForgeFeatureClientPlatform extends NeoForgeClientEvents {
   private void registerFeatures() {
     NeoForge.EVENT_BUS.addListener((RegisterFeatureRenderersEvent event) -> {
       event.register(GunMeshFeatureRenderer.TYPE, new GunMeshFeatureRenderer());
       event.register(PortalSurfaceRenderer.TYPE, new PortalSurfaceRenderer());
       event.register(LinearParticleRenderer.TYPE, new LinearParticleRenderer());
     });
-  }
-
-  @Override
-  public void registerReloadListener(Identifier id, PreparableReloadListener listener) {
-    eventBus().addListener((AddClientReloadListenersEvent event) -> {
-          event.addListener(id, listener);
-          event.addDependency(VanillaClientListeners.TEXTURES, id);
-          event.addDependency(VanillaClientListeners.SHADERS, id);
-        });
-  }
-
-  @Override
-  public KeyMapping.Category registerKeyCategory(Identifier id) {
-    var category = new KeyMapping.Category(id);
-    eventBus().addListener((RegisterKeyMappingsEvent event) -> event.registerCategory(category));
-    return category;
-  }
-
-  @Override
-  public void registerKeyMapping(KeyMapping mapping) {
-    eventBus().addListener((RegisterKeyMappingsEvent event) -> event.register(mapping));
-  }
-
-  @Override
-  public boolean canServerReceive(CustomPacketPayload.Type<?> type) {
-    var connection = Minecraft.getInstance().getConnection();
-    return connection != null && connection.hasChannel(type);
-  }
-
-  private static IEventBus eventBus() {
-    return ModList.get().getModContainerById(PortalixMod.MOD_ID).orElseThrow().getEventBus();
   }
 
   @Override

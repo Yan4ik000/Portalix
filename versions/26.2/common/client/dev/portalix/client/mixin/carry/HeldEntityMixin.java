@@ -45,8 +45,10 @@ public abstract class HeldEntityMixin {
 
   @Inject(method = "finalizeRenderState", at = @At("HEAD"))
   private void portalix$carryMinecart(Entity entity, EntityRenderState state, CallbackInfo ci) {
-    if (state instanceof MinecartRenderState cart && PortalixClient.carryController().predicted(entity))
+    if (state instanceof MinecartRenderState cart && PortalixClient.carryController().predicted(entity)) {
       cart.renderPos = null;
+      cart.posOnRail = null;
+    }
   }
 
   @ModifyExpressionValue(

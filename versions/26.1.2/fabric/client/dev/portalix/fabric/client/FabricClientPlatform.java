@@ -8,7 +8,6 @@ import dev.portalix.client.platform.ClientPlatform;
 import java.util.ArrayList;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.renderer.v1.model.MeshQuadCollection;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
@@ -18,13 +17,12 @@ import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.resources.model.geometry.QuadCollection;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import org.joml.Vector3fc;
 
-public final class FabricClientPlatform implements ClientPlatform {
+public final class FabricClientPlatform extends FabricClientEvents {
   @Override
   public void registerReloadListener(Identifier id, PreparableReloadListener listener) {
     var loader = ResourceLoader.get(PackType.CLIENT_RESOURCES);
@@ -34,18 +32,8 @@ public final class FabricClientPlatform implements ClientPlatform {
   }
 
   @Override
-  public KeyMapping.Category registerKeyCategory(Identifier id) {
-    return KeyMapping.Category.register(id);
-  }
-
-  @Override
   public void registerKeyMapping(KeyMapping mapping) {
     KeyMappingHelper.registerKeyMapping(mapping);
-  }
-
-  @Override
-  public boolean canServerReceive(CustomPacketPayload.Type<?> type) {
-    return ClientPlayNetworking.canSend(type);
   }
 
   @Override

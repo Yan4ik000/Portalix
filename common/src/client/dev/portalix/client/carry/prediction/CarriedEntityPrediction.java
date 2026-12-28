@@ -1,11 +1,12 @@
 package dev.portalix.client.carry.prediction;
 
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.carry.CarryAnchor;
 import dev.portalix.carry.CarryBindings;
-import dev.portalix.carry.CarryCollisionWorld;
 import dev.portalix.carry.CarryFollowMotion;
-import dev.portalix.carry.EntityCarryWorld;
+import dev.portalix.client.carry.CarriedBlockHandoff;
 import dev.portalix.client.compat.minecraft.MinecraftEntityMotion;
+import dev.portalix.client.portal.entity.PortalBodyPose;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.gun.GunFireTiming;
 import dev.portalix.gun.GunPermissions;
@@ -32,7 +33,6 @@ public final class CarriedEntityPrediction {
   }
 
   private final Entity entity;
-  private final CarryCollisionWorld collisions;
   private CarryInterpolation visual;
   private Phase phase = Phase.VANILLA;
   private long generation;
@@ -47,7 +47,6 @@ public final class CarriedEntityPrediction {
 
   public CarriedEntityPrediction(Entity entity) {
     this.entity = entity;
-    collisions = new EntityCarryWorld(entity);
   }
 
   public Entity entity() {
@@ -75,6 +74,8 @@ public final class CarriedEntityPrediction {
     if (grab.generation() == generation) {
       if (released || grab.tick() < serverTick || grab.ownerId() != ownerId
           || ownerUuid == null || !ownerUuid.equals(grab.ownerUuid())) return false;
+      if (hold != null && !CarryBindings.route(entity).equals(grab.route()))
+        hold.reset(grab.velocity().scale(1 / GunFireTiming.TICK_SECONDS));
       if (hold != null || phase == Phase.REMOTE_HOLD) return true;
     }
     generation = grab.generation();
@@ -115,12 +116,16 @@ public final class CarriedEntityPrediction {
   }
 
   public void advance(Player holder, double now, float partial) {
+    if (entity instanceof CarriedBlock block && !CarriedBlockHandoff.ready(block)) {
+      visual.stop(now);
+      return;
+    }
     var route = CarryBindings.resolve(entity);
     if (route == null) {
       suspend(now, partial);
       return;
     }
-    visual.follow(collisions, hold, CarryAnchor.holdTarget(holder, partial), route, now);
+    visual.follow(hold, CarryAnchor.holdTarget(holder, partial), route, now);
   }
 
   public void update(CarryStatePayload update, double now, float partial) {
@@ -145,7 +150,10 @@ public final class CarriedEntityPrediction {
         return;
       }
       sample(now, partial);
-      playback.receive(serverTick, center(update.position()), playbackVelocity(update.velocity()), now);
+      if (released && entity instanceof CarriedBlock block && block.landing() != null)
+        playback.slideTo(center(block.feet(block.landing())), now, visual.inputPosition());
+      else
+        playback.receive(serverTick, center(update.position()), playbackVelocity(update.velocity()), now);
     }
     if (update.released() && update.complete()) {
       // Vanilla's lerp can still be several steps above the landing point. Finish
@@ -210,7 +218,7 @@ public final class CarriedEntityPrediction {
   }
 
   private void capture(double now, float partial) {
-    if (phase == Phase.VANILLA) visual = new CarryInterpolation(actual(partial), now);
+    if (phase == Phase.VANILLA) visual = new CarryInterpolation(entity, actual(partial), now);
     else sample(now, partial);
   }
 
@@ -218,21 +226,26 @@ public final class CarriedEntityPrediction {
     if (phase == Phase.VANILLA) return actual(partial);
     if (hold != null || now <= visual.sampledAt()) return visual.position();
     Vec3 point = playback == null ? actual(partial).add(settleCorrection.offset(now)) : playback.sample(now);
-    return visual.sample(collisions, point, now);
+    return visual.sample(point, now);
   }
 
   public AABB bounds(double now) {
     AABB hull = entity.getBoundingBox();
-    AABB bounds = hull.minmax(hull.move(visual.position().subtract(hull.getCenter())));
+    var model = visual.bounds();
+    AABB bounds = hull.minmax(entity instanceof CarriedBlock ? PortalBodyPose.blockBounds(model) : model);
     if (playback != null) bounds = bounds.minmax(hull.move(playback.sample(now).subtract(hull.getCenter())));
     if (settleCorrection != null) bounds = bounds.inflate(settleCorrection.displacement().length());
     return bounds.inflate(.1);
   }
 
+  public boolean hasRetiredFrame() {
+    return visual != null && visual.hasRetiredFrame();
+  }
+
   public void teleport(Vec3 position, double now) {
     if (phase == Phase.VANILLA) return;
     var velocity = entity.getDeltaMovement();
-    visual = new CarryInterpolation(center(position), now);
+    visual = new CarryInterpolation(entity, center(position), now);
     if (hold != null) hold.reset(velocity.scale(1 / GunFireTiming.TICK_SECONDS));
     else if (playback != null)
       playback = new CarryPlayback(serverTick, center(position), playbackVelocity(velocity), released, now, visual.position());

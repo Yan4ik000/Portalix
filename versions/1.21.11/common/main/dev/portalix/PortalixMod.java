@@ -1,5 +1,6 @@
 package dev.portalix;
 
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.GunUpgradeRecipe;
 import dev.portalix.item.ModItems;
@@ -32,6 +33,7 @@ public final class PortalixMod {
     PotatOS.initialize();
     GunMoisture.initialize();
     ModItems.initialize();
+    CarriedBlock.initialize();
     GunUpgradeRecipe.initialize();
     GunSounds.register();
     PortalChunkTracker.initialize();

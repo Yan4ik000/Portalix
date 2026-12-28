@@ -74,6 +74,7 @@
     "carry.HeldCollisionMixin",
     "carry.HeldBoatCollisionMixin",
     "carry.HeldVehiclePushMixin",
+    "carry.HeldMinecartMixin",
     "carry.HeldLivingCollisionMixin",
     "carry.HeldGravityMixin",
     "carry.HeldMobAiMixin",

@@ -1,5 +1,6 @@
 package dev.portalix.portal.traversal;
 
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.carry.CarryBindings;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.compat.minecraft.ServerPlayerMotion;
@@ -607,6 +608,13 @@ public final class PortalEntityMovement {
     state.crossed(crossing);
     if (publishVisualCrossing) state.cameraCrossed(entity, crossing, earlierRenderFeet);
     CarryBindings.crossed(entity, crossing.link());
+    if (entity instanceof CarriedBlock block && !entity.level().isClientSide())
+      block.crossPortal(crossing);
+    if (entity instanceof ServerPlayer player) {
+      int held = CarryBindings.heldEntityId(player.level(), player.getId());
+      if (held >= 0 && player.level().getEntity(held) instanceof CarriedBlock block)
+        block.rebaseYaw(crossing.yaw() - crossing.beforeYaw());
+    }
     ProjectilePortalMovement.crossed(entity, crossing.link());
     if (publishVisualCrossing) PortalCrossingSync.crossed(entity, crossing);
   }

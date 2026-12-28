@@ -1,5 +1,6 @@
 package dev.portalix.portal.traversal;
 
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.geometry.PortalAperture;
@@ -67,6 +68,23 @@ public final class PortalEntityCollisions {
         anchor,
         last == null ? null : last.link().inverse(),
         link -> convoyReady(entity, link));
+    if (selected == null || !(entity instanceof CarriedBlock)) return selected;
+    var normal = selected.entrance().endpoint().normal();
+    if (movement.dot(normal) <= 0) return selected;
+    // The rear half still touches the last exit. Only the leading end can carry
+    // the pivot through the facing opening in this step.
+    double nearest = Double.POSITIVE_INFINITY;
+    for (var link : links) {
+      var face = link.entrance().endpoint();
+      if (normal.dot(face.normal()) != -1) continue;
+      double distance = PortalAperture.signedDistance(face, anchor);
+      if (distance >= -PortalAperture.PLANE_EPSILON && distance < nearest
+          && PortalAperture.crossing(face, anchor, movement).isPresent()
+          && convoyReady(entity, link)) {
+        nearest = distance;
+        selected = link;
+      }
+    }
     return selected;
   }
 

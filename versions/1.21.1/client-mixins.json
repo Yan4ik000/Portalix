@@ -91,6 +91,7 @@
   "carry.ChestBlockEntityAccessor",
   "carry.ChestLidAccessor",
   "carry.HeldEntityMixin",
+  "carry.HeldMinecartRendererMixin",
   "carry.HeldLivingAnimationMixin",
   "carry.HeldItemMixin",
   "scene.PortalRenderTargetMixin",

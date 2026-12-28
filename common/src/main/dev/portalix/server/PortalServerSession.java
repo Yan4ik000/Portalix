@@ -102,6 +102,10 @@ public final class PortalServerSession {
     carryController.tick(server);
   }
 
+  boolean inCarryFlight(Entity entity) {
+    return carryController.inFlight(entity);
+  }
+
   boolean portalOccupies(ServerLevel level, BlockPos pos) {
     return portalRegistry.occupies(level, pos);
   }

@@ -175,6 +175,12 @@ public final class PortalServerEvents {
     return session != null && session.retainedDuringMove(player, chunk);
   }
 
+  public static boolean inCarryFlight(Entity entity) {
+    if (!(entity.level() instanceof ServerLevel level)) return false;
+    var current = session(level.getServer());
+    return current != null && current.inCarryFlight(entity);
+  }
+
   public static boolean portalOccupies(ServerLevel level, BlockPos pos) {
     var current = session(level.getServer());
     return current != null && current.portalOccupies(level, pos);

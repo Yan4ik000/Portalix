@@ -1,6 +1,7 @@
 package dev.portalix.portal.traversal;
 
 import dev.portalix.api.PortalEndpoint;
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.compat.minecraft.Vectors;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
@@ -45,10 +46,38 @@ public final class PortalCollisionWorld {
     var local = WorldCollisionShapes.solidBoxes(entity, query);
     var localBorder = WorldCollisionShapes.borderBoxes(entity.level().getWorldBorder(), query);
     var remote = WorldCollisionShapes.boxes(entity, link.transform().bounds(query));
+    boolean carried = entity instanceof CarriedBlock;
     var entrance = link.entrance().endpoint();
     var obstacles = new ArrayList<ConvexPolyhedron>();
     var cavities = new ArrayList<Cavity>();
-    return create(link, local, remote, localBorder, opening.boundary(), opening.planes(), false, obstacles, cavities);
+    if (carried) {
+      // The leading end may enter another portal before the trailing end clears this one.
+      // Cut both openings from local terrain, but never cut one exit's contents out of the other.
+      for (var other : PortalTopology.intersecting(entity.level(), query)) {
+        var face = other.entrance().endpoint();
+        if (entrance.normal().dot(face.normal()) != -1
+            || PortalAperture.signedDistance(entrance, face.center()) <= 0
+            || PortalAperture.signedDistance(face, pivot) < -PortalAperture.PLANE_EPSILON
+            || !PortalAperture.touches(face, query)
+            || !PortalTraversalReadiness.ready(entity, other)) continue;
+        var second = PortalTopology.collisionOpening(entity.level(), face);
+        var cut = new ArrayList<ConvexPolyhedron>();
+        if (face.normal().y != 0) {
+          if (!PortalAperture.containsPassage(face, pivot)) continue;
+          var material = new ArrayList<ConvexPolyhedron>();
+          PortalCollisionMaterial.horizontal(face, local, cut, material);
+          cavities.add(new Cavity(face, material));
+        } else {
+          PortalCollisionMaterial.local(face, second.planes(), local, cut);
+          obstacles.addAll(second.boundary());
+        }
+        // Wall frames and the top and bottom of a horizontal cavity are axis-aligned.
+        local = cut.stream().map(ConvexPolyhedron::bounds).toList();
+        PortalCollisionMaterial.remote(other, second.planes(),
+            WorldCollisionShapes.boxes(entity, other.transform().bounds(query)), obstacles);
+      }
+    }
+    return create(link, local, remote, localBorder, opening.boundary(), opening.planes(), carried, obstacles, cavities);
   }
 
   public static @Nullable Boolean canFallAtLeast(Entity entity, double x, double z, double depth) {

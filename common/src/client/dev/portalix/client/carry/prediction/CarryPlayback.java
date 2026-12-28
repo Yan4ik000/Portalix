@@ -1,5 +1,6 @@
 package dev.portalix.client.carry.prediction;
 
+import dev.portalix.carry.BlockLanding;
 import dev.portalix.portal.geometry.PortalTransform;
 import java.util.ArrayList;
 import net.minecraft.world.phys.Vec3;
@@ -12,6 +13,12 @@ final class CarryPlayback {
     }
   }
 
+  private record Slide(Vec3 from, Vec3 destination, double start) {
+    Vec3 sample(double now) {
+      return from.lerp(destination, BlockLanding.slideProgress(now - start));
+    }
+  }
+
   private static final int BUFFER_TICKS = 2;
   private static final int MAX_SNAPSHOTS = 8;
   private final ArrayList<Snapshot> snapshots = new ArrayList<>(MAX_SNAPSHOTS);
@@ -21,6 +28,7 @@ final class CarryPlayback {
   private double sampledAt;
   private double rate = 1;
   private CarryPositionCorrection correction;
+  private Slide slide;
 
   CarryPlayback(long tick, Vec3 position, Vec3 velocity, boolean flight, double now, Vec3 displayed) {
     this.flight = flight;
@@ -32,9 +40,23 @@ final class CarryPlayback {
     correction = new CarryPositionCorrection(displayed.subtract(position), now);
   }
 
+  void slideTo(Vec3 destination, double now, Vec3 displayed) {
+    // Slide packets describe the last step, not a velocity to extrapolate.
+    // Follow the same easing as the server from the pose visible at touchdown.
+    if (slide == null || !slide.destination.equals(destination))
+      slide = new Slide(displayed, destination, now);
+  }
+
   void receive(long tick, Vec3 position, Vec3 velocity, double now) {
     if (tick <= snapshots.getLast().tick) return;
     Vec3 previous = sample(now);
+    if (slide != null) {
+      // The support disappeared or the destination became occupied.
+      slide = null;
+      snapshots.clear();
+      previousPosition = null;
+      cursor = tick;
+    }
     snapshots.add(new Snapshot(tick, position, velocity));
     double target = flight ? tick : tick - BUFFER_TICKS;
     double error = target - cursor;
@@ -51,6 +73,10 @@ final class CarryPlayback {
   }
 
   Vec3 sample(double now) {
+    if (slide != null) {
+      sampledAt = Math.max(sampledAt, now);
+      return slide.sample(sampledAt);
+    }
     if (now > sampledAt) {
       cursor = Math.min(snapshots.getLast().tick + (flight ? 2 : 0), cursor + (now - sampledAt) * rate);
       sampledAt = now;
@@ -86,6 +112,8 @@ final class CarryPlayback {
   }
 
   void transform(PortalTransform transform) {
+    if (slide != null)
+      slide = new Slide(transform.point(slide.from), transform.point(slide.destination), slide.start);
     snapshots.replaceAll(snapshot -> snapshot.transform(transform));
     if (previousPosition != null) previousPosition = transform.point(previousPosition);
     correction = correction.transform(transform);

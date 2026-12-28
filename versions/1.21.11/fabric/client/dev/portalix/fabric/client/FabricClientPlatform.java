@@ -8,7 +8,6 @@ import fabric.fun.qu_an.minecraft.asyncparticles.client.addon.GpuParticleGroup;
 import fabric.fun.qu_an.minecraft.asyncparticles.client.config.ConfigHelper;
 import java.util.Queue;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
@@ -17,13 +16,12 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.particle.QuadParticleGroup;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import org.jspecify.annotations.Nullable;
 
-public final class FabricClientPlatform implements ClientPlatform {
+public final class FabricClientPlatform extends FabricClientEvents {
   @Override
   public void registerReloadListener(Identifier id, PreparableReloadListener listener) {
     var loader = ResourceLoader.get(PackType.CLIENT_RESOURCES);
@@ -33,18 +31,8 @@ public final class FabricClientPlatform implements ClientPlatform {
   }
 
   @Override
-  public KeyMapping.Category registerKeyCategory(Identifier id) {
-    return KeyMapping.Category.register(id);
-  }
-
-  @Override
   public void registerKeyMapping(KeyMapping mapping) {
     KeyBindingHelper.registerKeyBinding(mapping);
-  }
-
-  @Override
-  public boolean canServerReceive(CustomPacketPayload.Type<?> type) {
-    return ClientPlayNetworking.canSend(type);
   }
 
   @Override

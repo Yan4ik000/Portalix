@@ -33,7 +33,7 @@ public final class CarryMotionPath {
       Vec3 previous = nodes.get(i - 1).point();
       Node next = nodes.get(i);
       PortalLink crossing = next.crossing();
-      if (crossing != null && crossing.transform().point(previous).distanceToSqr(next.point()) > 1e-10)
+      if (crossing != null && next.transformPoint(previous).distanceToSqr(next.point()) > 1e-10)
         throw new IllegalArgumentException(
             "Carry seam endpoints do not match its portal transform");
       distances[i] = distances[i - 1] + (crossing == null ? previous.distanceTo(next.point()) : 0);
@@ -66,7 +66,7 @@ public final class CarryMotionPath {
 
   public Vec3 point(Vec3 point) {
     for (Node node : nodes)
-      if (node.crossing() != null) point = node.crossing().transform().point(point);
+      if (node.crossing() != null) point = node.transformPoint(point);
     return point;
   }
 
@@ -87,18 +87,17 @@ public final class CarryMotionPath {
     return nodes.get(index - 1).point().lerp(nodes.get(index).point(), (distance - start) / span);
   }
 
-  public Vec3 movement(float partial) {
+  public Vec3 movement() {
     if (length <= 1.0E-12) return Vec3.ZERO;
-    int index = segment(Math.clamp(partial, 0.0F, 1.0F) * length);
-    Vec3 movement =
-        nodes.get(index).point()
-            .subtract(nodes.get(index - 1).point())
-            .scale(length / (distances[index] - distances[index - 1]));
-    if (partial >= 1)
-      for (int i = index + 1; i < nodes.size(); i++) {
-        if (nodes.get(i).crossing() != null)
-          movement = nodes.get(i).crossing().transform().vector(movement);
-      }
+    // Collision resolution may split a single diagonal step into several axis moves.
+    // Release inherits the net displacement in the final frame, excluding seam offsets.
+    Vec3 movement = Vec3.ZERO;
+    for (int i = 1; i < nodes.size(); i++) {
+      var node = nodes.get(i);
+      movement = node.crossing() == null
+          ? movement.add(node.point().subtract(nodes.get(i - 1).point()))
+          : node.crossing().transform().vector(movement);
+    }
     return movement;
   }
 
@@ -121,5 +120,13 @@ public final class CarryMotionPath {
     return result;
   }
 
-  public record Node(Vec3 point, PortalLink crossing) {}
+  public record Node(Vec3 point, PortalLink crossing, Vec3 exitOffset) {
+    public Node(Vec3 point, PortalLink crossing) {
+      this(point, crossing, Vec3.ZERO);
+    }
+
+    private Vec3 transformPoint(Vec3 source) {
+      return crossing.transform().point(source).add(exitOffset);
+    }
+  }
 }

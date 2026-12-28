@@ -217,6 +217,7 @@ public final class ClientPortalMovement {
   }
 
   static void portalsRetired(Entity entity) {
+    PortalixClient.carryController().portalsRetired(entity);
     var remote = RemotePortalInterpolation.of(entity);
     if (remote != null && remote.active()
         && remote.pendingCrossings().stream().anyMatch(crossing -> retired(entity, crossing.link())))

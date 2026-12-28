@@ -66,4 +66,31 @@ final class CarryPlaybackTest {
     assertTrue(track.sample(2).x > before.x);
     assertEquals(track.sample(5), track.sample(50));
   }
+
+  @Test void landingFollowsOneSlideFromTheDisplayedPoseToTheJoint() {
+    var joint = new Vec3(1, .4375, 0);
+    var start = joint.add(-.4, 0, .35);
+    var track = new CarryPlayback(10, start.add(STEP), STEP, true, 0, start);
+    track.slideTo(joint, 0, start);
+    assertEquals(start, track.sample(0));
+    double remaining = start.distanceTo(joint);
+    for (int i = 1; i <= 30; i++) {
+      double time = i / 6.0;
+      var point = track.sample(time);
+      if (i % 6 == 0) track.slideTo(joint, time, point);
+      assertTrue(point.distanceTo(joint) < remaining);
+      remaining = point.distanceTo(joint);
+    }
+    assertEquals(0, remaining, 1e-10);
+    assertEquals(joint, track.sample(8));
+  }
+
+  @Test void lossOfSupportResumesFlightFromTheVisibleSlidePosition() {
+    var track = new CarryPlayback(10, Vec3.ZERO, STEP, true, 0, Vec3.ZERO);
+    track.slideTo(STEP, 0, Vec3.ZERO);
+    var before = track.sample(2);
+    track.receive(12, before, new Vec3(0, -.1, 0), 2);
+    assertEquals(before, track.sample(2));
+    assertEquals(before.add(0, -.1, 0), track.sample(3));
+  }
 }

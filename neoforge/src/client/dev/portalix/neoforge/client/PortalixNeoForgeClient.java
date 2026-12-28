@@ -1,7 +1,6 @@
 package dev.portalix.neoforge.client;
 
 import dev.portalix.PortalixMod;
-import dev.portalix.client.ClientNetworking;
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.PortalixUpdateChecker;
 import dev.portalix.client.config.PortalixClientSettings;
@@ -22,7 +21,8 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class PortalixNeoForgeClient {
   public PortalixNeoForgeClient(IEventBus bus, ModContainer container) {
     container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new PortalixSettingsScreen(parent));
-    ClientNetworking.register(new NeoForgeClientNetworking());
+    NeoForgeClientPlatform.registerRenderers(bus);
+    NeoForgeClientNetworking.registerHandlers(bus);
     PortalixClient.register();
     bus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(() -> {
       PortalixClientSettings.load(FMLPaths.CONFIGDIR.get());

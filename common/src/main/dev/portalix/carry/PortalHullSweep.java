@@ -4,19 +4,22 @@ import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.geometry.PortalAperture;
 import dev.portalix.portal.traversal.PortalCollisionWorld;
 import dev.portalix.portal.traversal.PortalEntityCollisions;
+import dev.portalix.portal.traversal.PortalPassengerGroup;
 import dev.portalix.portal.traversal.WorldCollisionShapes;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 final class PortalHullSweep {
   private PortalHullSweep() {}
 
   static CarryCollisionSweep.Result move(
-      Entity entity, AABB hull, Vec3 displacement) {
+      Entity entity, AABB hull, Vec3 displacement, CarryAnchor.@Nullable Goal goal) {
     var nodes = new ArrayList<CarryMotionPath.Node>();
     nodes.add(new CarryMotionPath.Node(hull.getCenter(), null));
     var zeroProgress = new HashSet<PortalLink>();
@@ -33,9 +36,16 @@ final class PortalHullSweep {
         break;
       }
       var entrance = link.entrance().endpoint();
-      var scene = PortalCollisionWorld.query(entity, link, hull.expandTowards(remaining));
+      var query = hull.expandTowards(remaining);
+      var scene = PortalCollisionWorld.query(entity, link, query, hull.getCenter());
       var crossing = scene.crossing(List.of(hull), remaining, entrance)
           .map(PortalCollisionWorld.Passage::crossing);
+      // At the rim the aim can miss the opening while the trailing pivot is
+      // still inside it. Let the body slide out on the side selected by the ray.
+      if (crossing.isPresent() && goal != null && !link.equals(goal.crossing())) {
+        scene = scene.blockCrossing(entrance, hull, query);
+        crossing = Optional.empty();
+      }
       Vec3 wanted = crossing.isPresent() ? remaining.subtract(crossing.get().remaining()) : remaining;
       List<Vec3> path = scene.path(hull, wanted);
       Vec3 moved = path.getLast().subtract(hull.getCenter());
@@ -60,13 +70,17 @@ final class PortalHullSweep {
                   .endpoint()
                   .normal()
                   .scale(PortalAperture.signedDistance(link.exit().endpoint(), arrival)));
-      AABB nextHull = hull.move(arrival.subtract(hull.getCenter()));
-      var fitted = PortalAperture.fitHull(link.exit().endpoint(), nextHull, arrival);
-      if (fitted.isEmpty() || fitted.get().distanceToSqr(arrival) > 1e-12
-          || PortalCollisionWorld.query(entity, link.inverse(), nextHull).intersects(nextHull)) break;
-      if (nodes.size() + 2 > CarryMotionPath.MAX_POINTS) break;
-      nodes.add(new CarryMotionPath.Node(arrival, link));
-      hull = nextHull;
+      // A floor accepts an off-center pivot even when the upright body must
+      // shift sideways to fit the wall exit. Match PortalEntityMovement here.
+      var exitHull = PortalPassengerGroup.exitHull(entity, link, hull);
+      var fitted = PortalPassengerGroup.fitHull(entity, link.exit().endpoint(), exitHull, arrival);
+      if (fitted.isEmpty()) break;
+      AABB nextHull = exitHull.move(fitted.get().subtract(exitHull.getCenter()));
+      var shift = PortalCollisionWorld.fitArrival(entity, link.inverse(), List.of(nextHull));
+      if (shift.isEmpty() || nodes.size() + 2 > CarryMotionPath.MAX_POINTS) break;
+      Vec3 exit = fitted.get().add(shift.get());
+      nodes.add(new CarryMotionPath.Node(exit, link, exit.subtract(arrival)));
+      hull = nextHull.move(shift.get());
       remaining = link.transform().vector(crossing.get().remaining());
       normals.replaceAll(link.transform()::vector);
     }

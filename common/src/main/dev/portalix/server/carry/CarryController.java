@@ -2,6 +2,7 @@ package dev.portalix.server.carry;
 
 import dev.portalix.PortalixMod;
 import dev.portalix.api.CarryPermission;
+import dev.portalix.carry.CarriedBlock;
 import dev.portalix.carry.CarryAnchor;
 import dev.portalix.carry.CarryBindings;
 import dev.portalix.carry.CarryFollowMotion;
@@ -9,6 +10,7 @@ import dev.portalix.carry.EntityCarryWorld;
 import dev.portalix.compat.minecraft.CarriedEntityMotion;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.compat.minecraft.InventoryAccess;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.gun.GunFireTiming;
 import dev.portalix.gun.GunPermissions;
 import dev.portalix.item.PortalGunIdentity;
@@ -17,12 +19,14 @@ import dev.portalix.network.carry.CarryGrabPayload;
 import dev.portalix.network.carry.CarryStatePayload;
 import dev.portalix.network.gun.GunEventKind;
 import dev.portalix.network.gun.GunStatePayload;
+import dev.portalix.platform.PortalPlatform;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalLinkId;
 import dev.portalix.portal.PortalRoutes;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.camera.PortalEyePose;
 import dev.portalix.portal.query.PortalRaycast;
+import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.portal.traversal.PortalCrossingSync;
 import dev.portalix.server.EntityObservers;
 import dev.portalix.server.GunStateBroadcaster;
@@ -33,6 +37,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -41,11 +46,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.ClipContext.Block;
 import net.minecraft.world.level.ClipContext.Fluid;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -99,12 +107,18 @@ public final class CarryController {
     return this.heldByEntity.containsKey(entity.getUUID());
   }
 
+  public boolean inFlight(Entity entity) {
+    var flight = flights.get(entity.getUUID());
+    return flight != null && flight.entity == entity;
+  }
+
   private static boolean canCarry(Entity entity) {
     return entity.isAlive()
         && !entity.isPassenger()
         && !entity.isVehicle()
         && !entity.getType().builtInRegistryHolder().is(CARRY_BLACKLIST)
-        && entity.getType().builtInRegistryHolder().is(CARRYABLE);
+        && (entity instanceof CarriedBlock block ? block.canTakeOver()
+            : entity.getType().builtInRegistryHolder().is(CARRYABLE));
   }
 
   public void toggleGrab(ServerPlayer player) {
@@ -134,35 +148,66 @@ public final class CarryController {
             eye.position(),
             eye.forward().scale(RANGE),
             entity -> canCarry(entity) && !isCarried(entity),
-            Block.COLLIDER,
+            Block.OUTLINE,
             Fluid.NONE,
             .1);
-    Entity target = ray.hit() instanceof EntityHitResult hit ? hit.getEntity() : null;
+    Entity target = switch (ray.hit()) {
+      case EntityHitResult hit -> hit.getEntity();
+      case BlockHitResult hit when hit.getType() == HitResult.Type.BLOCK ->
+          CarriedBlock.prepare(player, hit.getBlockPos());
+      default -> null;
+    };
     if (target == null) return null;
-    var level = player.level();
+    var level = ServerLevels.of(player);
     var topology = PortalTopology.links(level);
     var ownerPosition = player.position();
     var targetPosition = target.position();
     var targetBounds = target.getBoundingBox();
     var gun = player.getMainHandItem();
     int slot = InventoryAccess.selectedSlot(player);
-    // Re-validate entity, position, equipment, and portal topology after permission callbacks.
-    if (!CarryPermission.EVENT.invoker().allow(player, target, CarryPermission.Operation.GRAB, targetPosition)
-        || player.level() != level || level.getEntity(player.getId()) != player
-        || target.level() != level || level.getEntity(target.getId()) != target
-        || !player.position().equals(ownerPosition) || !target.getBoundingBox().equals(targetBounds)
-        || PortalTopology.links(level) != topology
-        || !GunPermissions.canCarry(player) || !gunAllowed.test(player) || player.getMainHandItem() != gun
-        || InventoryAccess.selectedSlot(player) != slot
-        || isHolding(player.getUUID()) || !canCarry(target) || isCarried(target)) {
-      return null;
-    }
     var references = new ArrayList<PortalLinkId>();
     for (var link : eye.eyePath()) references.add(PortalLinkId.fromLink(link));
     references.addAll(ray.links().stream().map(PortalLinkId::fromLink).toList());
     var route = PortalRoutes.simplifyIds(references);
     var resolved = CarryAnchor.resolveRoute(player, route);
-    return resolved == null ? null : new GrabSelection(target, route, resolved);
+    if (resolved == null) return null;
+
+    // Re-validate entity, position, equipment, and portal topology after permission callbacks.
+    BooleanSupplier permitted = () ->
+        CarryPermission.EVENT.invoker().allow(player, target, CarryPermission.Operation.GRAB, targetPosition)
+            && player.level() == level && level.getEntity(player.getId()) == player
+            && target.level() == level && target.isAlive()
+            && player.position().equals(ownerPosition) && target.getBoundingBox().equals(targetBounds)
+            && PortalTopology.links(level) == topology
+            && GunPermissions.canCarry(player) && gunAllowed.test(player) && player.getMainHandItem() == gun
+            && InventoryAccess.selectedSlot(player) == slot
+            && !isHolding(player.getUUID()) && !isCarried(target);
+    if (ray.hit() instanceof BlockHitResult && target instanceof CarriedBlock block) {
+      if (!lift(player, block, permitted)) return null;
+    } else {
+      if (!permitted.getAsBoolean() || level.getEntity(target.getId()) != target || !canCarry(target)) return null;
+      if (target instanceof CarriedBlock block) block.takeOver(player);
+    }
+    return new GrabSelection(target, route, resolved);
+  }
+
+  private static boolean lift(ServerPlayer player, CarriedBlock block, BooleanSupplier permitted) {
+    var level = ServerLevels.of(player);
+    var canceled = new ArrayList<Runnable>(block.parts());
+    for (int i = 0; i < block.parts(); i++) {
+      var pos = block.originCell(i);
+      var state = block.state(i);
+      var entity = level.getBlockEntity(pos);
+      // A veto on the second half also cancels the first, with its original inventory.
+      canceled.add(() -> PortalPlatform.INSTANCE.canceledBlockBreak(level, player, pos, state, entity));
+      if (!PortalPlatform.INSTANCE.beforeBlockBreak(level, player, pos, state)) {
+        canceled.forEach(Runnable::run);
+        return false;
+      }
+    }
+    if (permitted.getAsBoolean() && block.lift(player)) return true;
+    canceled.forEach(Runnable::run);
+    return false;
   }
 
   private void beginHold(ServerPlayer player, GrabSelection selection) {
@@ -229,40 +274,49 @@ public final class CarryController {
         iterator.remove();
         continue;
       }
-      // Landing effects read the native position as soon as the tracker sends onGround.
-      // Hand a dying mob back at impact, before that packet starts a lerp from midair.
-      boolean complete =
-          entity.isPassenger()
-              || entity.onGround() && !entity.isAlive()
-              || entity.position().distanceToSqr(flight.position) < 1.0E-10
-                  && (entity.onGround() || entity.getDeltaMovement().lengthSqr() < 1.0E-10);
+      boolean complete = flight.complete();
       broadcaster.sendCarryState(entity, null, flightSnapshot(flight, complete));
-      flight.position = entity.position();
       if (complete) iterator.remove();
+      else flight.recordPosition();
     }
   }
 
   private void tickHold(MinecraftServer server, Hold hold) {
     ServerPlayer player = server.getPlayerList().getPlayer(hold.owner);
     Entity entity = hold.entity;
-    if (!holdValid(player, hold)
-        || CarryAnchor.routeDistance(player, entity.getBoundingBox().getCenter(), CarryBindings.route(entity))
-            > CarryAnchor.MAX_HOLDER_DISTANCE) {
+    if (!holdValid(player, hold)) {
+      finishRelease(hold, player, false);
+      return;
+    }
+    var target = CarryAnchor.holdTarget(player);
+    var previous = CarryBindings.route(entity);
+    var resolved = CarryAnchor.resolveRoute(entity, previous);
+    var route = resolved == null ? null : target.reachableRoute(player, entity, resolved);
+    if (route == null) {
       finishRelease(hold, player, false);
       return;
     }
     ++hold.age;
+    if (entity instanceof CarriedBlock block) block.followYaw(player.getYRot());
+    if (!route.equals(resolved)) {
+      if (!CarryBindings.reconnect(entity, previous, route)) return;
+      // Only the path from the gun changes. The body stays in its current frame.
+      if (!(entity instanceof CarriedBlock))
+        hold.yawOffset += CarryAnchor.routeYaw(player, resolved) - CarryAnchor.routeYaw(player, route);
+      hold.motion.reset(hold.stepVelocity.scale(1 / GunFireTiming.TICK_SECONDS));
+      broadcaster.sendGrab(entity, player, grabSnapshot(hold));
+    }
     if (hold.release == Release.THROW) {
       var topology = PortalTopology.links(hold.level);
       var ownerPosition = player.position();
       var targetPosition = entity.position();
-      var route = CarryBindings.route(entity);
+      var references = CarryBindings.route(entity);
       boolean allowed = CarryPermission.EVENT.invoker()
           .allow(player, entity, CarryPermission.Operation.THROW, targetPosition);
       if (!holdValid(player, hold)
           || PortalTopology.links(hold.level) != topology
           || !player.position().equals(ownerPosition) || !entity.position().equals(targetPosition)
-          || !CarryBindings.route(entity).equals(route)) {
+          || !CarryBindings.route(entity).equals(references)) {
         finishRelease(hold, player, false);
         return;
       }
@@ -275,13 +329,8 @@ public final class CarryController {
       finishRelease(hold, player, hold.release == Release.THROW);
       return;
     }
-    var route = CarryBindings.resolve(entity);
-    if (route == null) {
-      finishRelease(hold, player, false);
-      return;
-    }
     var hull = entity.getBoundingBox();
-    var desired = CarryAnchor.holdTarget(player).goal(route, hull);
+    var desired = target.goal(entity, route, hull);
     var movement = hold.motion.step(hold.collisions, hull.getCenter(),
         desired, GunFireTiming.TICK_SECONDS);
     var completed = CarryMovement.apply(player, entity, movement,
@@ -293,11 +342,12 @@ public final class CarryController {
       finishRelease(hold, player, false);
       return;
     }
-    hold.stepVelocity = completed.movement(1);
+    hold.stepVelocity = completed.movement();
     if (completed != movement)
       hold.motion.reset(hold.stepVelocity.scale(1 / GunFireTiming.TICK_SECONDS));
-    Vec3 look = CarryAnchor.routeLookDirection(player, route);
-    float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z)) + hold.yawOffset;
+    float yaw = entity.getYRot();
+    if (!(entity instanceof CarriedBlock)) yaw = CarryAnchor.routeYaw(player, route) + hold.yawOffset;
+    if (entity instanceof CarriedBlock block) block.applyBlockEffects();
     CarriedEntityMotion.hold(entity, yaw);
     hold.simulationTick = carryTick;
     broadcaster.sendCarryState(
@@ -449,11 +499,34 @@ public final class CarryController {
     final Entity entity;
     final long generation;
     Vec3 position;
+    long crossing;
 
     Flight(Entity entity, long generation) {
       this.entity = entity;
       this.generation = generation;
+      recordPosition();
+    }
+
+    void recordPosition() {
       position = entity.position();
+      crossing = EntityPortalState.of(entity).crossingSequence();
+    }
+
+    boolean complete() {
+      if (entity instanceof CarriedBlock block)
+        return block.onGround() && block.landing() == null && block.getDeltaMovement().lengthSqr() == 0;
+      if (entity.isPassenger() || EntityMotion.minecartOnRails(entity) != null) return true;
+      if (entity instanceof Mob mob) {
+        // A mob can keep walking after impact. NoAI mobs never travel despite retaining the impulse.
+        if (mob.onGround() || mob.isNoAi() || mob.hasLandedInLiquid() || mob.onClimbable() || mob.isNoGravity())
+          return true;
+        // A hovering or climbing flyer has taken over from gravity. A portal can also turn a fall upwards.
+        if (mob.getY() <= position.y && mob.getDeltaMovement().y >= 0
+            && EntityPortalState.of(mob).crossingSequence() == crossing) return true;
+      }
+      return entity.onGround() && !entity.isAlive()
+          || entity.position().distanceToSqr(position) < 1.0E-10
+              && (entity.onGround() || entity.getDeltaMovement().lengthSqr() < 1.0E-10);
     }
   }
 
@@ -468,7 +541,7 @@ public final class CarryController {
     final CarryFollowMotion motion;
     final long generation;
     final Level level;
-    final float yawOffset;
+    float yawOffset;
     final int ownerId;
     final UUID owner;
     final UUID gun;
@@ -495,8 +568,8 @@ public final class CarryController {
           entity.getDeltaMovement().scale(1 / GunFireTiming.TICK_SECONDS));
       this.level = entity.level();
       this.stepVelocity = entity.getDeltaMovement();
-      Vec3 look = CarryAnchor.routeLookDirection(player, route);
-      this.yawOffset = entity.getYRot() - (float) Math.toDegrees(Math.atan2(-look.x, look.z));
+      if (entity instanceof CarriedBlock block) block.beginTurnTracking(player.getYRot());
+      else this.yawOffset = entity.getYRot() - CarryAnchor.routeYaw(player, route);
     }
 
     boolean hasEquippedGun(ServerPlayer player) {

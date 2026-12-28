@@ -67,11 +67,20 @@ final class CarryPathfinder {
     AABB bounds = collisions.bounds();
     var link = target.crossing();
     if (link != null || collisions.touchesPortal(current, desired)) {
-      var swept = collisions.sweep(current, desired).path();
+      var swept = collisions.sweep(current, desired, target).path();
       var crossings = swept.crossings(1);
-      if ((link == null ? crossings.isEmpty() : crossings.size() == 1 && link.equals(crossings.getFirst()))
-          && swept.end().distanceToSqr(swept.point(desired)) < 1e-12) {
+      // The sweep already tested the exit hull at the crossing. A long block may
+      // touch the facing wall there, before the extra margin beyond the plane.
+      if (link == null ? crossings.isEmpty() && swept.end().distanceToSqr(desired) < 1e-12
+          : crossings.size() == 1 && link.equals(crossings.getFirst())) {
         clear();
+        if (link != null) {
+          // The seam is a clearance check. Stopping there while the holder
+          // keeps walking pulls long objects back towards the camera.
+          var normal = link.entrance().endpoint().normal();
+          double beyond = target.aim().subtract(desired).dot(normal);
+          if (beyond < 0) return desired.add(normal.scale(beyond));
+        }
         return desired;
       }
       if (link != null) {

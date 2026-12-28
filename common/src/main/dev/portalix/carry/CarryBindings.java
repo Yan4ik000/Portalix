@@ -185,6 +185,16 @@ public final class CarryBindings {
     }
   }
 
+  public static boolean reconnect(Entity target, List<PortalLinkId> expected, List<PortalLink> route) {
+    var bindings = forLevel(target.level());
+    synchronized (bindings) {
+      var relation = bindings.target(target.getId(), target.getUUID());
+      if (relation == null || relation.route != expected) return false;
+      relation.route = route.stream().map(PortalLinkId::fromLink).toList();
+      return true;
+    }
+  }
+
   public static List<PortalLinkId> route(Entity target) {
     var relation = forLevel(target.level()).target(target.getId(), target.getUUID());
     return relation == null ? List.of() : relation.route;
