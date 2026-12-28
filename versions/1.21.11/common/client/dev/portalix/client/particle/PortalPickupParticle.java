@@ -1,10 +1,8 @@
 package dev.portalix.client.particle;
 
-import dev.portalix.network.portal.PortalPickupPayload;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.ItemPickupParticle;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -29,18 +27,5 @@ public final class PortalPickupParticle extends ItemPickupParticle {
     double distance = progress * progress * (approach + departure);
     if (distance < approach) return start.lerp(entry, distance / approach);
     return departure == 0 ? end : exit.lerp(end, (distance - approach) / departure);
-  }
-
-  public static final class Event extends ClientboundTakeItemEntityPacket {
-    private final PortalPickupPayload route;
-
-    public Event(PortalPickupPayload route) {
-      super(route.itemId(), route.playerId(), route.amount());
-      this.route = route;
-    }
-
-    public PortalPickupPayload route() {
-      return route;
-    }
   }
 }

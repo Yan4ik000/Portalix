@@ -103,6 +103,7 @@
   "gun.GunHotbarMixin",
   "gun.PlayerGunPoseMixin",
   "gun.PlayerGunArmMixin",
+  "carry.CarriedSongMixin",
   "carry.HeldEntityMixin",
   "carry.HeldLivingAnimationMixin",
   "carry.HeldItemMixin",

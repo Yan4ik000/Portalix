@@ -2,6 +2,7 @@ package dev.portalix.client.mixin.scene;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.client.particle.PortalPickupEvent;
 import dev.portalix.client.particle.PortalPickupParticle;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -19,8 +20,9 @@ abstract class PortalPickupPacketMixin {
       target = "net/minecraft/client/particle/ItemPickupParticle"), require = 1, allow = 1)
   private ItemPickupParticle portalix$pickup(ClientLevel level, EntityRenderState item, Entity target,
       Vec3 motion, Operation<ItemPickupParticle> original, ClientboundTakeItemEntityPacket packet) {
-    return packet instanceof PortalPickupParticle.Event routed
-        ? new PortalPickupParticle(level, item, target, motion, routed.route().entry(), routed.route().exit())
+    var route = PortalPickupEvent.route(packet);
+    return route != null
+        ? new PortalPickupParticle(level, item, target, motion, route.entry(), route.exit())
         : original.call(level, item, target, motion);
   }
 }

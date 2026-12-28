@@ -1,8 +1,10 @@
 package dev.portalix.client;
 
-import dev.portalix.client.particle.PortalPickupParticle;
+import dev.portalix.client.carry.CarriedSong;
+import dev.portalix.client.particle.PortalPickupEvent;
 import dev.portalix.network.carry.CarryGrabPayload;
 import dev.portalix.network.carry.CarryReleasePayload;
+import dev.portalix.network.carry.CarrySongPayload;
 import dev.portalix.network.carry.CarryStatePayload;
 import dev.portalix.network.gun.GunEventPayload;
 import dev.portalix.network.gun.GunShotPayload;
@@ -19,6 +21,10 @@ final class ClientPayloadHandlers {
   private ClientPayloadHandlers() {}
 
   static void register(ClientNetworking.Registration registration) {
+    registerReceiver(registration, CarrySongPayload.TYPE,
+        (session, song) -> {
+          if (session.level != null) CarriedSong.resume(session.level, song);
+        });
     registerReceiver(registration,
         CarryGrabPayload.TYPE,
         (session, grab) -> session.carryController.grab(grab));
@@ -47,8 +53,7 @@ final class ClientPayloadHandlers {
     registration.register(PortalPickupPayload.TYPE,
         (pickup, client) -> {
           var connection = client.getConnection();
-          if (connection != null)
-            connection.handleTakeItemEntity(new PortalPickupParticle.Event(pickup));
+          if (connection != null) PortalPickupEvent.handle(connection, pickup);
         });
   }
 

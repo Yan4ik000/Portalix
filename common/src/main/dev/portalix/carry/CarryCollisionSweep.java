@@ -44,6 +44,16 @@ public final class CarryCollisionSweep {
     return result;
   }
 
+  static boolean clear(AABB hull, Vec3 displacement, List<AABB> obstacles) {
+    var center = hull.getCenter();
+    for (var obstacle : obstacles) {
+      if (obstacle.intersects(hull)) return false;
+      var expanded = obstacle.inflate(hull.getXsize() * .5, hull.getYsize() * .5, hull.getZsize() * .5);
+      if (intersect(center, displacement, expanded) != null) return false;
+    }
+    return true;
+  }
+
   public static Result move(AABB hull, Vec3 displacement, List<AABB> obstacles) {
     Vec3 center = hull.getCenter();
     if (displacement.lengthSqr() <= 1e-20)

@@ -1,5 +1,6 @@
 package dev.portalix.mixin.interaction;
 
+import dev.portalix.network.carry.CarrySongPayload;
 import dev.portalix.portal.PortalTopology;
 import dev.portalix.portal.audio.PortalSoundPropagation;
 import dev.portalix.portal.camera.PortalEyePose;
@@ -8,6 +9,7 @@ import dev.portalix.server.EntityObservers;
 import java.util.Collection;
 import java.util.List;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
@@ -38,6 +40,8 @@ abstract class PortalWorldBroadcastMixin {
     double squared = range * range;
     boolean sound =
         packet instanceof ClientboundSoundPacket || packet instanceof ClientboundSoundEntityPacket;
+    boolean event = packet instanceof ClientboundLevelEventPacket
+        || packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof CarrySongPayload;
     PortalSoundPropagation.Routes routes = null;
     Collection<ServerPlayer> soundObservers = null;
     ClientboundSoundPacket positionalSound = null;
@@ -45,7 +49,7 @@ abstract class PortalWorldBroadcastMixin {
       if (player == except
           || !player.level().dimension().equals(dimension)
           || player.position().distanceToSqr(source) < squared) continue;
-      if (sound || packet instanceof ClientboundLevelEventPacket) {
+      if (sound || event) {
         if (routes == null)
           routes = PortalTopology.soundRoutes(player.level());
         if (routes.closerThan(PortalEyePose.sample(player).position(), source, range)) {

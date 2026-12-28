@@ -19,6 +19,7 @@ import dev.portalix.server.portal.PortalChunkTracker;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -99,6 +100,10 @@ public final class PortalServerSession {
     stateSync.synchronizeEquipment(server, portalRegistry.tick());
     chunkTracker.tick(server);
     carryController.tick(server);
+  }
+
+  boolean portalOccupies(ServerLevel level, BlockPos pos) {
+    return portalRegistry.occupies(level, pos);
   }
 
   public void portalsClosing(ServerLevel level, List<PortalLink> links) {

@@ -20,6 +20,7 @@ import dev.portalix.server.portal.PlayerPortalMoveState;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -172,6 +173,11 @@ public final class PortalServerEvents {
 
   public static boolean retainedDuringMove(ServerPlayer player, long chunk) {
     return session != null && session.retainedDuringMove(player, chunk);
+  }
+
+  public static boolean portalOccupies(ServerLevel level, BlockPos pos) {
+    var current = session(level.getServer());
+    return current != null && current.portalOccupies(level, pos);
   }
 
   public static void portalsClosing(ServerLevel level, List<PortalLink> links) {

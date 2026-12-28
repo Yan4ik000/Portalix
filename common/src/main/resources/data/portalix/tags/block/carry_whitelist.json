@@ -1,0 +1,33 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:anvil",
+    "#minecraft:beds",
+    "#minecraft:doors",
+    "#minecraft:fences",
+    "#minecraft:fence_gates",
+    "#minecraft:walls",
+    "#minecraft:beehives",
+    "#minecraft:shulker_boxes",
+    { "id": "#minecraft:copper_chests", "required": false },
+    { "id": "#minecraft:wooden_shelves", "required": false },
+    "minecraft:chest",
+    "minecraft:trapped_chest",
+    "minecraft:barrel",
+    "minecraft:chiseled_bookshelf",
+    "minecraft:furnace",
+    "minecraft:blast_furnace",
+    "minecraft:smoker",
+    "minecraft:brewing_stand",
+    "minecraft:enchanting_table",
+    "minecraft:lectern",
+    "minecraft:grindstone",
+    "minecraft:bell",
+    "minecraft:hopper",
+    "minecraft:dispenser",
+    "minecraft:dropper",
+    "minecraft:crafter",
+    "minecraft:jukebox",
+    "minecraft:note_block"
+  ]
+}

@@ -16,7 +16,8 @@ public interface CarryPermission {
   enum Operation {
     GRAB,
     MOVE,
-    THROW
+    THROW,
+    PLACE
   }
 
   final class Event implements CarryPermission {
