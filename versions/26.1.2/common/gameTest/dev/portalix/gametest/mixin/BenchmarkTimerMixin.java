@@ -12,7 +12,7 @@ abstract class BenchmarkTimerMixin {
 
   // Enable Minecraft's existing GPU timer without drawing the debug overlay over the scene.
   @ModifyExpressionValue(method = "renderFrame", at = @At(value = "INVOKE",
-      target = "Lnet/minecraft/client/gui/components/debug/DebugScreenEntryList;isCurrentlyEnabled(Lnet/minecraft/resources/Identifier;)Z"), allow = 1)
+      target = "Lnet/minecraft/client/gui/components/debug/DebugScreenEntryList;isCurrentlyEnabled"), allow = 1)
   private boolean measureGPU(boolean enabled) {
     return enabled || portalix$benchmark;
   }

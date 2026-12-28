@@ -5,6 +5,7 @@ import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.item.PortalGunVariant;
 import dev.portalix.gametest.Course;
 import dev.portalix.gametest.movement.Portals;
+import dev.portalix.gametest.world.PortalShadows;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,11 +15,16 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class GunScenes {
   static final int X = 48, Y = 48, Z = 24;
-  static final Block BLACK_CONCRETE = BuiltInRegistries.BLOCK.stream()
-      .filter(b -> "minecraft:black_concrete".equals(BuiltInRegistries.BLOCK.getKey(b).toString()))
-      .findFirst().orElseThrow();
+  static final Block BLACK_CONCRETE = block("minecraft:black_concrete");
+  static final Block LIME_STAINED_GLASS = block("minecraft:lime_stained_glass");
 
   private GunScenes() {}
+
+  private static Block block(String id) {
+    return BuiltInRegistries.BLOCK.stream()
+        .filter(b -> id.equals(BuiltInRegistries.BLOCK.getKey(b).toString()))
+        .findFirst().orElseThrow();
+  }
 
   public static void run(String name, Course c) {
     try (var probe = new GunProbe(c.readClient(mc -> mc.player.getUUID()), name.equals("beam"))) {
@@ -36,6 +42,7 @@ public final class GunScenes {
               probe.backdrop.target().destroyBuffers();
             });
           }
+          PortalShadows.check(c);
         }
         case "water" -> WaterScene.run(c, probe);
         case "audio" -> JukeboxScene.run(c, probe);

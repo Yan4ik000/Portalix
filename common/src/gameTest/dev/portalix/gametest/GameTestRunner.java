@@ -7,7 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.minecraft.GuiAccess;
-import dev.portalix.item.PortalGunVariant;
+import dev.portalix.compat.minecraft.InventoryAccess;
 import dev.portalix.platform.ModPresence;
 import dev.portalix.gametest.gun.GunScenes;
 import dev.portalix.gametest.movement.MovementScenes;
@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -45,6 +46,7 @@ public final class GameTestRunner {
   private static volatile LiveCourse active;
   private static final List<String> selection = List.of(System.getProperty("portalix.gameTests").split(","));
   private static final Path output = Path.of(System.getProperty("portalix.output"));
+  private static final boolean dedicated = "paper".equals(System.getProperty("portalix.server"));
 
   private GameTestRunner() {}
 
@@ -71,14 +73,20 @@ public final class GameTestRunner {
       throw new IllegalStateException("Timed out loading test world at " + GuiAccess.screen(mc));
     }
     if (!mc.isGameLoadFinished() || !ClientAdapter.ready(mc)) return;
-    if (!created && GuiAccess.screen(mc) instanceof TitleScreen) {
+    if (dedicated && GuiAccess.screen(mc) instanceof DisconnectedScreen screen) {
+      System.err.println("[Portalix] Could not join test server: " + screen.getNarrationMessage().getString());
+      mc.stop();
+      return;
+    }
+    if (!dedicated && !created && GuiAccess.screen(mc) instanceof TitleScreen) {
       created = true;
       mc.getWindow().setWindowed(DEFAULT_WIDTH, DEFAULT_HEIGHT);
       mc.executeIfPossible(() -> GameTestWorld.create(mc, selection.contains("benchmark")));
-    } else if (created && mc.player != null && GuiAccess.screen(mc) == null && mc.getSingleplayerServer() != null) {
+    } else if ((dedicated || created) && mc.player != null && GuiAccess.screen(mc) == null) {
       started = true;
       UUID id = mc.player.getUUID();
       var server = mc.getSingleplayerServer();
+      if (dedicated != (server == null)) throw new IllegalStateException("Unexpected test server");
       Thread worker = new Thread(() -> run(mc, server, id), "Portalix game tests");
       worker.setDaemon(true);
       worker.start();
@@ -106,15 +114,14 @@ public final class GameTestRunner {
           result.put("updatedAt", Instant.now().toString());
           results.put(key, gson.toJsonTree(result));
           report(gson, results);
-          var c = new LiveCourse(mc, server, playerId, directory,
-              PortalGunVariant.valueOf(gun.toUpperCase(Locale.ROOT)), result);
+          var c = new LiveCourse(mc, server, playerId, directory, gun, result);
           System.out.println("[Portalix] Starting " + key);
           if (name.equals("sync")) {
             sync(c, mc, server, playerId, result);
           } else {
             execute(c, name, result, () -> {
               switch (name) {
-                case "model", "animation", "beam", "shader", "water", "audio" -> GunScenes.run(name, c);
+                case "connection", "model", "animation", "beam", "shader", "water", "audio" -> GunScenes.run(name, c);
                 case "carry", "projectiles", "interaction", "bump", "support" -> WorldScenes.run(name, c);
                 default -> MovementScenes.run(name, c);
               }
@@ -180,7 +187,7 @@ public final class GameTestRunner {
         var run = new LinkedHashMap<String,Object>();
         parent.metric(id, run);
         var directory = Files.createDirectories(parent.output().resolve(id));
-        var c = new LiveCourse(mc, server, playerId, directory, PortalGunVariant.STANDARD, run);
+        var c = new LiveCourse(mc, server, playerId, directory, "standard", run);
         execute(c, scene, run, () -> SyncScene.run(c, scene, latency));
         if (!"passed".equals(run.get("status"))) failures.add(id);
       }
@@ -215,10 +222,17 @@ public final class GameTestRunner {
       if (mc.player.isDeadOrDying()) mc.player.respawn();
       mc.options.setCameraType(CameraType.FIRST_PERSON);
       mc.options.fov().set(name.equals("distance") ? 95 : 90);
+      // Carry checks the jukebox timer. A record stream can finish loading after the block is gone.
+      mc.options.getSoundSourceOptionInstance(SoundSource.RECORDS).set(name.equals("carry") ? 0.0 : 1.0);
       c.metric("fov", mc.options.fov().get());
       if (GuiAccess.screen(mc) != null) GuiAccess.setScreen(mc, null);
     });
     c.await("Player alive", 100, () -> c.readClient(mc -> mc.player != null && mc.player.isAlive()));
+    if (!dedicated) prepareWorld(c, benchmark, night);
+    checkClient(c, name, benchmark);
+  }
+
+  private static void prepareWorld(LiveCourse c, boolean benchmark, boolean night) {
     c.server(p -> {
       var server = p.level().getServer();
       server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
@@ -237,6 +251,9 @@ public final class GameTestRunner {
       }
     });
     if (!benchmark) c.teleport(.5, 31, .5, 0, 0);
+  }
+
+  private static void checkClient(LiveCourse c, String name, boolean benchmark) {
     String renderer = System.getProperty("portalix.renderer");
     c.client(mc -> {
       String backend = ClientAdapter.backend().toLowerCase(Locale.ROOT);
@@ -259,7 +276,9 @@ public final class GameTestRunner {
       c.check(IrisShaders.active() == renderer.equals("iris"), "Shader profile");
       c.check(!mc.options.fullscreen().get() && mc.getWindow().getWidth() == 1824
           && mc.getWindow().getHeight() == 1026, "Windowed 1824 x 1026");
-      c.check(ClientChecks.inputBlocked(mc) && GuiAccess.screen(mc) == null,
+      int slot = InventoryAccess.selectedSlot(mc.player);
+      ClientInput.scrollAndPressEscape(mc);
+      c.check(InventoryAccess.selectedSlot(mc.player) == slot && GuiAccess.screen(mc) == null,
           "Mouse wheel and Escape ignored by the test client");
       c.check(mc.options.languageCode.equals("en_us") && mc.options.tutorialStep.getName().equals("none"),
           "English client without tutorials");

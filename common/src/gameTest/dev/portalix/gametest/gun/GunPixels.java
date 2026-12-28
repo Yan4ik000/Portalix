@@ -8,6 +8,46 @@ import java.awt.image.BufferedImage;
 final class GunPixels {
   private GunPixels() {}
 
+  static boolean redstoneBlock(BufferedImage frame) {
+    int matches = 0;
+    for (int dy = -80; dy <= 80; dy += 4) {
+      for (int dx = -80; dx <= 80; dx += 4) {
+        int rgb = frame.getRGB(frame.getWidth() / 2 + dx, frame.getHeight() / 2 + dy);
+        if ((rgb >> 16 & 255) > Math.max(rgb >> 8 & 255, rgb & 255) + 35) matches++;
+      }
+    }
+    return matches > 1000;
+  }
+
+  static boolean goldMarker(BufferedImage frame) {
+    int matches = 0;
+    for (int dy = -10; dy <= 10; dy++) {
+      for (int dx = -10; dx <= 10; dx++) {
+        int rgb = frame.getRGB(frame.getWidth() / 2 + dx, frame.getHeight() / 2 + dy);
+        if (Math.min(rgb >> 16 & 255, rgb >> 8 & 255) > (rgb & 255) + 50) matches++;
+      }
+    }
+    return matches > 250;
+  }
+
+  static boolean portalMarkers(BufferedImage frame) {
+    // At 90 degrees vertical FOV, project each aperture center from its distance in blocks.
+    double scale = frame.getHeight() / 2.0 / 7.5;
+    int x = frame.getWidth() / 2, y = frame.getHeight() / 2 + (int) (.62 * scale);
+    int offset = (int) (2 * scale);
+    int matches = 0;
+    for (int dy = -12; dy <= 12; dy++) {
+      for (int dx = -12; dx <= 12; dx++) {
+        int left = frame.getRGB(x - offset + dx, y + dy);
+        int right = frame.getRGB(x + offset + dx, y + dy);
+        int magenta = Math.min(left >> 16 & 255, left & 255) - (left >> 8 & 255);
+        int lime = (right >> 8 & 255) - Math.max(right >> 16 & 255, right & 255);
+        if (magenta > 35 && lime > 30) matches++;
+      }
+    }
+    return matches > 500;
+  }
+
   static boolean platformVisible(BufferedImage frame) {
     // At zero pitch the horizon is in the middle. Sample the floor below it,
     // away from the hand, crosshair and hotbar, after the chunk mesh has arrived.
@@ -29,6 +69,20 @@ final class GunPixels {
 
   static int changedHand(BufferedImage before, BufferedImage after) {
     return changes(before, after, hand(before));
+  }
+
+  static int greenGlass(BufferedImage image, Rectangle area) {
+    // Warm shader-pack lighting can lift red above green on the lime pane.
+    // Its green excess over the red/blue average remains visible against the wall.
+    int matches = 0;
+    for (int y = area.y; y < area.y + area.height; y++) {
+      for (int x = area.x; x < area.x + area.width; x++) {
+        int pixel = image.getRGB(x, y);
+        int red = pixel >> 16 & 255, green = pixel >> 8 & 255, blue = pixel & 255;
+        if (2 * green > red + blue + 30 && green > blue + 15) matches++;
+      }
+    }
+    return matches;
   }
 
   static int changes(BufferedImage before, BufferedImage after, Rectangle area) {

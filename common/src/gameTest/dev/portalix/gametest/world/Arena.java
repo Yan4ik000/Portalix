@@ -88,6 +88,13 @@ final class Arena implements AutoCloseable {
     }));
   }
 
+  void openPair() {
+    var link = pair();
+    c.await("Both apertures fully open", 120, () -> c.readClient(mc ->
+        PortalixClient.portals().apertureScale(link) == 1
+            && PortalixClient.portals().apertureScale(link.inverse()) == 1));
+  }
+
   void mask(int mask) {
     c.await("Server and client agree on portal mask " + mask, 100, () ->
         c.readServer(p -> Portals.registry().hudMask(gun) == mask)

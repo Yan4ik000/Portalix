@@ -4,12 +4,16 @@ import static dev.portalix.gametest.movement.Stage.*;
 
 import dev.portalix.client.PortalixClient;
 import dev.portalix.client.config.PortalixClientSettings;
+import dev.portalix.compat.minecraft.ChunkPositions;
+import dev.portalix.compat.minecraft.ServerLevels;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.gametest.Course;
 import dev.portalix.gametest.movement.mixin.PreviewSettings;
+import dev.portalix.gametest.world.InboundLag;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
@@ -88,8 +92,10 @@ final class TerrainDistance {
     configured(c, () -> {
       for (int[] pair : new int[][] {{8, 4}, {10, 6}, {6, 6}}) {
         int primary = pair[0], preview = pair[1];
+        c.label("View distance " + primary + " / " + preview + " - changing center without portals");
         distances(c, primary, preview);
         c.teleport(START + .5, HEIGHT, Z - 2, -90, 0);
+        checkCenterChange(c);
         var link = install(c, wall(START, HEIGHT), wall(END, HEIGHT));
         try {
           ready(c, link);
@@ -103,8 +109,55 @@ final class TerrainDistance {
         } finally {
           reset(c, link);
         }
+        c.await("Exit column unloaded after portal removal", 200, () -> c.readClient(mc ->
+            mc.level.getChunkSource().getChunk(END >> 4, Z >> 4, ChunkStatus.FULL, false) == null));
       }
     });
+  }
+
+  private static void checkCenterChange(Course c) {
+    var pos = marker(START, 1);
+    c.await("Entrance landmark loaded", 200,
+        () -> c.readClient(mc -> loadedBlock(mc.level, pos, Blocks.SEA_LANTERN)));
+    c.check(c.readClient(mc -> {
+      var chunks = mc.level.getChunkSource();
+      // Isolate the center update from the subsequent chunk drops, with no portals open.
+      chunks.updateViewCenter(END >> 4, Z >> 4);
+      try {
+        return loadedBlock(mc.level, pos, Blocks.SEA_LANTERN);
+      } finally {
+        chunks.updateViewCenter(START >> 4, Z >> 4);
+      }
+    }), "Entrance landmark remained readable after the view center moved");
+  }
+
+  private static boolean loadedBlock(ClientLevel level, BlockPos pos, Block expected) {
+    var chunk = level.getChunkSource().getChunk(pos.getX() >> 4, pos.getZ() >> 4, ChunkStatus.FULL, false);
+    return chunk != null && chunk.getBlockState(pos).is(expected);
+  }
+
+  private static void remoteUpdate(Course c) {
+    var pos = new BlockPos(END, HEIGHT - 1, Z - 4);
+    c.await("Exit platform ticking on server", 200,
+        () -> c.readServer(p -> ServerLevels.of(p).getChunkSource().isPositionTicking(ChunkPositions.pack(pos))));
+    c.await("Exit platform loaded on client", 100,
+        () -> c.readClient(mc -> loadedBlock(mc.level, pos, Blocks.SMOOTH_STONE)));
+    try (var lag = new InboundLag(c, 0)) {
+      // The integrated server can share a section with the distant view, but a write
+      // must not leak into the client before its block update arrives.
+      lag.pause(true);
+      c.check(c.readServer(p -> p.level().setBlockAndUpdate(pos, Blocks.GOLD_BLOCK.defaultBlockState())),
+          "Server changed the exit platform");
+      c.check(c.readClient(mc -> loadedBlock(mc.level, pos, Blocks.SMOOTH_STONE)),
+          "Exit platform stayed unchanged while packets were held");
+      lag.pause(false);
+      c.await("Remote block update delivered", 100,
+          () -> c.readClient(mc -> loadedBlock(mc.level, pos, Blocks.GOLD_BLOCK)));
+    } finally {
+      c.server(p -> p.level().setBlockAndUpdate(pos, Blocks.SMOOTH_STONE.defaultBlockState()));
+    }
+    c.await("Exit platform restored", 100,
+        () -> c.readClient(mc -> loadedBlock(mc.level, pos, Blocks.SMOOTH_STONE)));
   }
 
   private static void trip(Course c, PortalLink link, int primary, int preview, int turnaround) {
@@ -117,6 +170,7 @@ final class TerrainDistance {
     c.teleport(START + .5, HEIGHT, Z - .65, -90, 0);
     c.await("landmarks at both ends", 400, () -> c.readClient(mc ->
         missingLandmark(mc.level, START, primary) == null && missingLandmark(mc.level, END, preview) == null));
+    if (turnaround == 2) remoteUpdate(c);
     measure(c, id, "View distance " + primary + " / " + preview + " - " + mode + " return", () -> {
       var trace = new HorizonTrace(c, primary, preview);
       try (trace) {
@@ -131,7 +185,7 @@ final class TerrainDistance {
         crossed(c, link.inverse(), 80);
         c.keys("shift");
         confirmed(c, link.inverse());
-        c.await("return fog settled", 500, () -> c.readClient(mc -> trace.settled(1)));
+        c.await("return fog settled", 500, () -> c.readClient(mc -> trace.finishReturn()));
       }
       trace.verify(id, turnaround);
     });

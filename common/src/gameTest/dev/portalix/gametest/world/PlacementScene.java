@@ -1,7 +1,11 @@
 package dev.portalix.gametest.world;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.portalix.api.PortalEndpoint;
 import dev.portalix.client.PortalixClient;
+import dev.portalix.compat.minecraft.StoredItems;
+import dev.portalix.gun.GunMoisture;
+import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.PortalTopology;
@@ -9,8 +13,19 @@ import dev.portalix.portal.placement.PortalSurface;
 import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.gametest.Course;
 import dev.portalix.gametest.movement.Portals;
+import dev.portalix.gametest.world.mixin.MouseAccess;
 import java.awt.image.BufferedImage;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.IntStream;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.player.inventory.Hotbar;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -45,6 +60,227 @@ final class PlacementScene {
     c.check(nearBlock.center().x <= 25.5001, "Opening clears the protruding block");
     var edge = shiftedShot(blue, new Vec3(20.12, 82.5, 5), "edge");
     c.check(edge.center().x >= 20.4999, "Opening stays on the wall at the outer edge");
+    c.label("Choose a portal to close");
+    c.aim(aim.add(-1.6, 0, 0), 6);
+    resetSelection(40, true, "cancel-orange");
+    arena.mask(3);
+    resetSelection(-40, false, "close-blue");
+    arena.mask(2);
+    c.check(c.readServer(p -> edge.equals(Portals.registry().unlinkedEndpoint(p))),
+        "Closing blue leaves the original orange opening in place");
+    c.photo("orange-only");
+
+    c.aim(aim, 6);
+    c.command(GunCommand.FIRE_BLUE);
+    arena.mask(3);
+    var replacement = link().exit().endpoint();
+    c.aim(aim.add(-1.6, 0, 0), 6);
+    resetSelection(40, false, "close-orange");
+    arena.mask(1);
+    c.check(c.readServer(p -> replacement.equals(Portals.registry().unlinkedEndpoint(p))),
+        "Closing orange leaves the new blue opening in place");
+    c.photo("blue-only");
+
+    c.client(mc -> {
+      var key = InputConstants.getKey("key.keyboard.r");
+      KeyMapping.set(key, true);
+      KeyMapping.click(key);
+      KeyMapping.set(key, false);
+    });
+    arena.mask(0);
+    checkSharedKeys(true);
+    hotbarShot(aim);
+    arena.hand(ItemStack.EMPTY);
+    checkSharedKeys(false);
+    SettingsPage.check(c);
+  }
+
+  private void checkSharedKeys(boolean armed) {
+    c.client(mc -> {
+      var keys = mc.options.keyMappings;
+      var spare = IntStream.rangeClosed(13, 24).mapToObj(index -> "key.keyboard.f" + index)
+          .filter(name -> Arrays.stream(keys).noneMatch(key -> name.equals(key.saveString())))
+          .limit(2).map(InputConstants::getKey).toList();
+      c.check(spare.size() == 2, "Two unused bindings for the shared controls check");
+      var grab = Arrays.stream(keys).filter(key -> key.getName().equals("key.portalix.grab"))
+          .findFirst().orElseThrow();
+      var reset = Arrays.stream(keys).filter(key -> key.getName().equals("key.portalix.reset"))
+          .findFirst().orElseThrow();
+      checkBinding(grab, mc.options.keySwapOffhand, armed, spare.getFirst(), spare.getLast());
+      for (var key : keys)
+        if (key.getName().equals("iris.keybind.reload"))
+          checkBinding(reset, key, armed, spare.getFirst(), spare.getLast());
+    });
+  }
+
+  private void checkBinding(KeyMapping gun, KeyMapping other, boolean armed,
+      InputConstants.Key shared, InputConstants.Key separate) {
+    var gunKey = InputConstants.getKey(gun.saveString());
+    var otherKey = InputConstants.getKey(other.saveString());
+    try {
+      gun.setKey(shared);
+      other.setKey(shared);
+      KeyMapping.resetMapping();
+      KeyMapping.click(shared);
+      boolean gunClicked = gun.consumeClick();
+      boolean otherClicked = other.consumeClick();
+      c.check(gunClicked == armed && otherClicked != armed,
+          gun.getName() + " takes priority over " + other.getName() + " only while holding the gun");
+
+      other.setKey(separate);
+      KeyMapping.resetMapping();
+      KeyMapping.click(separate);
+      c.check(other.consumeClick() && !gun.consumeClick(), other.getName() + " works immediately after rebinding");
+    } finally {
+      gun.setKey(gunKey);
+      other.setKey(otherKey);
+      KeyMapping.resetMapping();
+    }
+  }
+
+  private ItemStack loadHotbarGun() {
+    return c.readClient(mc -> {
+      var hotbar = new Hotbar();
+      var inventory = mc.player.getInventory();
+      var original = inventory.getItem(0);
+      var other = inventory.getItem(1);
+      var drying = original.copy();
+      long later = mc.level.getGameTime() + 1000;
+      GunMoisture.update(drying, true, later - 1);
+      GunMoisture.update(drying, false, later);
+      var bundle = new ItemStack(Items.BUNDLE);
+      bundle.set(DataComponents.BUNDLE_CONTENTS, StoredItems.bundle(List.of(drying)));
+      var box = new ItemStack(Blocks.SHULKER_BOX);
+      box.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(
+          List.of(drying, ItemStack.EMPTY, new ItemStack(Items.DIAMOND, 3), bundle)));
+      try {
+        inventory.setItem(0, drying);
+        inventory.setItem(1, box);
+        hotbar.storeFrom(inventory, mc.level.registryAccess());
+      } finally {
+        inventory.setItem(0, original);
+        inventory.setItem(1, other);
+      }
+      var loaded = hotbar.load(mc.level.registryAccess());
+      var items = StoredItems.copies(loaded.get(1).get(DataComponents.CONTAINER));
+      c.check(items.size() == 4 && items.get(1).isEmpty()
+          && items.get(2).is(Items.DIAMOND) && items.get(2).getCount() == 3,
+          "Loading guns preserves other items and empty slots");
+      var bundled = StoredItems.copies(items.get(3).get(DataComponents.BUNDLE_CONTENTS)).getFirst();
+      for (var gun : List.of(loaded.getFirst(), items.getFirst(), bundled)) {
+        c.check(gun.is(original.getItem()) && PortalGunIdentity.get(gun) == null
+            && GunMoisture.dryingSince(gun) == GunMoisture.DRY,
+            "Hotbar guns start independently of the original gun and world clock");
+      }
+      c.check(arena.gun.equals(PortalGunIdentity.get(drying)) && GunMoisture.dryingSince(drying) == later,
+          "Saving and loading leave the original gun untouched");
+      return loaded.getFirst();
+    });
+  }
+
+  private void hotbarShot(Vec3 aim) {
+    c.label("Saved hotbar and same-tick gun switch");
+    c.aim(aim, 6);
+    var loaded = loadHotbarGun();
+    // Keep the original outside the inventory while the server accepts the hotbar copy.
+    var original = c.readServer(p -> p.getInventory().removeItemNoUpdate(0));
+    try {
+      c.client(mc -> {
+        mc.player.getInventory().setItem(0, loaded);
+        mc.gameMode.handleCreativeModeItemAdd(loaded, InventoryMenu.USE_ROW_SLOT_START);
+      });
+      c.await("Hotbar copy received its own identity", 60, () -> c.readServer(p -> {
+        var id = PortalGunIdentity.get(p.getMainHandItem());
+        return id != null && !id.equals(arena.gun)
+            && GunMoisture.dryingSince(p.getMainHandItem()) == GunMoisture.DRY;
+      }));
+      var copy = c.readServer(p -> {
+        p.getInventory().setItem(1, original);
+        p.inventoryMenu.broadcastChanges();
+        return PortalGunIdentity.get(p.getMainHandItem());
+      });
+      c.await("Both guns ready", 80, () -> c.readClient(mc ->
+          arena.gun.equals(PortalGunIdentity.get(mc.player.getInventory().getItem(1)))
+              && copy.equals(PortalGunIdentity.get(PortalixClient.displayedGun()))
+              && !PortalixClient.localAnimation().isDrawing() && !PortalixClient.localAnimation().isHolstering()));
+      c.client(mc -> {
+        KeyMapping.click(InputConstants.getKey("key.keyboard.2"));
+        KeyMapping.click(InputConstants.getKey("key.mouse.left"));
+      });
+      arena.mask(1);
+      c.check(c.readServer(p -> Portals.registry().hudMask(copy) == 0),
+          "The shot belongs to the selected gun only");
+      c.client(mc -> {
+        var inventory = mc.player.getInventory();
+        var first = inventory.getItem(0);
+        var second = inventory.getItem(1);
+        inventory.setItem(0, second);
+        inventory.setItem(1, first);
+        mc.gameMode.handleCreativeModeItemAdd(second, InventoryMenu.USE_ROW_SLOT_START);
+        mc.gameMode.handleCreativeModeItemAdd(first, InventoryMenu.USE_ROW_SLOT_START + 1);
+      });
+      c.await("A creative swap preserves both gun identities", 60, () -> c.readServer(p ->
+          arena.gun.equals(PortalGunIdentity.get(p.getInventory().getItem(0)))
+              && copy.equals(PortalGunIdentity.get(p.getInventory().getItem(1)))));
+      arena.mask(1);
+    } finally {
+      c.client(mc -> KeyMapping.click(InputConstants.getKey("key.keyboard.1")));
+      c.server(p -> {
+        for (int slot = 0; slot < 2; slot++) {
+          var gun = PortalGunIdentity.get(p.getInventory().getItem(slot));
+          if (gun != null && !gun.equals(arena.gun)) Portals.registry().clear(gun);
+        }
+        p.getInventory().setItem(1, ItemStack.EMPTY);
+        p.getInventory().setItem(0, original);
+        p.inventoryMenu.broadcastChanges();
+      });
+      c.await("Original gun selected again", 80, () ->
+          c.readServer(p -> arena.gun.equals(PortalGunIdentity.get(p.getMainHandItem())))
+              && c.readClient(mc -> arena.gun.equals(PortalGunIdentity.get(mc.player.getMainHandItem()))
+                  && arena.gun.equals(PortalGunIdentity.get(PortalixClient.displayedGun()))
+                  && !PortalixClient.localAnimation().isDrawing() && !PortalixClient.localAnimation().isHolstering()));
+    }
+  }
+
+  private void resetSelection(int horizontal, boolean cancel, String photo) {
+    var key = InputConstants.getKey("key.keyboard.r");
+    c.client(mc -> {
+      KeyMapping.set(key, true);
+      KeyMapping.click(key);
+    });
+    try {
+      c.await("Holding reset opens the selector", 60,
+          () -> c.readClient(mc -> PortalixClient.input().reset.openness() == 1));
+      if (cancel) c.photo("choose-portal");
+      moveMouse(horizontal);
+      c.photo(photo);
+      if (cancel) {
+        // A single mouse update can cross the center without reaching the other selection.
+        moveMouse(-horizontal - 14);
+        c.check(c.readClient(mc -> PortalixClient.input().reset.selection() == null),
+            "Overshooting the center slightly cancels the selection");
+      }
+      arena.mask(3);
+    } finally {
+      c.client(mc -> KeyMapping.set(key, false));
+    }
+    c.await("Reticle folds back", 40, () -> c.readClient(mc -> PortalixClient.input().reset.openness() == 0));
+  }
+
+  private void moveMouse(int horizontal) {
+    c.check(c.readClient(mc -> {
+      float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
+      var mouse = (MouseAccess) mc.mouseHandler;
+      try {
+        mouse.portalix$horizontal(horizontal);
+        mouse.portalix$vertical(20);
+        mouse.portalix$turn(1.0 / 60);
+      } finally {
+        mouse.portalix$horizontal(0);
+        mouse.portalix$vertical(0);
+      }
+      return mc.player.getYRot() == yaw && mc.player.getXRot() == pitch;
+    }), "Selecting with the mouse leaves both camera axes fixed");
   }
 
   private PortalEndpoint shiftedShot(PortalEndpoint blue, Vec3 target, String name) {
@@ -113,6 +349,7 @@ final class PlacementScene {
         mc.level.getBlockState(support).is(Blocks.IRON_BLOCK)));
     var linked = arena.pair();
     arena.mask(3);
+    c.server(PortalCommandChecks::inspectPair);
     var opened = supportPhoto("support-open");
     c.check(PortalSurface.placementFootprint(linked.entrance().endpoint()).blocks().contains(support),
         "Selected block supports the blue portal");
@@ -133,6 +370,7 @@ final class PlacementScene {
         && sequence == EntityPortalState.of(p).crossingSequence()),
         "Player reaches the support and cannot cross a retired portal");
     c.stopTiming();
+    PortalCommandChecks.checkOwners(arena, linked, support);
   }
 
   private BufferedImage supportPhoto(String name) {

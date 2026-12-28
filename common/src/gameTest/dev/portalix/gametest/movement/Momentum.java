@@ -2,9 +2,11 @@ package dev.portalix.gametest.movement;
 
 import static dev.portalix.gametest.movement.Stage.*;
 
+import dev.portalix.api.PortalColor;
 import dev.portalix.portal.physics.PortalExitVelocity;
 import dev.portalix.portal.traversal.EntityPortalState;
 import dev.portalix.gametest.Course;
+import dev.portalix.gametest.world.InboundLag;
 import dev.portalix.gametest.world.Spawns;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +34,8 @@ final class Momentum {
     try {
       part(c, "minimum-impulse", GameType.CREATIVE, () -> bounce(c), failures);
       part(c, "fall-damage", GameType.SURVIVAL, () -> fall(c), failures);
+      for (int height : new int[] {6, 3})
+        part(c, "free-fall-" + height, GameType.SURVIVAL, () -> freeFall(c, height), failures);
       part(c, "elytra", GameType.SURVIVAL, () -> glide(c), failures);
       part(c, "ceiling-impact", GameType.SURVIVAL, () -> slam(c), failures);
     } finally {
@@ -156,6 +160,64 @@ final class Momentum {
     } finally {
       reset(c, link);
     }
+  }
+
+  private static void freeFall(Course c, int height) {
+    c.teleport(ENTRY + 3.5, Y, Z - 3, 0, 0);
+    var launchPad = horizontal(EXIT + 4, Y, false, NORTH);
+    c.server(p -> mount(p.level(), launchPad));
+    var link = install(c, horizontal(ENTRY, Y, false, NORTH), horizontal(ENTRY, Y + height, true, NORTH));
+    try {
+      ready(c, link);
+      measure(c, "free-fall-" + height, "Continuous fall between portals " + height + " blocks apart", () -> {
+        c.teleport(ENTRY + .5, Y + 1, Z, 0, 90);
+        crossed(c, link, 40);
+        confirmed(c, link);
+        falling(c, 500, 3.8);
+        c.photo("free-fall-" + height);
+        if (height == 6) {
+          // At vanilla terminal speed the player's swept height is just under six blocks.
+          launch(c, new Vec3(0, -5.5, 0));
+          falling(c, 600, 4.5);
+        }
+        try (var lag = new InboundLag(c, 250)) {
+          c.await("move the ceiling portal during entry", 40, () -> c.readServer(p -> {
+            double y = p.getY();
+            if (height == 6 ? y >= Y : y < Y || p.getBoundingBox().maxY >= Y + height) return false;
+            c.metric("redirectSpeed" + height, -p.getDeltaMovement().y);
+            if (!Portals.registry().apply(p, link.gun(), PortalColor.ORANGE, launchPad, link.exit().variant(), p::isAlive))
+              throw new AssertionError("Could not move the ceiling portal to the launch pad");
+            if (p.getY() != y) throw new AssertionError("Player expelled from the unchanged entrance");
+            return true;
+          }));
+          c.await("upward launch through the relocated exit", 30, () -> {
+            double velocity = c.readClient(mc -> mc.player.getDeltaMovement().y);
+            return c.readServer(p -> {
+              if (p.onGround() || p.getHealth() < p.getMaxHealth())
+                throw new AssertionError("Impact during exit change at " + p.position() + ", velocity=" + velocity);
+              return Math.abs(p.getX() - launchPad.center().x) < .5 && p.getY() > Y + 5 && velocity > 3;
+            });
+          });
+          c.metric("launchSpeed" + height, c.readClient(mc -> mc.player.getDeltaMovement().y));
+        }
+      });
+    } finally {
+      if (c.readServer(p -> p.isAlive())) c.teleport(ENTRY + 3.5, Y, Z - 3, 0, 0);
+      reset(c, link);
+      c.server(p -> fill(p.level(), Blocks.AIR, ENTRY, Y + height, Z - 1, ENTRY, Y + height, Z));
+    }
+  }
+
+  private static void falling(Course c, int distance, double minimumSpeed) {
+    c.await("continuous fall for " + distance + " blocks", 250, () -> {
+      double speed = c.readClient(mc -> -mc.player.getDeltaMovement().y);
+      return c.readServer(p -> {
+        if (p.onGround() || p.getHealth() < p.getMaxHealth() || speed <= 0)
+          throw new AssertionError("Unexpected landing at y=" + p.getY() + ", speed=" + speed
+              + ", fall=" + p.fallDistance + ", health=" + p.getHealth());
+        return speed > minimumSpeed && p.fallDistance > distance;
+      });
+    });
   }
 
   private static void glide(Course c) {

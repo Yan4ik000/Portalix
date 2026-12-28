@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -41,6 +42,7 @@ final class InteractionScene {
     chest();
     blocks();
     attack();
+    pickup();
   }
 
   private void chest() {
@@ -136,6 +138,37 @@ final class InteractionScene {
         c.readClient(mc -> mc.level.getEntity(id).getZ() > at.z + .12));
     c.ticks(10);
     c.stopTiming();
+    arena.discard(id);
+  }
+
+  private void pickup() {
+    c.label("Pick up items on both sides of the portal");
+    c.teleport(Arena.IN, 80, 4.35, 0, 20);
+    int local = drop(Arena.FRONT.add(.18, .15, -.25));
+    int remote = drop(Arena.BACK.add(-.18, .15, .4));
+    int before = c.readServer(p -> p.getInventory().countItem(Items.EMERALD));
+    c.startTiming("pickup");
+    c.ticks(10);
+    c.server(p -> {
+      ((ItemEntity) p.level().getEntity(local)).setNoPickUpDelay();
+      ((ItemEntity) p.level().getEntity(remote)).setNoPickUpDelay();
+    });
+    c.await("Both pickups reach the inventory exactly once", 40, () ->
+        c.readServer(p -> p.getInventory().countItem(Items.EMERALD) == before + 2)
+            && c.readClient(mc -> mc.player.getInventory().countItem(Items.EMERALD) == before + 2
+                && mc.level.getEntity(local) == null && mc.level.getEntity(remote) == null));
+    c.ticks(10);
+    c.stopTiming();
+  }
+
+  private int drop(Vec3 position) {
+    return arena.spawn("item", position, entity -> {
+      var item = (ItemEntity) entity;
+      item.setItem(new ItemStack(Items.EMERALD));
+      item.setDeltaMovement(Vec3.ZERO);
+      item.setNoGravity(true);
+      item.setNeverPickUp();
+    });
   }
 
   private void state(BlockPos pos, Block block) {

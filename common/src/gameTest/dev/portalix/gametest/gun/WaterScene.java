@@ -9,6 +9,7 @@ import dev.portalix.gun.GunMoisture;
 import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.item.PortalGunVariant;
 import dev.portalix.gametest.Course;
+import dev.portalix.gametest.world.PortalRain;
 import dev.portalix.sound.GunSounds;
 import java.util.UUID;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -117,6 +118,12 @@ final class WaterScene {
       mask(c, gun, 0);
     } finally {
       c.stopTiming();
+    }
+    moveGun(c, 0, 1);
+    try {
+      PortalRain.check(c);
+    } finally {
+      moveGun(c, 1, 0);
     }
   }
 

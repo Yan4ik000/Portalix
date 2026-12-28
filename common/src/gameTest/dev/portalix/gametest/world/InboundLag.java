@@ -10,7 +10,7 @@ import java.util.ArrayDeque;
 import java.util.concurrent.TimeUnit;
 
 /** Only the integrated client's inbound queue. Keep packet order and read boundaries intact. */
-final class InboundLag extends ChannelInboundHandlerAdapter implements AutoCloseable {
+public final class InboundLag extends ChannelInboundHandlerAdapter implements AutoCloseable {
   private record Delivery(Object message, long ready) {}
 
   private final Channel channel;
@@ -21,7 +21,7 @@ final class InboundLag extends ChannelInboundHandlerAdapter implements AutoClose
   private boolean paused;
   private boolean scheduled;
 
-  InboundLag(Course course, int millis) {
+  public InboundLag(Course course, int millis) {
     channel = course.readClient(mc ->
         ((ChannelAccess) (Object) mc.getConnection().getConnection()).portalix$channel());
     if (!(channel instanceof LocalChannel))
@@ -38,7 +38,7 @@ final class InboundLag extends ChannelInboundHandlerAdapter implements AutoClose
     return delivered;
   }
 
-  void pause(boolean stop) {
+  public void pause(boolean stop) {
     channel.eventLoop().submit(() -> {
       paused = stop;
       if (!paused) drain(channel.pipeline().context(this));

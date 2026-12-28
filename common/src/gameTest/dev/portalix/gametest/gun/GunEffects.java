@@ -199,6 +199,46 @@ final class GunEffects {
       mask(c, gun, 0);
       c.ticks(24);
     }
+    // Offset the radial wave from the seam so displacement crosses it.
+    refraction(c, gun, center.add(0, .35, 0));
+  }
+
+  private static void refraction(Course c, UUID gun, Vec3 center) {
+    c.label("Closing wave behind stained glass");
+    // A horizontal seam on the wall crosses the vertical edge of the foreground glass.
+    // The wave should displace the seam on both sides without moving the glass edge.
+    c.teleport(center.x + .9, Y, center.z - WALL_DISTANCE, 0, 0);
+    c.aim(center, 4);
+    try {
+      c.server(p -> {
+        box(p.level(), BLACK_CONCRETE, X - 2, Y, Z + 4, X + 2, Y, Z + 4);
+        box(p.level(), Blocks.SEA_LANTERN, X - 1, Y + 3, Z + 2, X + 1, Y + 3, Z + 2);
+        box(p.level(), LIME_STAINED_GLASS, X, Y, Z + 2, X, Y + 2, Z + 2);
+      });
+      var area = new Rectangle(770, 350, 284, 326);
+      c.await("Green glass in front of the wall", 100, () -> GunPixels.greenGlass(c.frame(), area) > 400);
+      var blank = c.frame();
+      c.save("refraction-background", blank);
+      c.startTiming("refraction");
+      try {
+        open(c, gun, center, View.PRIMARY);
+        c.ticks(20);
+        var portal = c.frame();
+        c.check(GunPixels.changes(blank, portal, area) > 400 && GunPixels.greenGlass(portal, area) > 400,
+            "Portal and glass visible together");
+        c.server(p -> Portals.registry().clear(gun));
+        mask(c, gun, 0);
+        c.ticks(25);
+      } finally {
+        c.stopTiming();
+      }
+    } finally {
+      c.server(p -> {
+        Portals.registry().clear(gun);
+        box(p.level(), Blocks.AIR, X - 1, Y, Z + 2, X + 1, Y + 3, Z + 2);
+        box(p.level(), Blocks.POLISHED_ANDESITE, X - 2, Y, Z + 4, X + 2, Y, Z + 4);
+      });
+    }
   }
 
   private static BufferedImage layer(Course c, GunProbe probe, GunProbe.Layer layer, String name) {
@@ -238,7 +278,8 @@ final class GunEffects {
     c.server(p -> {
       for (var color : PortalColor.values()) {
         if ((view.mask & color.mask()) == 0) continue;
-        var at = view == View.LINKED ? center.add(color == PortalColor.BLUE ? -1 : 1, 0, 0) : center;
+        // The camera faces +Z, so +X is on the left of the frame.
+        var at = view == View.LINKED ? center.add(color == PortalColor.BLUE ? 1 : -1, 0, 0) : center;
         var endpoint = new PortalEndpoint(Level.OVERWORLD, at, new Vec3(0, 0, -1), new Vec3(0, 1, 0), 1, 2);
         if (!Portals.registry().apply(p, gun, color, endpoint, c.variant(), p::isAlive))
           throw new AssertionError("Server could not place " + color);

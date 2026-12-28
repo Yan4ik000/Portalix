@@ -58,6 +58,13 @@ public final class HorizonTrace implements AutoCloseable {
         && Math.abs(pass.last().local - primary) < .001 && Math.abs(pass.last().remote - preview) < .001;
   }
 
+  boolean finishReturn() {
+    if (!settled(1)) return false;
+    // Freeze the frame we just checked. World time can resynchronize before close runs.
+    active = null;
+    return true;
+  }
+
   boolean fading() {
     if (passes.isEmpty() || passes.getFirst().frames.isEmpty()) return false;
     var sample = passes.getFirst().last();

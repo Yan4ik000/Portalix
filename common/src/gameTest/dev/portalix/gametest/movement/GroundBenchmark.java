@@ -70,7 +70,12 @@ final class GroundBenchmark {
     c.metric("loadedCrossings", loaded);
     c.metric("crossings", distant);
     awaitView(c, radius);
-    frames.add(c.frame());
+    c.await("Both banks visible before opening the first portal", 200, () -> {
+      var frame = c.frame();
+      if (!banksVisible(frame)) return false;
+      frames.add(frame);
+      return true;
+    });
     c.metric("startupMs", (System.nanoTime() - start) / 1e6);
 
     measure(c, "loaded", "Five crossings in loaded chunks", () -> {
@@ -91,6 +96,24 @@ final class GroundBenchmark {
     });
     for (int i = 0; i < LOCAL.length - 1; i++) c.save("loaded-" + i, frames.get(i));
     for (int i = 0; i <= 5; i++) c.save("station-" + i, frames.get(LOCAL.length - 1 + i));
+  }
+
+  // The river lies between two forested banks. FULL chunks can still have no visible mesh.
+  private static boolean banksVisible(BufferedImage frame) {
+    int width = frame.getWidth(), height = frame.getHeight();
+    int left = 0, right = 0, samples = 0;
+    for (int y = height / 2; y < height * 9 / 16; y += 5)
+      for (int x = width / 16; x < width * 5 / 16; x += 5) {
+        if (bank(frame.getRGB(x, y))) left++;
+        if (bank(frame.getRGB(width - 1 - x, y))) right++;
+        samples++;
+      }
+    return left * 2 > samples && right * 2 > samples;
+  }
+
+  private static boolean bank(int pixel) {
+    int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
+    return Math.max(r, g) > b + 12;
   }
 
   private static void awaitView(Course c, int radius) {

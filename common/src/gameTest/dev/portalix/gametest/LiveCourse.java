@@ -4,8 +4,10 @@ import dev.portalix.client.PortalixClient;
 import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalGunIdentity;
 import dev.portalix.item.PortalGunVariant;
+import dev.portalix.item.PotatOS;
 import dev.portalix.network.gun.GunCommand;
 import dev.portalix.gametest.movement.TraversalPixels;
+import dev.portalix.gametest.world.CarryBlockPixels;
 import dev.portalix.gametest.world.FlightFrames;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -13,6 +15,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -37,6 +40,7 @@ final class LiveCourse implements Course {
   private final UUID playerId;
   private final Path output;
   private final PortalGunVariant gun;
+  private final boolean potatos;
   private final ArrayList<String> checks = new ArrayList<>();
   private final ArrayList<String> failures = new ArrayList<>();
   private final Map<String,Object> metrics = new LinkedHashMap<>();
@@ -51,12 +55,13 @@ final class LiveCourse implements Course {
   private int unexpectedLimit = -1;
 
   LiveCourse(Minecraft client, MinecraftServer server, UUID playerId, Path output,
-             PortalGunVariant gun, Map<String,Object> result) {
+             String gun, Map<String,Object> result) {
     this.client = client;
     this.server = server;
     this.playerId = playerId;
     this.output = output;
-    this.gun = gun;
+    potatos = gun.equals("potato");
+    this.gun = potatos ? PortalGunVariant.STANDARD : PortalGunVariant.valueOf(gun.toUpperCase(Locale.ROOT));
     result.put("checks", checks);
     result.put("metrics", metrics);
   }
@@ -70,7 +75,7 @@ final class LiveCourse implements Course {
 
   @Override public <T> T readClient(Function<Minecraft,T> action) {
     if (client.isSameThread()) return action.apply(client);
-    if (server.isSameThread()) throw new IllegalStateException("Server cannot wait on client");
+    if (server != null && server.isSameThread()) throw new IllegalStateException("Server cannot wait on client");
     return CompletableFuture.supplyAsync(() -> action.apply(client), client).orTimeout(60, TimeUnit.SECONDS).join();
   }
 
@@ -79,6 +84,7 @@ final class LiveCourse implements Course {
   }
 
   @Override public <T> T readServer(Function<ServerPlayer,T> action) {
+    if (server == null) throw new IllegalStateException("This scene requires an integrated server");
     if (server.isSameThread()) return action.apply(server.getPlayerList().getPlayer(playerId));
     if (client.isSameThread()) throw new IllegalStateException("Client cannot wait on server");
     return CompletableFuture.supplyAsync(() -> action.apply(server.getPlayerList().getPlayer(playerId)), server)
@@ -91,7 +97,8 @@ final class LiveCourse implements Course {
   }
 
   @Override public synchronized void ticks(int count) {
-    if (client.isSameThread() || server.isSameThread()) throw new IllegalStateException("Cannot wait on a game thread");
+    if (client.isSameThread() || server != null && server.isSameThread())
+      throw new IllegalStateException("Cannot wait on a game thread");
     long end = tick + count;
     while (tick < end) {
       long previous = tick;
@@ -153,24 +160,21 @@ final class LiveCourse implements Course {
   }
 
   @Override public void look(float yaw, float pitch, int count) {
-    float y = readClient(mc -> mc.player.getYRot());
-    float x = readClient(mc -> mc.player.getXRot());
-    float delta = Mth.wrapDegrees(yaw - y);
-    for (int i = 1; i <= Math.max(1, count); i++) {
-      float u = i / (float) Math.max(1, count);
-      float t = u * u * (3 - 2 * u);
-      float next = y + delta * t;
-      client(mc -> {
-        var p = mc.player;
-        p.setYRot(next);
-        p.setXRot(Mth.clamp(x + (pitch - x) * t, -90, 90));
-        p.setYHeadRot(next);
-      });
-      if (count > 0) ticks(1);
-    }
+    var start = readClient(mc -> new Pose(mc.player.getYRot(), mc.player.getXRot()));
+    double turn = Mth.wrapDegrees(yaw - start.yaw());
+    double tilt = Math.clamp(pitch, -90, 90) - start.pitch();
+    motion(Math.max(1, count), t -> {
+      double progress = t * t * (3 - 2 * t);
+      return new Pose(start.yaw() + turn * progress, start.pitch() + tilt * progress);
+    });
   }
 
-  private record Motion(long start, int duration, DoubleFunction<Pose> path) {
+  private record Motion(long start, int duration, DoubleFunction<Pose> path, int viewDelay) {
+    Motion(long start, int duration, DoubleFunction<Pose> path) {
+      // Only a camera following scripted feet needs to wait for vanilla position interpolation.
+      this(start, duration, path, path.apply(0).feet() == null ? 0 : 1);
+    }
+
     Pose at(double tick) {
       return path.apply(Math.clamp((tick - start) / duration, 0, 1));
     }
@@ -181,8 +185,12 @@ final class LiveCourse implements Course {
   void beforeTick() {
     applyInput();
     if (motion == null) return;
-    var target = motion.at(tick + 1).feet();
-    if (target != null) {
+    var pose = motion.at(tick + 1);
+    var target = pose.feet();
+    if (target == null) {
+      // Steering must use the tick's heading even if no frame was drawn since the last tick.
+      face(pose);
+    } else {
       var p = client.player;
       p.setDeltaMovement(target.x - p.getX(), p.getDeltaMovement().y, target.z - p.getZ());
     }
@@ -190,7 +198,10 @@ final class LiveCourse implements Course {
 
   void beforeFrame() {
     if (motion == null) return;
-    var pose = motion.at(tick - 1 + (double) ClientChecks.partialTick(client));
+    face(motion.at(tick - motion.viewDelay + (double) ClientChecks.partialTick(client)));
+  }
+
+  private void face(Pose pose) {
     var p = client.player;
     p.setYRot(p.yRotO = (float) pose.yaw());
     p.setXRot(p.xRotO = (float) pose.pitch());
@@ -201,7 +212,8 @@ final class LiveCourse implements Course {
     client(mc -> motion = new Motion(tick, duration, path));
     try {
       observe.run();
-      await("Completed continuous camera path", duration + 5, () -> readClient(mc -> tick > motion.start + duration));
+      await("Completed continuous camera path", duration + 5,
+          () -> readClient(mc -> tick >= motion.start + duration + motion.viewDelay));
     } finally {
       client(mc -> {
         beforeFrame();
@@ -215,6 +227,7 @@ final class LiveCourse implements Course {
     UUID id = readServer(p -> {
       ClientAdapter.selectFirst(p);
       ItemStack stack = new ItemStack(ModItems.gun(variant));
+      if (potatos) PotatOS.attach(stack);
       UUID identity = PortalGunIdentity.ensure(stack);
       p.getInventory().setItem(0, stack);
       p.inventoryMenu.broadcastChanges();
@@ -266,8 +279,9 @@ final class LiveCourse implements Course {
     var recording = video;
     var frame = recording == null ? null : recording.request(now);
     var capture = photo.getAndSet(null);
-    var crossing = TraversalPixels.request(tick);
-    if (frame == null && capture == null && crossing == null) return;
+    var crossing = TraversalPixels.request();
+    var carried = CarryBlockPixels.current();
+    if (frame == null && capture == null && crossing == null && carried == null) return;
     var flight = FlightFrames.current();
     ClientAdapter.capture(client, image -> {
       try (image) {
@@ -277,6 +291,7 @@ final class LiveCourse implements Course {
         if (flight != null) flight.inspectSky(pixels, w, h);
         if (frame != null) frame.complete(pixels);
         if (crossing != null) crossing.inspect(pixels);
+        if (carried != null) carried.inspect(pixels);
         if (capture != null) {
           BufferedImage result = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
           result.setRGB(0, 0, w, h, pixels, 0, w);

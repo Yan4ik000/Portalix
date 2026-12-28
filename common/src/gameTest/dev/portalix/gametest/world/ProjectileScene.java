@@ -4,7 +4,11 @@ import dev.portalix.gametest.Course;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
@@ -12,14 +16,13 @@ import net.minecraft.world.phys.Vec3;
 final class ProjectileScene {
   private static final double LANE_OFFSET = 3;
   private record Flight(String id, double lift) {}
-  private static final Flight[] FLIGHTS = {
+  private static final List<Flight> FLIGHTS = List.of(
       new Flight("snowball", .12), new Flight("arrow", .18),
       // The bottle must clear the lintel with gravity applied after movement
       // and stay above the floor past the exit with gravity applied before it.
       new Flight("experience_bottle", .325), new Flight("egg", .12),
       new Flight("ender_pearl", .12), new Flight("splash_potion", .20),
-      new Flight("trident", .18), new Flight("wind_charge", 0)
-  };
+      new Flight("trident", .18), new Flight("wind_charge", 0));
 
   private final Arena arena;
   private final Course c;
@@ -39,8 +42,12 @@ final class ProjectileScene {
       return true;
     }));
     c.ticks(10);
+    fireworkImpact();
     var failures = new ArrayList<AssertionError>();
-    for (var flight : FLIGHTS) {
+    var flights = new ArrayList<>(FLIGHTS);
+    if (BuiltInRegistries.ENTITY_TYPE.keySet().stream().anyMatch(id -> id.toString().equals("minecraft:ice_ball")))
+      flights.add(new Flight("ice_ball", .12));
+    for (var flight : flights) {
       c.label("Portal flight / " + flight.id.replace('_', ' '));
       c.startTiming(flight.id);
       try {
@@ -48,7 +55,13 @@ final class ProjectileScene {
           arrow(flight, "arrow", 81);
           arrow(flight, "arrowHigh", 81.84);
           arrow(flight, "arrowLow", 80.18);
-        } else observe(flight, flight.id, 81.13, null);
+        } else {
+          observe(flight, flight.id, 81.13, null);
+          if (flight.id.equals("trident")) {
+            c.label("Trident / queued updates at exit");
+            observe(flight, "tridentBurst", 81.13, null);
+          }
+        }
       } catch (AssertionError failure) {
         failures.add(new AssertionError(flight.id + ": " + failure.getMessage(), failure));
       } finally {
@@ -59,6 +72,29 @@ final class ProjectileScene {
       var error = new AssertionError("Failed projectile checks: " + failures.size());
       failures.forEach(error::addSuppressed);
       throw error;
+    }
+  }
+
+  private void fireworkImpact() {
+    c.label("Firework hits a mob just beyond the exit");
+    int target = arena.spawn("cow", Arena.BACK.add(0, -1, 1), mob -> {});
+    try {
+      var rocket = c.readServer(p -> {
+        var entity = new FireworkRocketEntity(p.level(), new ItemStack(Items.FIREWORK_ROCKET),
+            Arena.IN, Arena.FRONT.y, Arena.FRONT.z - 3.25, true);
+        entity.setDeltaMovement(0, 0, 1);
+        c.check(p.level().addFreshEntity(entity), "Firework launches");
+        return entity;
+      });
+      try {
+        c.await("Rocket hits the target", 9, () -> c.readServer(p -> rocket.isRemoved()));
+        c.check(c.readServer(p -> rocket.position().distanceTo(Arena.BACK) < 1.5),
+            "The firework explodes at the exit, beside the target");
+      } finally {
+        c.server(p -> rocket.discard());
+      }
+    } finally {
+      arena.discard(target);
     }
   }
 
@@ -105,6 +141,10 @@ final class ProjectileScene {
     c.check(Math.abs(crossingY - height) < .1, name + " is aimed at the intended part of the opening");
     c.label("Arrow / through portal at Y " + height);
     observe(flight, name, height, arc);
+    if (name.equals("arrowHigh")) {
+      c.label("Arrow / late crossing confirmation");
+      observe(flight, "arrowDelayed", height, arc);
+    }
   }
 
   // Compare heights at the same distance. The server and renderer need not sample the same tick.
@@ -125,23 +165,37 @@ final class ProjectileScene {
   }
 
   private void observe(Flight flight, String name, double height, Arc arc) {
-    int id = launch(flight, Arena.IN, height);
-    try {
-      track(name, id, arc);
-    } finally {
-      arena.discard(id);
-      c.ticks(4);
+    // Delay the spawn too, so releasing the queue at the exit can deliver two steps together.
+    try (var queue = name.equals("tridentBurst") ? new InboundLag(c, 50) : null) {
+      int id = launch(flight, Arena.IN, height);
+      try {
+        if (queue != null)
+          c.await("Trident arrives", 20, () -> c.readClient(mc -> mc.level.getEntity(id) != null));
+        track(name, id, arc, new FlightFrames(c, id, arc, flight.id.equals("trident")), queue);
+      } finally {
+        arena.discard(id);
+        c.ticks(4);
+      }
     }
   }
 
-  private void track(String name, int id, Arc arc) {
+  private void track(String name, int id, Arc arc, FlightFrames frames, InboundLag queue) {
     var server = new Track(arc);
     var client = new Track(arc);
-    var frames = new FlightFrames(c, id, arc, name.equals("trident"));
-    try (frames) {
+    boolean delayed = name.equals("arrowDelayed");
+    try (frames; var lag = delayed ? new InboundLag(c, 0) : null) {
+      if (delayed) lag.pause(true);
       for (int tick = 0; tick < 30; tick++) {
         if (!server.finished()) server.sample(c.readServer(p -> locate(p.level().getEntity(id))));
         if (!client.finished()) client.sample(c.readClient(mc -> locate(mc.level.getEntity(id))));
+        if (queue != null && client.after) {
+          queue.close();
+          queue = null;
+        }
+        if (delayed && client.after && client.last.position.z > Arena.FRONT.z + .85) {
+          lag.pause(false);
+          delayed = false;
+        }
         if (server.finished() && client.finished() && c.readClient(mc -> frames.cleared())) break;
         c.ticks(1);
       }
@@ -199,6 +253,11 @@ final class ProjectileScene {
         double step = point.distanceTo(last.position) / ticks;
         if (point.z < last.position.z - .15 || step > 1.55)
           throw new AssertionError("Projectile discontinuity " + last.position + " -> " + point);
+        // Even the highest arrow retains more than .45 blocks/tick along Z until impact.
+        // A late confirmation must not make it repeat a step already seen beyond the exit.
+        if (arc != null && last.position.z >= Arena.FRONT.z && sample.tick > last.tick
+            && point.z < Math.min(arc.end().z, last.position.z + .45 * ticks) - .01)
+          throw new AssertionError("Arrow lost flight time " + last + " -> " + sample);
         maxStep = Math.max(maxStep, step);
       }
       var current = new Sample(sample.tick, point);

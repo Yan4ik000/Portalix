@@ -16,19 +16,21 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 TOOLS = Path(os.getenv("GRADLE_USER_HOME", Path.home() / ".gradle")) / "portalix-tools"
 VERSIONS = sorted(p.name for p in (ROOT / "versions").glob("*") if (p / "gradle.properties").is_file())
+PORTAL_VIEWS = ("primary", "secondary", "linked")
 TIMINGS = {
     "model": (),
     "animation": ("walk", "actions"),
     "beam": ("beam", "day-beam"),
-    "shader": ("primary", "secondary", "linked"),
-    "traversal": ("diagonal", "glass", "entities"),
+    "shader": (*PORTAL_VIEWS, "refraction"),
+    "traversal": ("diagonal", "glass", "entities", "nested", "occluded"),
     "body": ("body",),
     "f5": ("front-orbit",),
-    "carry": ("grab-drop-throw", "carry-offset", "carry-straight"),
+    "carry": ("block-opening", "inside-corner", "outside-corner", "block-carry", "block-portal", "block-passages",
+              "grab-drop-throw", "carry-offset", "carry-straight"),
     "projectiles": ("snowball", "arrow", "experience_bottle", "egg", "ender_pearl", "splash_potion", "trident", "wind_charge"),
     "camera": (*(f"{face}-{turn}" for turn in range(4) for face in ("floor", "ceiling")), "floor-roll"),
-    "physics": ("minimum-impulse", "fall-damage", "elytra", "ceiling-impact"),
-    "interaction": ("chest", "blocks", "melee"),
+    "physics": ("minimum-impulse", "fall-damage", "free-fall-6", "free-fall-3", "elytra", "ceiling-impact"),
+    "interaction": ("chest", "blocks", "melee", "pickup"),
     "rails": ("powered-rails",),
     "audio": ("visible", "off-axis", "nearby"),
     "bump": (),
@@ -36,7 +38,7 @@ TIMINGS = {
     "support": ("support",),
     "distance": (*(f"distance-{pair}-{phase}" for pair in ("8-4", "10-6") for phase in ("early", "during", "complete")),
                  "distance-6-6-complete"),
-    "water": ("immersion",),
+    "water": ("immersion", "rain"),
     "benchmark": ("loaded", "performance"),
 }
 BEAM_SHOTS = ("primary", "secondary", "day-primary", "day-secondary")
@@ -44,18 +46,21 @@ PHOTOS = {
     "audio": ("direction",),
     "model": ("hotbar", "first-person", *(f"dropped-{i}" for i in range(1, 6))),
     "beam": tuple(f"{shot}-{part}" for shot in BEAM_SHOTS for part in ("beam", "impact", "indicator")),
-    "shader": tuple(f"{view}-{part}" for view in TIMINGS["shader"] for part in ("combined", "surface", "particles")),
-    "traversal": ("glass-before", "glass-after", "entities-before", "entities-after"),
+    "shader": ("refraction-background", "shadow-lit", "shadow-cast",
+               *(f"{view}-{part}" for view in PORTAL_VIEWS for part in ("combined", "surface", "particles"))),
+    "traversal": ("glass-before", "glass-after", "entities-before", "entities-after",
+                  "nested-open", "nested-wall", "nested-revealed", "nested-updated",
+                  "occluded-before", "occluded-lowest-visibility"),
     "f5": ("orbit-remote", "orbit-landing"),
     "bump": tuple(f"{test}-{step}" for test in ("center", "upper-right", "lower-left", "obstacle", "edge")
                   for step in ("before", "after")),
     "support": ("support-background", "support-open", "after-closure"),
-    "water": ("warning", "ready"),
+    "water": ("warning", "ready", "rain-clear", "rain-shower"),
     "benchmark": (*(f"loaded-{i}" for i in range(5)), *(f"station-{i}" for i in range(6))),
 }
 GAME_TESTS = tuple(name for name in TIMINGS if name != "benchmark")
 VARIANTS = ("model", "beam", "shader")
-GUNS = ("standard", "potato", "orange", "blue", "green", "amethyst", "neon", "monochrome")
+GUNS = ("standard", "potato", "orange", "blue", "green", "amethyst", "neon", "monochrome", "copper", "ice", "magma")
 SHADERS = {
     "5.3": ("CVu3AGAd", "77171616e35fe456898a6d140f858de6c2011e7001d3263404e6cd45a356ffeccfacef9182478d6315a1e321642d14bdd5eca3865ecad85b750f5d4f404df055"),
     "5.8.1": ("VMHXIk50", "9098dd9e0c18b80f7aba2839cea33ce9a614d97665bbfcac87ccce6e4771667c41602d99088852cb1642ccab20b2ceff9b98af8f2e795bd0d3b90b7c9cbab914"),
@@ -190,9 +195,12 @@ def verify_output(directory, scene, metrics=None):
         for shot in BEAM_SHOTS:
             if metrics.get(shot + "ImpactInBeam"):
                 required.remove(shot + "-impact.png")
-    required.extend(name + ".frames.json" for name in TIMINGS[scene])
+    timings = TIMINGS[scene]
+    if scene == "projectiles" and metrics and "ice_ballRender" in metrics:
+        timings = (*timings, "ice_ball")
+    required.extend(name + ".frames.json" for name in timings)
     if record_video(scene):
-        required.extend(name + ".mp4" for name in TIMINGS[scene])
+        required.extend(name + ".mp4" for name in timings)
     missing = [name for name in required if not (directory / name).is_file() or not (directory / name).stat().st_size]
     if missing:
         raise ValueError("Missing game test output: " + ", ".join(missing))

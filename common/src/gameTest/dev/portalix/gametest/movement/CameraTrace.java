@@ -3,10 +3,13 @@ package dev.portalix.gametest.movement;
 import dev.portalix.client.compat.minecraft.MinecraftCamera;
 import dev.portalix.client.compat.minecraft.MinecraftRenderAccess;
 import dev.portalix.client.portal.entity.PortalEntitySlice;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.portal.PortalLink;
 import dev.portalix.gametest.Course;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -17,6 +20,7 @@ public final class CameraTrace implements AutoCloseable {
   private static CameraTrace active;
   private final Course c;
   private final PortalLink link;
+  private final Set<PortalLink> replicaViews = new HashSet<>();
   private int frames, replicas, originals, missingSlices, misalignedSlices, nearPlaneFrames;
   private boolean sawReplica, sawOriginal;
   private int remoteFrames;
@@ -43,6 +47,10 @@ public final class CameraTrace implements AutoCloseable {
     }
     active.sawOriginal |= source != null;
     active.sawReplica |= projected != null;
+    if (projected != null && active.link.exit().endpoint().equals(projected.portal())) {
+      var view = PortalSceneManager.path();
+      if (view.size() == 1) active.replicaViews.add(view.getFirst());
+    }
     if (source != null && projected != null) {
       var route = active.link;
       if (!route.entrance().endpoint().equals(source.portal())) route = route.inverse();
@@ -130,5 +138,9 @@ public final class CameraTrace implements AutoCloseable {
     c.check(replicas > 0 && originals > 0, "Both projected and original player slices submitted");
     c.check(nearPlaneFrames > 0 && missingSlices == 0, "No player slice gaps during plane intersections");
     c.check(misalignedSlices == 0, "Both halves shared one position through the aperture");
+  }
+
+  boolean replicaVisibleThrough(PortalLink view) {
+    return c.readClient(mc -> replicaViews.contains(view));
   }
 }

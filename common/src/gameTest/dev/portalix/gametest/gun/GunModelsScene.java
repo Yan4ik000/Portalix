@@ -3,8 +3,8 @@ package dev.portalix.gametest.gun;
 import static dev.portalix.gametest.gun.GunScenes.*;
 
 import dev.portalix.client.PortalixClient;
-import dev.portalix.item.ModItems;
 import dev.portalix.item.PortalGunVariant;
+import dev.portalix.item.PotatOS;
 import dev.portalix.gametest.Course;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
@@ -53,11 +53,19 @@ final class GunModelsScene {
     int height = Math.min(hand.getHeight(), (int) Math.ceil(box.height / .65));
     var crop = GunPixels.padded(box, width, height, hand);
     verify(failures, () -> GunPixels.model(c, "first-person", empty, hand, crop));
-    verify(failures, () -> c.check(GunPixels.changedHand(empty, hand) > 5000,
-        "First person gun covers the expected area"));
+    // The barrel extends towards the crosshair. A hand holding the small item model
+    // can still cover plenty of pixels in the bottom right corner.
+    int h = hand.getHeight();
+    var barrel = new Rectangle(hand.getWidth() / 2, h * 3 / 4, h / 3, h / 6);
+    verify(failures, () -> c.check(GunPixels.changes(empty, hand, barrel) > barrel.width * barrel.height / 10,
+        "First person barrel extends towards the crosshair"));
 
     c.label("Dropped model");
-    c.server(p -> p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY));
+    var held = c.readServer(p -> {
+      var stack = p.getMainHandItem();
+      p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+      return stack;
+    });
     c.await("Empty hand", 60, () -> c.readClient(mc -> PortalixClient.displayedGun().isEmpty()));
     boolean shadows = c.readClient(mc -> mc.options.entityShadows().get());
     c.client(mc -> {
@@ -65,7 +73,7 @@ final class GunModelsScene {
       mc.gameRenderer.setRenderBlockOutline(false);
     });
     try {
-      dropped(c, variant, failures);
+      dropped(c, held, failures);
     } finally {
       c.client(mc -> {
         mc.options.entityShadows().set(shadows);
@@ -97,11 +105,13 @@ final class GunModelsScene {
     }
   }
 
-  private static void dropped(Course c, PortalGunVariant variant, List<AssertionError> failures) {
+  private static void dropped(Course c, ItemStack gun, List<AssertionError> failures) {
+    var variant = PortalGunVariant.of(gun);
+    boolean potatos = PotatOS.attached(gun);
     c.aim(new Vec3(X + .5, Y + .32, Z + 2.45), 9);
     var background = c.frame();
     int item = c.readServer(p -> {
-      var entity = new ItemEntity(p.level(), X + .5, Y + .04, Z + 2.45, new ItemStack(ModItems.gun(variant)));
+      var entity = new ItemEntity(p.level(), X + .5, Y + .04, Z + 2.45, gun);
       entity.setDeltaMovement(Vec3.ZERO);
       entity.setPickUpDelay(200);
       if (!p.level().addFreshEntity(entity)) throw new AssertionError("Failed to drop " + variant);
@@ -110,7 +120,7 @@ final class GunModelsScene {
     try {
       c.await("Dropped model tracked", 40, () -> c.readClient(mc ->
           mc.level.getEntity(item) instanceof ItemEntity drop && !drop.getItem().isEmpty()
-              && PortalGunVariant.of(drop.getItem()) == variant));
+              && PortalGunVariant.of(drop.getItem()) == variant && PotatOS.attached(drop.getItem()) == potatos));
       var images = new BufferedImage[5];
       var bounds = new Rectangle[images.length];
       var region = new Rectangle(background.getWidth() / 2 - 300, background.getHeight() / 2 - 290, 600, 580);

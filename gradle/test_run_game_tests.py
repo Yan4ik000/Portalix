@@ -212,14 +212,33 @@ class OutputTest(unittest.TestCase):
         (self.root / "actions.mp4").write_bytes(b"video")
         launcher.verify_output(self.root, "animation")
 
-    def test_shader_requires_both_single_portals_and_the_pair(self):
+    def test_projectiles_require_a_recording_of_each_measured_flight(self):
+        for name in launcher.TIMINGS["projectiles"]:
+            (self.root / f"{name}.frames.json").write_bytes(b"{}")
+            (self.root / f"{name}.mp4").write_bytes(b"video")
+        launcher.verify_output(self.root, "projectiles")
+        metrics = {"ice_ballRender": {}}
+        with self.assertRaisesRegex(ValueError, "ice_ball.mp4"):
+            launcher.verify_output(self.root, "projectiles", metrics)
+        (self.root / "ice_ball.mp4").write_bytes(b"video")
+        with self.assertRaisesRegex(ValueError, "ice_ball.frames.json"):
+            launcher.verify_output(self.root, "projectiles", metrics)
+        (self.root / "ice_ball.frames.json").write_bytes(b"{}")
+        launcher.verify_output(self.root, "projectiles", metrics)
+
+    def test_shader_requires_portal_layers_refraction_and_shadows(self):
         for view in ("primary", "secondary", "linked"):
             for layer in ("combined", "surface", "particles"):
                 (self.root / f"{view}-{layer}.png").write_bytes(b"image")
+        for name in ("refraction-background", "shadow-lit", "shadow-cast"):
+            (self.root / f"{name}.png").write_bytes(b"image")
+        for view in ("primary", "secondary", "linked", "refraction"):
             (self.root / f"{view}.frames.json").write_bytes(b"{}")
             (self.root / f"{view}.mp4").write_bytes(b"video")
         launcher.verify_output(self.root, "shader")
-        for name in ("secondary.mp4", "secondary.frames.json", "secondary-particles.png"):
+        for name in ("secondary.mp4", "secondary.frames.json", "secondary-particles.png",
+                     "refraction.mp4", "refraction.frames.json", "refraction-background.png",
+                     "shadow-lit.png", "shadow-cast.png"):
             with self.subTest(name=name):
                 path = self.root / name
                 path.unlink()
