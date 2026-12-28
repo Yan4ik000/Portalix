@@ -11,6 +11,7 @@ import dev.portalix.network.gun.GunShotPayload;
 import dev.portalix.network.gun.GunStatePayload;
 import dev.portalix.network.gun.PortalImpactPayload;
 import dev.portalix.network.portal.EntityPortalCrossingPayload;
+import dev.portalix.network.portal.EntityPortalDataPayload;
 import dev.portalix.network.portal.EntityPortalInitPayload;
 import dev.portalix.network.portal.PlayerPortalMoveAckPayload;
 import dev.portalix.network.portal.PlayerPortalMovePayload;
@@ -79,6 +80,7 @@ public final class ModNetworking {
     registration.clientbound(PlayerPortalMoveAckPayload.TYPE, PlayerPortalMoveAckPayload.CODEC);
     registration.clientbound(ProjectileStatePayload.TYPE, ProjectileStatePayload.CODEC);
     registration.clientbound(EntityPortalInitPayload.TYPE, EntityPortalInitPayload.CODEC);
+    registration.optionalClientbound(EntityPortalDataPayload.TYPE, EntityPortalDataPayload.CODEC);
     registration.clientbound(PortalStatePayload.TYPE, PortalStatePayload.CODEC);
     registration.optionalClientbound(PortalPositionCorrectionPayload.TYPE, PortalPositionCorrectionPayload.CODEC);
     LegacyMovementPayloads.register(registration);

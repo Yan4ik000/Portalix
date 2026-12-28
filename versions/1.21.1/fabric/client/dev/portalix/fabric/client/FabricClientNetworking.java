@@ -11,6 +11,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 public final class FabricClientNetworking implements ClientNetworking.Registration {
   private static final Map<CustomPacketPayload.Type<?>, BiConsumer<?, Minecraft>> PLAY = new HashMap<>();
 
+  public FabricClientNetworking() {
+    FabricProtocolVerification.registerPaper();
+  }
+
   @Override
   public <T extends CustomPacketPayload> void register(
       CustomPacketPayload.Type<T> type, BiConsumer<T, Minecraft> receiver) {

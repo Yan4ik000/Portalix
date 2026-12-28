@@ -1,23 +1,31 @@
 """Run Portalix game tests in an isolated Minecraft client."""
 
 import argparse
-from contextlib import contextmanager
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 import hashlib
 from itertools import product
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
 TOOLS = Path(os.getenv("GRADLE_USER_HOME", Path.home() / ".gradle")) / "portalix-tools"
-VERSIONS = sorted(p.name for p in (ROOT / "versions").glob("*") if (p / "gradle.properties").is_file())
+VERSIONS = {
+    path.parent.name: dict(line.split("=", 1) for line in path.read_text(encoding="utf8").splitlines()
+                           if "=" in line and not line.startswith("#"))
+    for path in sorted((ROOT / "versions").glob("*/gradle.properties"))
+}
 PORTAL_VIEWS = ("primary", "secondary", "linked")
 TIMINGS = {
+    "connection": (),
     "model": (),
     "animation": ("walk", "actions"),
     "beam": ("beam", "day-beam"),
@@ -43,6 +51,7 @@ TIMINGS = {
 }
 BEAM_SHOTS = ("primary", "secondary", "day-primary", "day-secondary")
 PHOTOS = {
+    "connection": ("first-person", "held", "restored", "linked", "exit", "remote", "remote-exit"),
     "audio": ("direction",),
     "model": ("hotbar", "first-person", *(f"dropped-{i}" for i in range(1, 6))),
     "beam": tuple(f"{shot}-{part}" for shot in BEAM_SHOTS for part in ("beam", "impact", "indicator")),
@@ -58,18 +67,21 @@ PHOTOS = {
     "water": ("warning", "ready", "rain-clear", "rain-shower"),
     "benchmark": (*(f"loaded-{i}" for i in range(5)), *(f"station-{i}" for i in range(6))),
 }
-GAME_TESTS = tuple(name for name in TIMINGS if name != "benchmark")
+PAPER_TESTS = ("connection",)
+GAME_TESTS = tuple(name for name in TIMINGS if name != "benchmark" and name not in PAPER_TESTS)
 VARIANTS = ("model", "beam", "shader")
 GUNS = ("standard", "potato", "orange", "blue", "green", "amethyst", "neon", "monochrome", "copper", "ice", "magma")
 SHADERS = {
     "5.3": ("CVu3AGAd", "77171616e35fe456898a6d140f858de6c2011e7001d3263404e6cd45a356ffeccfacef9182478d6315a1e321642d14bdd5eca3865ecad85b750f5d4f404df055"),
     "5.8.1": ("VMHXIk50", "9098dd9e0c18b80f7aba2839cea33ce9a614d97665bbfcac87ccce6e4771667c41602d99088852cb1642ccab20b2ceff9b98af8f2e795bd0d3b90b7c9cbab914"),
     "5.9.3": ("B1kyfoUZ", "a085d1d8cda67cd17a2b414eeba48bbd809da069f269bab46246235ec8fe714a275013c70d0504527b0987d810deddddba4564332414ab3b3bd7435932ff808c"),
+    "5.10.1": ("6R8q1g3h", "a4dd92aad49c96db70c12e5958febb45aea39db9d05705b9e7cab564c3e24c7b41ed39ce900a955747f2505728198b996320117429a26854781ec47264dbad02"),
 }
 
 
 def shaders(game, version):
-    release = "5.3" if version == "1.21.1" else "5.8.1" if version in ("1.21.11", "26.1.2") else "5.9.3"
+    release = {"1.21.1": "5.3", "1.21.11": "5.8.1", "26.1.2": "5.8.1",
+               "26.2": "5.9.3", "26.3": "5.9.3"}.get(version, "5.10.1")
     TOOLS.mkdir(parents=True, exist_ok=True)
     version_id, digest = SHADERS[release]
     artifact = TOOLS / f"ComplementaryUnbound_r{release}.zip"
@@ -206,6 +218,109 @@ def verify_output(directory, scene, metrics=None):
         raise ValueError("Missing game test output: " + ", ".join(missing))
 
 
+def paper_console(process, log, ready):
+    for line in process.stdout:
+        log.write(line)
+        log.flush()
+        if "Done (" in line and 'For help, type "help"' in line:
+            process.stdin.write("minecraft:forceload add 0 -8 440 8\n")
+            process.stdin.flush()
+            ready.set_result(True)
+        if "logged in with entity id" in line:
+            process.stdin.write(
+                "minecraft:fill -5 63 -2 5 63 8 minecraft:stone\n"
+                "minecraft:fill -5 63 1 -2 63 6 minecraft:target\n"
+                "minecraft:fill 0 64 -2 1 64 -2 minecraft:stone\n"
+                "minecraft:setblock 1 65 -2 minecraft:redstone_lamp\n"
+                "minecraft:setblock 0 65 -2 minecraft:redstone_block\n"
+                "minecraft:fill -5 64 8 5 68 8 minecraft:quartz_block\n"
+                "minecraft:fill -5 64 0 -3 68 0 minecraft:magenta_concrete\n"
+                "minecraft:fill 3 64 0 5 68 0 minecraft:lime_concrete\n"
+                "minecraft:fill 2 64 3 4 64 6 minecraft:stone_pressure_plate\n"
+                "minecraft:fill 432 63 -6 440 63 8 minecraft:stone\n"
+                "minecraft:fill 440 64 -6 440 68 8 minecraft:quartz_block\n"
+                "minecraft:fill 433 64 -4 433 68 2 minecraft:gold_block\n"
+                "minecraft:fill 435 64 1 438 64 5 minecraft:stone_pressure_plate\n"
+                "minecraft:teleport @a 0.5 64 0.5 0 0\n"
+                "minecraft:op @a\n"
+                "minecraft:gamemode survival @a\n"
+                "minecraft:gamemode creative @a\n"
+                "minecraft:time query gametime\n"
+                "minecraft:execute as @a run portalix portals limits\n"
+                "minecraft:recipe give @a portalix:potato_portal_gun\n"
+                "minecraft:item replace entity @a inventory.0 with portalix:potatos\n"
+                "minecraft:item replace entity @a hotbar.1 with minecraft:snowball\n"
+                "minecraft:item replace entity @a weapon.mainhand with portalix:portal_gun\n")
+            process.stdin.flush()
+    if not ready.done():
+        ready.set_exception(RuntimeError(f"Paper failed to start, see {log.name}"))
+
+
+def paper_failures(path):
+    # Horizon can keep the mod running even when Paper fails to load its Bukkit plugin.
+    with path.open(encoding="utf8") as log:
+        for line in log:
+            if ("Error executing task on Server" in line or "Could not load plugin 'Portalix.jar'" in line
+                    or "Error occurred while enabling Portalix " in line):
+                yield line.strip()
+                continue
+            if not any(name in line for name in ("portalix.mixins.json", "portalix.paper.mixins.json", "mod portalix ")):
+                continue
+            if "failed" in line.lower() or "Error:" in line or "Exception:" in line:
+                yield line.strip()
+
+
+@contextmanager
+def paper_server(version, gradle, env, output, radius=12):
+    play = ROOT / "paper" / "build" / version / "play"
+    eula = play.parent / "eula.txt"
+    if not eula.is_file() or "eula=true" not in eula.read_text(encoding="utf8").splitlines():
+        raise RuntimeError(f"Paper requires an accepted Minecraft EULA in {eula}")
+    with exclusive_client(play), (output / "server.log").open("w", encoding="utf8") as log:
+        build = subprocess.run([*gradle, ":paper:prepareServer"], cwd=ROOT, env=env,
+                               stdout=log, stderr=subprocess.STDOUT)
+        if build.returncode:
+            raise RuntimeError(f"Could not prepare Paper, see {log.name}")
+        server = play / "server"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        # Development clients have no authenticated account. Keep this server local to this machine.
+        (server / "server.properties").write_text(
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
+            "white-list=false\ngamemode=creative\ndifficulty=peaceful\nspawn-protection=0\nlevel-type=minecraft:flat\n"
+            'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:stone","height":4}]}\n'
+            "level-seed=2187\ngenerate-structures=false\nmax-players=1\nsimulation-distance=4\n"
+            f"view-distance={radius}\n", encoding="utf8")
+        java = Path(env["JAVA_HOME"]) / "bin" / "java" if "JAVA_HOME" in env else "java"
+        with tempfile.TemporaryDirectory(dir=server) as worlds, ThreadPoolExecutor(max_workers=1) as console:
+            command = [java, "-Xmx2G", "-jar", "horizon.jar", "--nogui", "--universe", worlds]
+            with subprocess.Popen(command, cwd=server, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, encoding="utf8", errors="replace") as process:
+                ready = Future()
+                reader = console.submit(paper_console, process, log, ready)
+                try:
+                    try:
+                        ready.result(timeout=300)
+                    except TimeoutError as error:
+                        raise RuntimeError(f"Paper startup timed out, see {log.name}") from error
+                    yield port
+                finally:
+                    if process.poll() is None:
+                        # On startup failure the console can reach EOF before Windows reports process exit.
+                        if not ready.done() or ready.exception() is None:
+                            process.stdin.write("stop\n")
+                            process.stdin.flush()
+                        try:
+                            process.wait(60)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                    reader.result()
+                if process.returncode:
+                    raise RuntimeError(f"Paper exited with code {process.returncode}, see {log.name}")
+
+
 def run(args, version, loader, renderer, backend, oit):
     play = ROOT / loader / "build" / version / "play"
     with exclusive_client(play):
@@ -217,6 +332,8 @@ def launch(args, version, loader, renderer, backend, oit, game):
     if oit is not None:
         profile += f"-oit-{oit}"
     report = "benchmark" if "benchmark" in args.tests else "game-tests"
+    if args.server == "paper":
+        report = "paper" if args.server_distance == 12 else f"paper-{args.server_distance}"
     output = ROOT / "build" / version / "reports" / report / loader / profile
     if args.mods and any(args.mods.resolve().is_relative_to(path) for path in (game, output)):
         raise ValueError("Keep --mods outside the generated game and report directories")
@@ -233,8 +350,7 @@ def launch(args, version, loader, renderer, backend, oit, game):
                f"-PmcVersion={version}", f"-PgameTestLoader={loader}", f"-Prenderer={renderer}",
                f"-Pbackend={backend}", "-PgameTests=" + ",".join(args.tests),
                "-Pguns=" + ",".join(args.guns),
-               f"-PbenchmarkRadius={args.distance}", f"-PportalDistance={args.portal_distance}",
-               f":{loader}:runClient"]
+               f"-PbenchmarkRadius={args.distance}", f"-PportalDistance={args.portal_distance}"]
     if oit is not None:
         command.append(f"-Poit={oit}")
     if args.mods:
@@ -243,8 +359,15 @@ def launch(args, version, loader, renderer, backend, oit, game):
     if "JAVA_25_HOME" in env:
         env["JAVA_HOME"] = env["JAVA_25_HOME"]
     print(version, loader, profile, output, flush=True)
-    with (output / "launch.log").open("w", encoding="utf8") as log:
-        process = subprocess.run(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    server = paper_server(version, command, env, output, args.server_distance) if args.server == "paper" else nullcontext()
+    with (output / "launch.log").open("w", encoding="utf8") as log, server as port:
+        if port is not None:
+            command.extend([f"-PpaperPort={port}", f"-PserverRadius={args.server_distance}"])
+        process = subprocess.run([*command, f":{loader}:runClient"], cwd=ROOT, env=env,
+                                 stdout=log, stderr=subprocess.STDOUT)
+    failures = list(paper_failures(output / "server.log")) if args.server == "paper" else []
+    for failure in failures:
+        print(failure, file=sys.stderr)
     path = output / "results.json"
     if not path.exists():
         print("No report, see", output / "launch.log")
@@ -263,6 +386,9 @@ def launch(args, version, loader, renderer, backend, oit, game):
         if result["status"] == "running":
             result["status"] = "failed"
             result["error"] = f"Client exited during the test (Gradle exit code {process.returncode}), see launch.log"
+        if failures:
+            result["serverErrors"] = failures
+            result["status"] = "failed"
         if result["status"] == "passed":
             try:
                 verify_output(directory, result["scene"], result.get("metrics"))
@@ -288,8 +414,11 @@ combinations are skipped.
   python run_game_tests.py model beam shader --guns standard neon
   python run_game_tests.py shader --renderer vanilla sodium --oit on off
   python run_game_tests.py traversal --version 26.3 --loader fabric neoforge --renderer iris --backend vulkan
+  python run_game_tests.py --server paper --version 1.21.1 --loader fabric neoforge
   python run_game_tests.py benchmark --portal-distance 256 --distance 16""")
-    parser.add_argument("tests", nargs="*", metavar="TEST", help=", ".join((*GAME_TESTS, "benchmark")))
+    parser.add_argument("tests", nargs="*", metavar="TEST", help=", ".join((*GAME_TESTS, "benchmark", *PAPER_TESTS)))
+    parser.add_argument("--server", choices=("integrated", "paper"), default="integrated",
+                        help="Paper runs the connection scene on a local dedicated server with Horizon")
     parser.add_argument("--guns", nargs="+", choices=(*GUNS, "all"), default=["standard"],
                         help="Variants for model, beam and shader (default standard)")
     parser.add_argument("--version", nargs="+", choices=VERSIONS, default=["26.3"], help="Default 26.3")
@@ -297,19 +426,38 @@ combinations are skipped.
     parser.add_argument("--renderer", nargs="+", choices=("vanilla", "sodium", "iris"), default=["vanilla"],
                         help="Iris includes Sodium and Complementary Unbound MEDIUM")
     parser.add_argument("--backend", nargs="+", choices=("opengl", "vulkan"), default=["opengl"],
-                        help="Vulkan is available on 26.2 without Iris and 26.3 with any renderer")
+                        help="Vulkan is available on 26.2 without Iris and 26.3+ with any renderer")
     parser.add_argument("--oit", nargs="+", choices=("on", "off"),
-                        help="Improved Transparency on 26.3. Iris shaders only support off. "
+                        help="Improved Transparency on 26.3+. Iris shaders only support off. "
                              "Omit to keep the game's default")
-    parser.add_argument("--distance", type=int, choices=range(4, 33), metavar="4..32", default=12,
-                        help="View distance in chunks, also used for portal views in the benchmark (default 12)")
+    parser.add_argument("--server-distance", type=int, choices=(12, 32),
+                        help="Paper view distance for a distant (12, default) or overlapping (32) portal view")
+    parser.add_argument("--distance", type=int, choices=range(4, 33), metavar="4..32",
+                        help="Client view distance in chunks (default 12, fixed at 32 for Paper). "
+                             "The benchmark uses this distance for portal views too")
     parser.add_argument("--portal-distance", type=int, choices=(64, 128, 256), default=128,
                         help="Step along X in chunks for the second half of the benchmark (default 128)")
     parser.add_argument("--mods", type=Path, help="Directory of additional mod JARs for this profile")
     args = parser.parse_args(argv)
-    args.tests = args.tests or list(GAME_TESTS)
-    if set(args.tests) - {*GAME_TESTS, "benchmark"} or len(args.tests) != len(set(args.tests)):
-        parser.error("Choose unique test names shown in --help")
+    if args.server == "paper":
+        if args.distance not in (None, 32):
+            parser.error("The dedicated firing lane requires --distance 32")
+        args.distance = 32
+        args.server_distance = args.server_distance or 12
+        if any("paper_dev_bundle" not in VERSIONS[version] for version in args.version):
+            parser.error("Choose a version with Paper support, e.g. --version 1.21.1")
+        if args.guns != ["standard"]:
+            parser.error("The Paper test scene requires the standard gun")
+        args.tests = args.tests or list(PAPER_TESTS)
+        available = PAPER_TESTS
+    else:
+        if args.server_distance is not None:
+            parser.error("--server-distance requires --server paper")
+        args.distance = args.distance or 12
+        args.tests = args.tests or list(GAME_TESTS)
+        available = (*GAME_TESTS, "benchmark")
+    if set(args.tests) - set(available) or len(args.tests) != len(set(args.tests)):
+        parser.error(f"Choose unique test names for {args.server}: {', '.join(available)}")
     if "benchmark" in args.tests and len(args.tests) != 1:
         parser.error("Run benchmark alone in its own normal terrain world")
     if args.guns == ["all"]:
@@ -321,15 +469,17 @@ combinations are skipped.
     profiles = []
     combinations = product(args.version, args.loader, args.renderer, args.backend, args.oit or [None])
     for version, loader, renderer, backend, oit in combinations:
-        if backend == "vulkan" and not (version == "26.3" or version == "26.2" and renderer != "iris"):
+        properties = VERSIONS[version]
+        if loader == "neoforge" and "neoforge_version" not in properties:
             continue
-        if oit is not None and (version != "26.3" or renderer == "iris" and oit == "on"):
+        improved_transparency = properties.get("improved_transparency") == "true"
+        if backend == "vulkan" and not (improved_transparency or version == "26.2" and renderer != "iris"):
+            continue
+        if oit is not None and (not improved_transparency or renderer == "iris" and oit == "on"):
             continue
         profiles.append((version, loader, renderer, backend, oit))
     if not profiles:
-        if args.oit:
-            parser.error("--oit requires 26.3 and --oit on requires vanilla or sodium")
-        parser.error("No compatible graphics profile")
+        parser.error("No compatible loader and graphics profile for the selected Minecraft versions")
     if len(set(profiles)) != len(profiles):
         parser.error("Duplicate client profile")
     success = True

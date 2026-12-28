@@ -13,6 +13,7 @@ import dev.portalix.network.gun.GunCommand;
 import dev.portalix.network.gun.GunShotPayload;
 import dev.portalix.network.gun.GunStatePayload;
 import dev.portalix.network.gun.PortalImpactPayload;
+import dev.portalix.network.portal.EntityPortalDataPayload;
 import dev.portalix.network.portal.EntityPortalInitPayload;
 import dev.portalix.network.portal.PlayerPortalMoveAckPayload;
 import dev.portalix.network.portal.PlayerPortalMovePayload;
@@ -39,6 +40,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 import org.junit.jupiter.api.Test;
 
 final class PortalWireTest {
@@ -142,6 +144,16 @@ final class PortalWireTest {
     } finally {
       buffer.release();
     }
+  }
+
+  @Test void entityDataCarriesPoseAndItemHeadingIndependentlyOfLoaderMetadata() {
+    roundTrip(EntityPortalDataPayload.CODEC,
+        new EntityPortalDataPayload(295, PLAYER, new EntityPortalDataPayload.PlayerPose(.5f)));
+    roundTrip(EntityPortalDataPayload.CODEC, new EntityPortalDataPayload(296, GUN,
+        new EntityPortalDataPayload.ItemRotation(new Quaternionf().rotateY(1.2f))));
+    assertThrows(IllegalArgumentException.class, () -> new EntityPortalDataPayload.PlayerPose(Float.NaN));
+    assertThrows(IllegalArgumentException.class,
+        () -> new EntityPortalDataPayload.ItemRotation(new Quaternionf(0, 0, 0, 0)));
   }
 
   @Test void portalCoordinatesFollowTheDimensionNameAsFullPrecisionDoubles() {

@@ -7,6 +7,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 final class FabricClientNetworking implements ClientNetworking.Registration {
+  FabricClientNetworking() {
+    FabricProtocolVerification.registerPaper();
+  }
+
   @Override
   public <T extends CustomPacketPayload> void register(
       CustomPacketPayload.Type<T> type, BiConsumer<T, Minecraft> receiver) {

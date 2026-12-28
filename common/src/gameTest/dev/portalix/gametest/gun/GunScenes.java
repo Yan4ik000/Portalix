@@ -29,6 +29,7 @@ public final class GunScenes {
   public static void run(String name, Course c) {
     try (var probe = new GunProbe(c.readClient(mc -> mc.player.getUUID()), name.equals("beam"))) {
       switch (name) {
+        case "connection" -> ConnectionScene.run(c, probe);
         case "model" -> GunModelsScene.run(c, probe);
         case "animation" -> GunAnimations.run(c, probe);
         case "beam" -> GunEffects.beams(c, probe);

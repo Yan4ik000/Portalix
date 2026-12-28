@@ -37,12 +37,13 @@ def renderer = providers.gradleProperty('renderer').getOrElse('vanilla')
 def backend = providers.gradleProperty('backend').getOrElse('opengl')
 def oit = providers.gradleProperty('oit').orNull
 def mc = rootProject.minecraft_version
-def modern = mc in ['26.2','26.3']
+def improvedTransparency = rootProject.findProperty('improved_transparency') == 'true'
+def modern = mc == '26.2' || improvedTransparency
 if (!(renderer in ['vanilla','sodium','iris']) || !(backend in ['opengl','vulkan']) ||
     backend == 'vulkan' && (!modern || mc == '26.2' && renderer == 'iris')) {
     throw new GradleException("Unsupported profile ${mc} / ${renderer} / ${backend}")
 }
-if (oit != null && (mc != '26.3' || !(oit in ['on', 'off']) || renderer == 'iris' && oit == 'on')) {
+if (oit != null && (!improvedTransparency || !(oit in ['on', 'off']) || renderer == 'iris' && oit == 'on')) {
     throw new GradleException("Unsupported OIT setting ${oit} for ${mc} / ${renderer}")
 }
 def profile = "${renderer}-${backend}" + (oit == null ? '' : "-oit-${oit}")
@@ -82,8 +83,12 @@ if (extra) {
 }
 
 def gameTests = providers.gradleProperty('gameTests').getOrElse('')
-def report = gameTests == 'benchmark' ? 'benchmark' : 'game-tests'
+def paperPort = providers.gradleProperty('paperPort').orNull
+def serverRadius = providers.gradleProperty('serverRadius').getOrElse('12')
+def paperReport = serverRadius == '12' ? 'paper' : "paper-${serverRadius}"
+def report = paperPort ? paperReport : (gameTests == 'benchmark' ? 'benchmark' : 'game-tests')
 def arguments = ['--width', '1824', '--height', '1026']
+if (paperPort) arguments.addAll(['--quickPlayMultiplayer', "127.0.0.1:${paperPort}".toString()])
 if (modern) arguments.addAll(['--graphicsBackend', backend.toUpperCase(Locale.ROOT)])
 if (fabric) {
     loom.runs.client {
@@ -99,20 +104,28 @@ if (fabric) {
     }
 }
 tasks.named('runClient', JavaExec) {
-    jvmArgs '-XX:+UseZGC'
+    jvmArgs rootProject.testJvmArgs
     maxHeapSize = gameTests == 'benchmark' ? '6G' : (renderer == 'iris' ? '4G' : '3G')
     workingDir game
+    // Different Minecraft versions can ship incompatible DLLs under the same LWJGL snapshot name.
+    def natives = new File(game, 'natives')
+    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', natives.absolutePath
     systemProperty 'portalix.renderer', renderer
     systemProperty 'portalix.backend', backend
     if (oit != null) systemProperty 'portalix.oit', oit
     systemProperty 'portalix.loader', selected
     systemProperty 'portalix.mc', mc
     systemProperty 'portalix.gameTests', gameTests
+    if (paperPort) {
+        systemProperty 'portalix.server', 'paper'
+        systemProperty 'portalix.serverRadius', serverRadius
+    }
     systemProperty 'portalix.guns', providers.gradleProperty('guns').getOrElse('standard')
     systemProperty 'portalix.benchmarkRadius', providers.gradleProperty('benchmarkRadius').getOrElse('12')
     systemProperty 'portalix.portalDistance', providers.gradleProperty('portalDistance').getOrElse('128')
     systemProperty 'portalix.output', rootProject.layout.buildDirectory.dir("reports/${report}/${selected}/${profile}").get().asFile
     doFirst {
         if (!gameTests || !new File(game, '.portalix-run').isFile()) throw new GradleException('Use run_game_tests.py to prepare the isolated client')
+        natives.mkdirs()
     }
 }

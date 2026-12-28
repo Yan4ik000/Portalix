@@ -1,0 +1,15 @@
+{
+  "id": "portalix",
+  "name": "Portalix",
+  "version": "${version}",
+  "entrypoints": [
+    { "server_bootstrap": "dev.portalix.paper.PortalixPaper" }
+  ],
+  "mixins": ["portalix.mixins.json", "portalix.paper.mixins.json"],
+  "transformers": ["dev.portalix.paper.BukkitTypes", "dev.portalix.paper.HorizonPacks"],
+  "load_datapack_entry": true,
+  "dependencies": {
+    "minecraft": "${minecraft_version}",
+    "java": ">=25"
+  }
+}

@@ -1,17 +1,35 @@
 """Regression tests for run_game_tests.py. No Gradle, game or network access required."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import run_game_tests as launcher
+# Import the launcher without leaving a Python cache in the project root.
+with patch.object(sys, "dont_write_bytecode", True):
+    import run_game_tests as launcher
 
 
 class SelectionTest(unittest.TestCase):
+    @patch.object(launcher, "run")
+    def test_paper_selects_dedicated_scene_for_both_clients(self, run):
+        self.assertEqual(launcher.main(["--version", "1.21.1", "--server", "paper",
+                                        "--loader", "fabric", "neoforge"]), 0)
+        self.assertEqual([(call.args[0].tests, call.args[2]) for call in run.call_args_list],
+                         [(["connection"], "fabric"), (["connection"], "neoforge")])
+        args = run.call_args.args[0]
+        self.assertEqual((args.distance, args.server_distance), (32, 12))
+
+    @patch.object(launcher, "run")
+    def test_paper_overlapping_views(self, run):
+        self.assertEqual(launcher.main(["--server", "paper", "--server-distance", "32"]), 0)
+        args = run.call_args.args[0]
+        self.assertEqual((args.distance, args.server_distance), (32, 32))
+
     @patch.object(launcher, "run")
     def test_defaults_exclude_benchmark(self, run):
         self.assertEqual(launcher.main([]), 0)
@@ -57,13 +75,17 @@ class SelectionTest(unittest.TestCase):
     @patch.object(launcher, "run")
     def test_invalid_selection_cannot_clear_reports(self, run):
         for argv in (["not-a-test"], ["physics", "physics"], ["benchmark", "model"],
+                     ["connection"], ["model", "--server", "paper", "--version", "1.21.1"],
+                     ["--server", "paper", "--version", "1.21.1", "--guns", "orange"],
                      ["benchmark", "--portal-distance", "96"],
                      ["--version", "1.21.11", "--backend", "vulkan"],
                      ["--version", "26.2", "--backend", "vulkan", "--renderer", "iris"],
                      ["--version", "26.2", "--oit", "on"], ["--oit", "off", "off"],
                      ["--renderer", "iris", "--oit", "on"],
                      ["--loader", "fabric", "fabric"], ["--guns", "all", "potato"],
-                     ["--guns", "blue", "blue"], ["--distance", "33"]):
+                     ["--guns", "blue", "blue"], ["--distance", "33"],
+                     ["--server-distance", "32"], ["--server", "paper", "--server-distance", "16"],
+                     ["--server", "paper", "--distance", "12"]):
             with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 launcher.main(argv)
         run.assert_not_called()
@@ -82,6 +104,67 @@ class OutputTest(unittest.TestCase):
         with launcher.exclusive_client(self.root):
             pass
 
+    def test_paper_requires_existing_agreement_before_server_start(self):
+        source = self.root / "paper/build/1.21.1/eula.txt"
+        source.parent.mkdir(parents=True)
+        source.write_text("eula=false\n", encoding="utf8")
+        with patch.object(launcher, "ROOT", self.root), patch.object(launcher.subprocess, "run") as build:
+            with self.assertRaisesRegex(RuntimeError, "EULA"):
+                with launcher.paper_server("1.21.1", [], {}, self.root):
+                    self.fail("Server started without an accepted EULA")
+            build.assert_not_called()
+        self.assertEqual(source.read_text(encoding="utf8"), "eula=false\n")
+
+    def test_paper_early_exit_keeps_the_startup_error(self):
+        server = self.root / "paper/build/26.3/play/server"
+        server.mkdir(parents=True)
+        (server.parent.parent / "eula.txt").write_text("eula=true\n", encoding="utf8")
+        with patch.object(launcher, "ROOT", self.root), patch.object(launcher.subprocess, "run") as build, \
+                patch.object(launcher.subprocess, "Popen") as start:
+            build.return_value.returncode = 0
+            process = start.return_value.__enter__.return_value
+            process.stdout = iter(["Startup failure\n"])
+            process.poll.return_value = None
+            process.stdin.write.side_effect = BrokenPipeError()
+            with self.assertRaisesRegex(RuntimeError, "Paper failed to start"):
+                with launcher.paper_server("26.3", [], {}, self.root):
+                    self.fail("Server never reached Done")
+            process.stdin.write.assert_not_called()
+            process.wait.assert_called_once()
+        properties = (server / "server.properties").read_text(encoding="utf8").splitlines()
+        self.assertIn("server-ip=127.0.0.1", properties)
+        self.assertIn("white-list=false", properties)
+
+    def test_paper_rejects_client_success_after_server_failures(self):
+        horizon = "[WARN]: Mixin apply for mod horizon failed internal.mixins.json:commandinject.PaperCommandsMixin\n"
+        portalix = ("Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection "
+                    "failure in portalix.mixins.json:projectile.FishingPortalRayMixin from mod portalix failed injection check")
+        output = self.root / "build/1.21.1/reports/paper/fabric/vanilla-opengl"
+
+        def client(command, **kwargs):
+            self.assertIn("-PpaperPort=12345", command)
+            (output / "server.log").write_text(log, encoding="utf8")
+            (output / "results.json").write_text(json.dumps([
+                {"scene": "connection", "gun": "standard", "status": "passed"}
+            ]), encoding="utf8")
+            return launcher.subprocess.CompletedProcess(command, 0)
+
+        task = "[05:23:14 ERROR]: Error executing task on Server"
+        load = "[09:10:30 ERROR]: [ModernPluginLoadingStrategy] Could not load plugin 'Portalix.jar' in folder 'plugins'"
+        enable = "[09:10:31 ERROR]: Error occurred while enabling Portalix v1.4.0 (Is it up to date?)"
+        for error in ("", portalix, task, load, enable):
+            log = horizon + error
+            code = int(bool(error))
+            with patch.object(launcher, "ROOT", self.root), patch.object(launcher, "verify_output"), \
+                    patch.object(launcher, "paper_server", return_value=nullcontext(12345)), \
+                    patch.object(launcher.subprocess, "run", side_effect=client), \
+                    redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                self.assertEqual(launcher.main(["--version", "1.21.1", "--server", "paper"]), code)
+            result, = json.loads((output / "results.json").read_text(encoding="utf8"))
+            self.assertEqual(result["status"], "failed" if code else "passed")
+            self.assertEqual(result.get("serverErrors", []), [error] if code else [])
+            self.assertEqual((output / "server.log").read_text(encoding="utf8"), log)
+
     def test_reused_profile_resets_all_background_limits(self):
         with patch.object(launcher, "ROOT", self.root):
             game = self.root / "build" / "play" / "game"
@@ -92,6 +175,15 @@ class OutputTest(unittest.TestCase):
                 self.assertEqual(options["inactivityFpsLimit"], '"minimized"')
                 self.assertEqual(options["pauseOnLostFocus"], "false")
                 self.assertEqual(options["enableVsync"], "false")
+
+    def test_profiles_keep_default_key_bindings(self):
+        game = self.root / "build" / "play" / "game"
+        with patch.object(launcher, "ROOT", self.root), patch.object(launcher, "shaders"):
+            for renderer in ("vanilla", "iris"):
+                with self.subTest(renderer=renderer):
+                    launcher.prepare(game, "26.1.2", "fabric", renderer, "opengl", None, 12, False)
+                    options = (game / "options.txt").read_text().splitlines()
+                    self.assertEqual([line for line in options if line.startswith("key_")], [])
 
     def test_oit_profiles_keep_separate_reports_and_reset_options(self):
         game = self.root / "fabric/build/26.3/play/game"

@@ -1,0 +1,46 @@
+{
+  "required": true,
+  "package": "dev.portalix.paper.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixinextras": {
+    "minVersion": "0.5.0"
+  },
+  "mixins": [
+    "bootstrap.PaperPluginClassLoaderMixin",
+    "bootstrap.PortalRegistriesMixin",
+    "bootstrap.ItemAliasesMixin",
+    "bootstrap.DirectoryValidatorMixin",
+    "bootstrap.ServerEventsMixin",
+    "bootstrap.CommandsMixin",
+    "bootstrap.PlayerListMixin",
+    "bootstrap.EntityCallbacksMixin",
+    "bootstrap.ServerEntityMixin",
+    "item.PortalBuiltinLootMixin",
+    "interaction.PaperShieldRangeMixin",
+    "item.CarriedBlockTypeMixin",
+    "item.CarriedBlockSchemaMixin",
+    "item.ItemMaterialsMixin",
+    "entity.CarriedBlockActivationMixin",
+    "entity.ItemPortalDataMixin",
+    "entity.LegacyEntityPairingMixin",
+    "entity.PlayerPortalDataMixin",
+    "entity.PlayerTeleportMixin",
+    "network.ClientboundCustomPayloadPacketMixin",
+    "network.ServerCommonPacketListenerMixin",
+    "network.ServerConfigurationPacketListenerMixin",
+    "network.ConnectionMixin",
+    "world.PaperChunkMapMixin",
+    "world.PaperEntityTrackingMixin",
+    "world.PaperMobActivationMixin",
+    "world.PaperChunkLoaderMixin",
+    "world.PaperChunkHolderMixin",
+    "world.PaperChunkSenderMixin",
+    "world.PaperTicketMixin",
+    "world.PaperTicketMapAccessor",
+    "world.PaperEntitySlicesAccessor",
+    "world.PaperChunkSystemMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

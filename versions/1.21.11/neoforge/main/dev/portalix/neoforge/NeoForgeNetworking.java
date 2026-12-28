@@ -1,18 +1,43 @@
 package dev.portalix.neoforge;
 
+import dev.portalix.PortalixMod;
 import dev.portalix.network.ModNetworking;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import net.minecraft.network.Connection;
+import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
-final class NeoForgeNetworking implements ModNetworking.Registration {
+public final class NeoForgeNetworking extends NetworkRegistry implements ModNetworking.Registration {
   private final PayloadRegistrar registrar;
 
   NeoForgeNetworking(PayloadRegistrar registrar) {
     this.registrar = registrar;
+  }
+
+  public static Set<Identifier> clientboundChannels() {
+    var channels = new HashSet<Identifier>();
+    for (var payload : PAYLOAD_REGISTRATIONS.get(ConnectionProtocol.PLAY).values()) {
+      if (payload.id().getNamespace().equals(PortalixMod.MOD_ID) && payload.matchesFlow(PacketFlow.CLIENTBOUND))
+        channels.add(payload.id());
+    }
+    return channels;
+  }
+
+  public static boolean canJoin(Connection connection) {
+    for (var payload : PAYLOAD_REGISTRATIONS.get(ConnectionProtocol.PLAY).values()) {
+      if (payload.id().getNamespace().equals(PortalixMod.MOD_ID) && payload.matchesFlow(PacketFlow.SERVERBOUND)
+          && !payload.optional() && !hasChannel(connection, ConnectionProtocol.PLAY, payload.id())) return false;
+    }
+    return true;
   }
 
   @Override

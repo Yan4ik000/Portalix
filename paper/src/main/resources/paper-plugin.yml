@@ -1,0 +1,5 @@
+name: Portalix
+version: '${version}'
+main: dev.portalix.paper.PortalixPlugin
+api-version: '${minecraft_version}'
+description: Portalix for Paper. Requires the Horizon launcher and the Portalix client mod.

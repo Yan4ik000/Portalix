@@ -8,6 +8,7 @@ import dev.portalix.client.portal.entity.PortalBodyPose;
 import dev.portalix.client.portal.scene.PortalViewHorizon;
 import dev.portalix.compat.minecraft.EntityMotion;
 import dev.portalix.network.portal.EntityPortalCrossingPayload;
+import dev.portalix.network.portal.EntityPortalDataPayload;
 import dev.portalix.network.portal.EntityPortalInitPayload;
 import dev.portalix.network.portal.PlayerPortalMoveAckPayload;
 import dev.portalix.network.portal.PlayerPortalMovePayload;
@@ -47,6 +48,20 @@ public final class ClientPortalMovement {
     ClientProjectileMovement.register(registration);
     registration.register(PortalPositionCorrectionPayload.TYPE, (packet, context) -> positionCorrection = packet);
     PortalMovementPackets.registerEntityCorrection(registration);
+    registration.register(EntityPortalDataPayload.TYPE, (packet, context) -> {
+      var entity = context.level == null ? null : context.level.getEntity(packet.entityId());
+      if (entity == null || !entity.getUUID().equals(packet.entityUuid())) return;
+      switch (packet.state()) {
+        case EntityPortalDataPayload.PlayerPose pose -> {
+          if (entity instanceof Player player && PortalPassagePose.acceptNetworkScale(player, pose.scale()))
+            PortalPassagePose.set(player, pose.scale());
+        }
+        case EntityPortalDataPayload.ItemRotation rotation -> {
+          if (entity instanceof ItemEntity item)
+            ((PortalItemRotation.Access) item).portalix$rotation(rotation.rotation());
+        }
+      }
+    });
     registration.register(EntityPortalInitPayload.TYPE, (packet, context) -> {
       var level = context.level;
       var entity = level == null ? null : level.getEntity(packet.entityId());

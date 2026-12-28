@@ -1,1 +1,1 @@
-../../../../../../../1.21.11/fabric/client/dev/portalix/fabric/client/FabricClientNetworking.java
+../../../../../../../26.1.2/fabric/client/dev/portalix/fabric/client/FabricClientNetworking.java

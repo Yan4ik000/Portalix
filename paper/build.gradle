@@ -1,0 +1,74 @@
+plugins {
+    id 'io.canvasmc.weaver.userdev' version "${weaver_version}"
+}
+
+rootProject.addMinecraftSources(sourceSets.main, 'common/src/main')
+sourceSets.main.resources.include('data/**', 'pack.mcmeta', 'assets/portalix/gun_palettes.json',
+    'assets/portalix/gun_sound_settings.json', 'META-INF/services/**', 'horizon.plugin.json',
+    'paper-plugin.yml', 'portalix.mixins.json', 'portalix.paper.mixins.json', 'portalix.at')
+
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'PaperDownloads'
+                url = 'https://fill-data.papermc.io/v1/objects/'
+                patternLayout { artifact "${rootProject.paper_sha256}/paper-[revision].jar" }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule('io.papermc.downloads', 'paper') }
+    }
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    maven { url = 'https://maven.canvasmc.io/releases' }
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+}
+
+configurations {
+    horizonLauncher { transitive = false }
+    paperServer { transitive = false }
+}
+
+dependencies {
+    paperServer "io.papermc.downloads:paper:${rootProject.minecraft_version}-${rootProject.paper_build}@jar"
+    paperweight.paperDevBundle(rootProject.paper_dev_bundle)
+    horizonLauncher "io.canvasmc.horizon:core:${rootProject.horizon_version}"
+    compileOnly "io.canvasmc.horizon:core:${rootProject.horizon_version}"
+}
+
+// Weaver's default output paths are shared by all Minecraft versions.
+tasks.named('paperweightUserdevSetup') {
+    mappedServerJar = layout.buildDirectory.file('paper/mapped-server.jar')
+    reobfMappings = layout.buildDirectory.file('paper/reobf-mappings.tiny')
+}
+
+if (new File(rootProject.minecraftSourcesDir, 'paper/main/resources/portalix.at').isFile()) {
+    paperweight.injectServerJar = false
+    def accessibleServer = tasks.register('applyPortalixAccess', io.papermc.paperweight.tasks.ApplyAccessTransform) {
+        inputJar = tasks.named('paperweightUserdevSetup').flatMap { it.mappedServerJar }
+        atFile = layout.file(tasks.named('processResources').map { new File(it.destinationDir, 'portalix.at') })
+        outputJar = layout.buildDirectory.file('paper/accessible-server.jar')
+    }
+    dependencies {
+        compileOnly files(accessibleServer.flatMap { it.outputJar })
+    }
+}
+
+apply from: rootProject.file('gradle/signing.gradle')
+
+tasks.register('prepareServer', Copy) {
+    group = 'game tests'
+    description = 'Installs Paper, Horizon and Portalix in an isolated server directory.'
+    into layout.buildDirectory.dir('server')
+    from(configurations.paperServer) { rename { 'server.jar' } }
+    from(configurations.horizonLauncher) { rename { 'horizon.jar' } }
+    from("build/${rootProject.minecraft_version}/eula.txt")
+    from(tasks.named('jar').flatMap { it.archiveFile }) {
+        into 'plugins'
+        rename { 'Portalix.jar' }
+    }
+}

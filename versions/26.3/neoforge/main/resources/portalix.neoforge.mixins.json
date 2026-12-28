@@ -13,6 +13,9 @@
     "PortalSweepHitboxMixin"
   ],
   "client": [
+    "PaperConfigurationMixin",
+    "PaperChannelsMixin",
+    "PaperNegotiationMixin",
     "PortalCameraRollMixin",
     "PortalChunkAttachmentsMixin",
     "PortalChunkLoadEventMixin",
