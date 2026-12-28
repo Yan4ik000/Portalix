@@ -26,20 +26,6 @@
     "gpu.GlTransientFallbackMixin",
     "gpu.VulkanTransientMemoryMixin"
   ],
-  "terrain.vanilla.TerrainPortalAsyncBuildMixin": [
-    "terrain.vanilla.TerrainAllocationMapMixin"
-  ],
-  "terrain.PortalRenderTasksMixin": [
-    "terrain.SectionRenderDispatcherAccessor",
-    "terrain.PortalSectionMeshMixin",
-    "terrain.vanilla.TerrainStagingUploadMixin",
-    "terrain.vanilla.TerrainStagingCapacityMixin",
-    "terrain.vanilla.TerrainBufferHeapMixin",
-    "terrain.vanilla.StagedAllocationEntryAccessor"
-  ],
-  "terrain.vanilla.SectionTaskAccessor": [
-    "terrain.vanilla.TerrainTaskMeshMixin"
-  ],
   "scene.PortalLevelExtractorMixin": [
     "scene.TerrainOnlyExtractionMixin"
   ],
@@ -55,10 +41,6 @@
   "scene.PortalBlockEntityRangeMixin": [
     "terrain.ViewAreaAccessor"
   ],
-  "terrain.PortalSectionStorageMixin": [
-    "terrain.SectionUpdateTrackerAccessor",
-    "terrain.SharedTerrainViewMixin"
-  ],
   "scene.PortalExtractorStateMixin": [
     "scene.SkyRendererAccessor"
   ],
@@ -69,5 +51,25 @@
     "entity.PortalTranslucentSubmitMixin",
     "entity.PortalFeatureGroupMixin",
     "entity.PortalFeatureGroupingMixin"
+  ],
+  "terrain.vanilla.TerrainPortalAsyncBuildMixin": [
+    "terrain.vanilla.TerrainAllocationMapMixin"
+  ],
+  "terrain.PortalRenderTasksMixin": [
+    "terrain.SectionRenderDispatcherAccessor",
+    "terrain.PortalSectionMeshMixin",
+    "terrain.vanilla.TerrainStagingAllocationMixin",
+    "terrain.vanilla.TerrainStagingUploadMixin",
+    "terrain.vanilla.TerrainStagingCapacityMixin",
+    "terrain.vanilla.TerrainBufferHeapMixin",
+    "terrain.vanilla.StagedAllocationEntryAccessor"
+  ],
+  "terrain.vanilla.TerrainCompileQueueMixin": [
+    "terrain.vanilla.SectionTaskAccessor",
+    "terrain.vanilla.TerrainTaskMeshMixin"
+  ],
+  "terrain.PortalSectionStorageMixin": [
+    "terrain.SectionUpdateTrackerAccessor",
+    "terrain.SharedTerrainViewMixin"
   ]
 }

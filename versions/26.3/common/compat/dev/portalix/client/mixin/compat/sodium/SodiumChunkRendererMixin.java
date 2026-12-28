@@ -10,8 +10,10 @@ import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumIndirectCommands;
 import dev.portalix.client.compat.sodium.SodiumPortalIndices;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.context.DrawContext;
+import net.caffeinemc.mods.sodium.client.gpu.device.context.VKIndirectContext;
 import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderListIterable;
@@ -30,6 +32,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 @Mixin(value = DefaultChunkRenderer.class, remap = false)
 abstract class SodiumChunkRendererMixin {
   @Shadow @Final private DrawContext drawContext;
+  @Unique private final SodiumIndirectCommands portalix$commands = new SodiumIndirectCommands();
 
   // Iris prepares its shadow batches after preparing the color batches for the same view.
   @Unique private final boolean[] portalix$shadowLayers = new boolean[DefaultTerrainRenderPasses.ALL.length];
@@ -46,11 +49,18 @@ abstract class SodiumChunkRendererMixin {
   @WrapMethod(method = "prepare")
   private void portalix$prepare(
       ChunkRenderListIterable lists, CameraTransform camera, boolean indexed, Operation<Void> original) {
-    if (indexed && !IrisShaders.shadowPass())
-      SodiumPortalIndices.prepare(lists, camera);
-    if (drawContext instanceof SodiumIndirectCommands commands)
-      commands.prepare(() -> original.call(lists, camera, indexed));
+    boolean portal = PortalSceneManager.isPortalView() && !IrisShaders.shadowPass();
+    if (indexed && portal) SodiumPortalIndices.prepare(lists, camera);
+    if (portal && drawContext instanceof VKIndirectContext)
+      portalix$commands.prepare(() -> original.call(lists, camera, indexed));
     else original.call(lists, camera, indexed);
+  }
+
+  @ModifyExpressionValue(method = "prepare", at = @At(value = "FIELD", target =
+      "Lnet/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer;drawContext:Lnet/caffeinemc/mods/sodium/client/gpu/device/context/DrawContext;"))
+  private DrawContext portalix$collectCommands(DrawContext original) {
+    return original == drawContext && original instanceof VKIndirectContext
+        && PortalSceneManager.isPortalView() && !IrisShaders.shadowPass() ? portalix$commands : original;
   }
 
   @ModifyArg(
@@ -79,8 +89,8 @@ abstract class SodiumChunkRendererMixin {
       Operation<Void> original,
       @Local(argsOnly = true) RenderRegion region,
       @Share("sectionIndex") LocalIntRef sectionIndex) {
-    long offset =
-        IrisShaders.shadowPass() ? -1 : SodiumPortalIndices.offset(region, sectionIndex.get());
+    long offset = PortalSceneManager.isPortalView() && !IrisShaders.shadowPass()
+        ? SodiumPortalIndices.offset(region, sectionIndex.get()) : -1;
     if (offset < 0) {
       original.call(batch, data, mask);
       return;

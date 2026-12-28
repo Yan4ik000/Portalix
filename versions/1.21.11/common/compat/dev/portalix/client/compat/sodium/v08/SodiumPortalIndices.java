@@ -111,7 +111,7 @@ public final class SodiumPortalIndices {
     GlBufferSegment allocation;
 
     Entry(DynamicData source) {
-      super(source, false);
+      super(source);
     }
 
     void prepare(

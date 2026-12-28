@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.client.compat.minecraft.VanillaSceneTerrain;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.terrain.PortalTerrainViewArea;
 import dev.portalix.client.portal.terrain.SectionMeshLayersAccess;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -31,7 +32,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(LevelRenderer.class)
 abstract class TerrainRenderPreparationMixin {
   @Shadow private ViewArea viewArea;
-  @Unique private static final ChunkSectionLayer[] PORTALIX_LAYERS = ChunkSectionLayer.values();
   @Unique private static final ChunkSectionLayer[] PORTALIX_NO_LAYERS = {};
   @Unique private Matrix4f portalix$frameMatrix;
   @Unique private long portalix$frameTime;
@@ -54,6 +54,10 @@ abstract class TerrainRenderPreparationMixin {
   private void portalix$frameTransform(
       Matrix4fc matrix, double x, double y, double z, CallbackInfoReturnable<ChunkSectionsToRender> cir) {
 
+    if (!PortalSceneManager.isPortalView()) {
+      portalix$frameMatrix = null;
+      return;
+    }
     portalix$frameMatrix = new Matrix4f(matrix);
     portalix$frameTime = Util.getMillis();
   }
@@ -67,15 +71,7 @@ abstract class TerrainRenderPreparationMixin {
               "Lnet/minecraft/client/renderer/DynamicUniforms$ChunkSectionInfo;<init>(Lorg/joml/Matrix4fc;IIIFII)V")),
       allow = 1)
   private Matrix4f portalix$sectionTransform(Matrix4fc matrix, Operation<Matrix4f> original) {
-    return portalix$frameMatrix;
-  }
-
-  @WrapOperation(
-      method = "prepareChunkRenders",
-      at = @At(value = "INVOKE", ordinal = 0, target =
-          "Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;values()[Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;"))
-  private ChunkSectionLayer[] portalix$layers(Operation<ChunkSectionLayer[]> original) {
-    return PORTALIX_LAYERS;
+    return portalix$frameMatrix != null ? portalix$frameMatrix : original.call(matrix);
   }
 
   @WrapOperation(
@@ -84,16 +80,17 @@ abstract class TerrainRenderPreparationMixin {
           "Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;values()[Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;"))
   private ChunkSectionLayer[] portalix$meshLayers(
       Operation<ChunkSectionLayer[]> original, @Local SectionMesh mesh) {
+    if (!PortalSceneManager.isPortalView()) return original.call();
     if (mesh instanceof SectionMeshLayersAccess buffers) return buffers.portalix$allocatedLayers();
     if (mesh == CompiledSectionMesh.EMPTY || mesh == CompiledSectionMesh.UNCOMPILED)
       return PORTALIX_NO_LAYERS;
-    return PORTALIX_LAYERS;
+    return original.call();
   }
 
   @WrapOperation(
       method = "prepareChunkRenders",
       at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Util;getMillis()J"))
   private long portalix$frameTime(Operation<Long> original) {
-    return portalix$frameTime;
+    return portalix$frameMatrix != null ? portalix$frameTime : original.call();
   }
 }

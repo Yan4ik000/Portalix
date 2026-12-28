@@ -107,10 +107,6 @@ public final class SodiumPortalIndices {
     CACHE.retarget(renderer);
   }
 
-  public static void exchangePrimary(LevelRenderer renderer) {
-    CACHE.exchange(Minecraft.getInstance().levelRenderer, renderer, Entry::bind);
-  }
-
   public static void geometryChanged() {
     CACHE.geometryChanged();
   }
@@ -119,7 +115,7 @@ public final class SodiumPortalIndices {
     SodiumIndexAllocation allocation;
 
     Entry(DynamicData source) {
-      super(source, true);
+      super(source);
     }
 
     void prepare(
@@ -156,11 +152,6 @@ public final class SodiumPortalIndices {
     @Override
     protected void releaseAllocation() {
       if (allocation != null) allocation.delete();
-    }
-
-    void bind(LevelRenderer renderer) {
-      var pending = task();
-      if (pending != null) pending.view = renderer;
     }
   }
 

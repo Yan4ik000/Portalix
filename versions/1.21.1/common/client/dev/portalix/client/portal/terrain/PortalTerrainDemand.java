@@ -32,13 +32,6 @@ public final class PortalTerrainDemand {
             SectionPos.posToSectionCoord(bounds.maxZ) - center.z()) == FrustumIntersection.INSIDE;
   }
 
-  static boolean affectsConnectivity(SectionPos center, int radius, int minY, int maxY,
-      int x, int y, int z) {
-    // When the camera is above or below the world, traversal seeds the nearest boundary layer.
-    return (Math.abs(y - center.y()) <= radius || y == Math.clamp(center.y(), minY, maxY))
-        && ChunkTrackingView.isInViewDistance(center.x(), center.z(), radius, x, z);
-  }
-
   public static boolean affectedBy(
       LongSet addedChunks, LongSet removedChunks, LongSet addedEmptySections, LongSet removedEmptySections,
       Vec3 position, int viewDistance) {

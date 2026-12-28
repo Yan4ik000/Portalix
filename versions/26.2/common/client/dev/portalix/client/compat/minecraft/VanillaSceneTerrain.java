@@ -108,10 +108,20 @@ public final class VanillaSceneTerrain {
     targetIndices.portalix$indices(indices);
   }
 
+  public static boolean publishSection(LevelRenderer primary, SectionRenderDispatcher.RenderSection section) {
+    var sections = sectionStorage(primary);
+    if (sections == null || sections.getExisting(section.getSectionNode()) != section) return false;
+    // The dispatcher captures the initial graph, but crossing a portal exchanges the graphs.
+    // Notify the current primary graph on the render thread along with the portal views.
+    primary.sectionOcclusionGraph().schedulePropagationFrom(section);
+    return true;
+  }
+
   public static PortalRenderSections<SectionRenderDispatcher.RenderSection> sectionStorage(LevelRenderer renderer) {
     var area = renderer.viewArea();
-    return area == null ? null
-        : (PortalRenderSections<SectionRenderDispatcher.RenderSection>) ((ViewAreaAccessor) area).portalix$sections();
+    if (area == null) return null;
+    var storage = ((ViewAreaAccessor) area).portalix$sections();
+    return storage instanceof PortalRenderSections<SectionRenderDispatcher.RenderSection> sections ? sections : null;
   }
 
   public static void unloadColumns(LevelRenderer renderer, LongSet removed) {

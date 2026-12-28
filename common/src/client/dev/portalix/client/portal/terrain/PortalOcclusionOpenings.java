@@ -4,7 +4,6 @@ import dev.portalix.portal.PortalLink;
 import dev.portalix.portal.geometry.PortalAperture;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import it.unimi.dsi.fastutil.longs.LongSets;
 import java.util.List;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
@@ -13,7 +12,8 @@ import net.minecraft.world.level.Level;
 public final class PortalOcclusionOpenings {
   private static List<PortalLink> previous = List.of();
   private static ResourceKey<Level> dimension;
-  private static volatile LongSet sections = LongSets.emptySet();
+  // Keep the receiver of contains() stable in the section traversal, including before the first link.
+  private static volatile LongOpenHashSet sections = new LongOpenHashSet();
 
   private PortalOcclusionOpenings() {}
 

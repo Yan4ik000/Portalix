@@ -2,6 +2,7 @@ package dev.portalix.client.portal.terrain;
 
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.mixin.terrain.vanilla.FrustumAccessor;
+import dev.portalix.client.portal.clip.PortalFrustumPlanes;
 import dev.portalix.client.portal.clip.PortalFrustumState;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import java.util.Arrays;
@@ -33,14 +34,14 @@ public final class PortalInitialTerrainVisibility {
       PortalTerrainColumns terrain,
       Vec3 cameraPosition,
       boolean smartCull,
-      int radius,
-      int height,
-      int minY,
-      PortalRenderSections sections,
+      PortalTerrainViewArea area,
       Frustum frustum,
       List<RenderSection> visible) {
-    var origin = PortalSceneManager.terrainOrigin(cameraPosition);
-    var center = SectionPos.of(origin);
+    var center = area.getCameraSectionPos();
+    int radius = area.getViewDistance();
+    var sections = area.storage();
+    int minY = sections.minY();
+    int height = sections.maxY() - minY + 1;
     int diameter = radius * 2 + 1;
     int minX = center.x() - radius;
     int minZ = center.z() - radius;
@@ -72,7 +73,7 @@ public final class PortalInitialTerrainVisibility {
 
     var cull = new Frustum(frustum).offsetToFullyIncludeCameraCube(8);
     var window = new Frustum(cull);
-    ((PortalFrustumState) window).portalix$exitPlane(null);
+    int margin = PortalFrustumPlanes.prepareTraversal(window, center, radius);
     int tail = 0;
     if (cameraY >= 0 && cameraY < height) {
       int cameraColumn = radius * diameter + radius;
@@ -98,7 +99,7 @@ public final class PortalInitialTerrainVisibility {
           states[index] = REACHED;
           queue[tail++] = index;
         }
-      var originBlock = BlockPos.containing(origin);
+      var originBlock = BlockPos.containing(PortalSceneManager.terrainOrigin(cameraPosition));
       IntArrays.quickSort(
           queue,
           0,
@@ -112,6 +113,8 @@ public final class PortalInitialTerrainVisibility {
           });
     }
 
+    int seeds = tail;
+    boolean clipExit = ((PortalFrustumState) cull).portalix$exitPlane() != null;
     for (int head = 0; head < tail; head++) {
       int index = queue[head];
       int column = index / height;
@@ -125,14 +128,14 @@ public final class PortalInitialTerrainVisibility {
       CompiledSection mesh = null;
       boolean open = empty;
       if (!empty) {
+        if (smartCull) area.reached(index);
         long node = SectionPos.asLong(minX + x, minY + y, minZ + z);
         var section = sections.getValue(minX + x, minY + y, minZ + z);
         if (section == null) continue;
         mesh = section.getCompiled();
-        open = PortalOcclusionOpenings.contains(node);
-        // 1.21.1 has no section octree. Apply the complete frustum at submission,
-        // while connectivity may still traverse sections behind the exit plane.
-        if (cull.isVisible(section.getBoundingBox())) visible.add(section);
+        open = incomingDirections[index] == 0 || PortalOcclusionOpenings.contains(node);
+        // Only seeds bypass the window test. The exit plane clips submission, not connectivity.
+        if (head >= seeds && !clipExit || cull.isVisible(section.getBoundingBox())) visible.add(section);
       }
       for (var direction : DIRECTIONS) {
         int nextX = x + direction.getStepX();
@@ -154,13 +157,14 @@ public final class PortalInitialTerrainVisibility {
           int bz = (minZ + nextZ) * 16;
           boolean intersects =
               ((FrustumAccessor) window)
-                  .portalix$cubeInFrustum(bx, by, bz, bx + 16, by + 16, bz + 16);
+                  .portalix$cubeInFrustum(
+                      bx - margin, by - margin, bz - margin, bx + 16, by + 16, bz + 16);
           states[next] = intersects ? IN_FRUSTUM : OUTSIDE_FRUSTUM;
         }
         if (states[next] == OUTSIDE_FRUSTUM) continue;
         if (smartCull) {
           if ((pathDirections[index] & 1 << direction.getOpposite().ordinal()) != 0) continue;
-          if (!open && incomingDirections[index] != 0) {
+          if (!open) {
             boolean connected = false;
             for (var source : DIRECTIONS)
               if ((incomingDirections[index] & 1 << source.ordinal()) != 0

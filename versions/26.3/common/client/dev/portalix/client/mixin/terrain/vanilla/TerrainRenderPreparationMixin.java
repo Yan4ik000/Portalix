@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.portalix.client.compat.minecraft.VanillaSceneTerrain;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.terrain.PortalTerrainViewArea;
 import dev.portalix.client.portal.terrain.SectionMeshBuffersAccess;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -47,6 +48,7 @@ abstract class TerrainRenderPreparationMixin {
           "Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;values()[Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;"))
   private ChunkSectionLayer[] portalix$meshLayers(
       Operation<ChunkSectionLayer[]> original, @Local SectionMesh mesh) {
+    if (!PortalSceneManager.isPortalView()) return original.call();
     if (mesh instanceof SectionMeshBuffersAccess buffers) return buffers.portalix$allocatedLayers();
     if (mesh == CompiledSectionMesh.EMPTY || mesh == CompiledSectionMesh.UNCOMPILED)
       return PORTALIX_NO_LAYERS;

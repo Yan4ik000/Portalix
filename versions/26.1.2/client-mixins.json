@@ -5,20 +5,6 @@
   "gpu.ProjectionBufferMixin": [
     "clip.PostChainPrecompileMixin"
   ],
-  "terrain.vanilla.TerrainPortalAsyncBuildMixin": [
-    "terrain.vanilla.TerrainAllocationMapMixin"
-  ],
-  "terrain.PortalRenderTasksMixin": [
-    "terrain.SectionRenderDispatcherAccessor",
-    "terrain.PortalSectionMeshMixin",
-    "terrain.vanilla.TerrainStagingUploadMixin",
-    "terrain.vanilla.TerrainStagingCapacityMixin",
-    "terrain.vanilla.TerrainBufferHeapMixin",
-    "terrain.vanilla.StagedAllocationEntryAccessor"
-  ],
-  "terrain.vanilla.SectionTaskAccessor": [
-    "terrain.vanilla.TerrainTaskMeshMixin"
-  ],
   "scene.GameRendererAccessor": [
     "scene.LightmapRenderStateExtractorAccessor"
   ],
@@ -34,6 +20,22 @@
     "scene.PortalRenderTargetMixin",
     "feature.PortalRenderQueueMixin",
     "feature.PortalRenderDispatchMixin"
+  ],
+  "terrain.vanilla.TerrainPortalAsyncBuildMixin": [
+    "terrain.vanilla.TerrainAllocationMapMixin"
+  ],
+  "terrain.PortalRenderTasksMixin": [
+    "terrain.SectionRenderDispatcherAccessor",
+    "terrain.PortalSectionMeshMixin",
+    "terrain.vanilla.TerrainStagingAllocationMixin",
+    "terrain.vanilla.TerrainStagingUploadMixin",
+    "terrain.vanilla.TerrainStagingCapacityMixin",
+    "terrain.vanilla.TerrainBufferHeapMixin",
+    "terrain.vanilla.StagedAllocationEntryAccessor"
+  ],
+  "terrain.vanilla.TerrainCompileQueueMixin": [
+    "terrain.vanilla.SectionTaskAccessor",
+    "terrain.vanilla.TerrainTaskMeshMixin"
   ],
   "terrain.PortalSectionStorageMixin": [
     "terrain.vanilla.TerrainViewCenterMixin"

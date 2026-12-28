@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceCollection;
 import java.util.function.Predicate;
@@ -28,7 +29,7 @@ abstract class SodiumSnapshotCacheMixin {
   @ModifyExpressionValue(method = "acquire", at = @At("MIXINEXTRAS:EXPRESSION"), allow = 1)
   private boolean portalix$retainWorkingSet(boolean overCapacity) {
     // Views share the cache; invalidation, unloading and expiry retire their snapshots.
-    return false;
+    return overCapacity && !PortalFrameTerrainBudget.hasRemoteWork();
   }
 
   @WrapOperation(
@@ -42,6 +43,7 @@ abstract class SodiumSnapshotCacheMixin {
       ReferenceCollection<ClonedChunkSection> entries,
       Predicate<? super ClonedChunkSection> expired,
       Operation<Boolean> original) {
+    if (!PortalFrameTerrainBudget.hasRemoteWork()) return original.call(entries, expired);
     // Access order is also timestamp order, so only the expired prefix needs visiting.
     boolean removed = false;
     while (!positionToEntry.isEmpty()) {

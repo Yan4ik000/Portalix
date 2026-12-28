@@ -9,17 +9,17 @@ import net.caffeinemc.mods.sodium.client.render.chunk.compile.estimation.MeshTas
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJob;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.tasks.ChunkBuilderTask;
 import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.DynamicData;
+import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.DynamicSorter;
 import net.caffeinemc.mods.sodium.client.util.task.CancellationToken;
 import net.minecraft.client.renderer.LevelRenderer;
 import org.joml.Vector3dc;
 
 public final class SodiumViewSortTask extends ChunkBuilderTask<SodiumViewSortTask.Output>
     implements Comparable<SodiumViewSortTask>, SodiumIndexSort.Task {
-  private final DynamicData source;
-  private final SodiumTopoSorterAccess.State previousTopology;
-  private final boolean crossedPlane;
+  private final SodiumViewSorting sorting;
+  private final DynamicSorter sorter;
   private final long queued = System.nanoTime();
-  public LevelRenderer view;
+  public final LevelRenderer view;
   private final CompletableFuture<SodiumIndexSortResult> result = new CompletableFuture<>();
   public ChunkJob job;
   private double priority;
@@ -33,9 +33,12 @@ public final class SodiumViewSortTask extends ChunkBuilderTask<SodiumViewSortTas
       boolean crossedPlane) {
     super(section, 0, camera);
     this.view = view;
-    this.source = source;
-    this.previousTopology = previousTopology;
-    this.crossedPlane = crossedPlane;
+    // The primary camera can retire topology data while this job waits in the worker queue.
+    sorting = (SodiumViewSorting) source;
+    sorter = sorting.portalix$newViewSorter();
+    if (sorter instanceof SodiumTopoSorterAccess topology)
+      topology.portalix$state(source,
+          previousTopology == null ? topology.portalix$state() : previousTopology, crossedPlane);
   }
 
   public void prioritize(float renderDistance) {
@@ -73,13 +76,7 @@ public final class SodiumViewSortTask extends ChunkBuilderTask<SodiumViewSortTas
   @Override
   public Output execute(ChunkBuildContext context, CancellationToken cancellation) {
     if (cancellation.isCancelled() || result.isCancelled()) return null;
-    var sorting = (SodiumViewSorting) source;
-    var sorter = sorting.portalix$newViewSorter();
     try {
-      if (sorter instanceof SodiumTopoSorterAccess topology)
-        topology.portalix$state(
-            previousTopology == null ? topology.portalix$state() : previousTopology,
-            crossedPlane);
       sorting.portalix$writeView(sorter, this);
       var buffer = sorter.getIndexBuffer().getDirectBuffer();
       byte[] indices = new byte[buffer.remaining()];
@@ -96,7 +93,7 @@ public final class SodiumViewSortTask extends ChunkBuilderTask<SodiumViewSortTas
 
   @Override
   public long estimateTaskSizeWith(MeshTaskSizeEstimator estimator) {
-    return source.getIndexQuadCount() * 6L * Integer.BYTES;
+    return sorter.getResultSize();
   }
 
   public static final class Output extends BuilderTaskOutput {

@@ -1,5 +1,6 @@
 package dev.portalix.client.compat.sodium;
 
+import dev.portalix.client.compat.sodium.TransientChunkStaging.IndexUpdate;
 import dev.portalix.client.mixin.compat.sodium.RenderRegionAccessor;
 import dev.portalix.client.mixin.compat.sodium.ChunkRenderListAccessor;
 import java.util.ArrayList;
@@ -31,7 +32,6 @@ public final class SodiumPortalIndices {
     var regions = lists.iterator(true);
     var uploads = new ArrayList<Upload>();
     var updates = new ArrayList<IndexUpdate>();
-    var staging = new TransientChunkStaging();
     while (regions.hasNext()) {
       var list = regions.next();
       var region = list.getRegion();
@@ -63,11 +63,7 @@ public final class SodiumPortalIndices {
         }
         if (!updates.isEmpty()) {
           // New allocations can relocate the arena and existing segments before these copies.
-          var buffer = region.getResources().getIndexBuffer();
-          for (var update : updates)
-            staging.enqueueCopy(
-                update.indices, buffer, update.entry.allocation.getOffset() * Integer.BYTES);
-          staging.flush();
+          TransientChunkStaging.upload(region, updates);
         }
       } finally {
         for (var upload : uploads) upload.data.free();
@@ -102,10 +98,6 @@ public final class SodiumPortalIndices {
     CACHE.retarget(renderer);
   }
 
-  public static void exchangePrimary(LevelRenderer renderer) {
-    CACHE.exchange(Minecraft.getInstance().levelRenderer, renderer, Entry::bind);
-  }
-
   public static void geometryChanged() {
     CACHE.geometryChanged();
   }
@@ -114,7 +106,7 @@ public final class SodiumPortalIndices {
     SodiumIndexAllocation allocation;
 
     Entry(DynamicData source) {
-      super(source, true);
+      super(source);
     }
 
     void prepare(
@@ -130,7 +122,7 @@ public final class SodiumPortalIndices {
           data.getDirectBuffer().put(indices);
           uploads.add(new Upload(this, data, arena.portalix$pendingUpload(data)));
         } else {
-          updates.add(new IndexUpdate(this, indices));
+          updates.add(new IndexUpdate(allocation, indices));
         }
       }
       schedule(section, position);
@@ -152,14 +144,7 @@ public final class SodiumPortalIndices {
     protected void releaseAllocation() {
       if (allocation != null) allocation.delete();
     }
-
-    void bind(LevelRenderer renderer) {
-      var pending = task();
-      if (pending != null) pending.view = renderer;
-    }
   }
 
   private record Upload(Entry entry, NativeBuffer data, PendingUpload upload) {}
-
-  private record IndexUpdate(Entry entry, byte[] indices) {}
 }

@@ -68,7 +68,6 @@
   "terrain.PortalRenderTasksMixin",
   "terrain.vanilla.TerrainCompiledMeshMixin",
   "terrain.vanilla.TerrainCompileQueueMixin",
-  "terrain.vanilla.SectionTaskAccessor",
   "terrain.vanilla.TerrainMeshPublicationMixin",
   "scene.PortalLevelExtractorMixin",
   "camera.CameraAccessor",

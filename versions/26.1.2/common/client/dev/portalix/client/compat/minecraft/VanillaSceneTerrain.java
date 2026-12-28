@@ -87,6 +87,11 @@ public final class VanillaSceneTerrain {
     targetIndices.portalix$indices(indices);
   }
 
+  public static boolean publishSection(LevelRenderer primary, SectionRenderDispatcher.RenderSection section) {
+    var sections = sectionStorage(primary);
+    return sections != null && sections.getExisting(section.getSectionNode()) == section;
+  }
+
   public static PortalRenderSections sectionStorage(LevelRenderer renderer) {
     var area = ((LevelRendererAccessor) renderer).portalix$viewArea();
     return area instanceof PortalTerrainViewArea view ? view.storage() : null;

@@ -6,6 +6,7 @@ import dev.portalix.client.portal.clip.PortalTerrainWindow;
 import dev.portalix.client.portal.scene.PortalCameraRenderState;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import java.util.BitSet;
 import java.util.Objects;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -22,6 +23,7 @@ import org.joml.Matrix4f;
 
 public final class PortalTerrainViewArea extends ViewArea {
   private final PortalRenderSections storage;
+  private final BitSet reached = new BitSet();
   private long prepared = -1;
   private long proofFrame = Long.MIN_VALUE;
   private boolean occlusionReady;
@@ -100,9 +102,21 @@ public final class PortalTerrainViewArea extends ViewArea {
     }
   }
 
+  void reached(int index) {
+    reached.set(index);
+  }
+
   public void compiled(int x, int y, int z) {
-    if (prepared >= 0 && smartCull && PortalTerrainDemand.affectsConnectivity(
-        center, radius, storage.minY(), storage.maxY(), x, y, z)) prepared = -1;
+    if (prepared < 0 || !smartCull || y < storage.minY() || y > storage.maxY()) return;
+    // A mesh can change connectivity only where the previous walk reached it.
+    // Occupancy changes advance the terrain revision independently.
+    int dx = x - center.x() + radius;
+    int dz = z - center.z() + radius;
+    int diameter = radius * 2 + 1;
+    if (dx < 0 || dx >= diameter || dz < 0 || dz >= diameter) return;
+    int height = storage.maxY() - storage.minY() + 1;
+    int index = (dx * diameter + dz) * height + y - storage.minY();
+    if (reached.get(index)) prepared = -1;
   }
 
   @Override
@@ -132,10 +146,13 @@ public final class PortalTerrainViewArea extends ViewArea {
         && Objects.equals(window.portalix$terrainWindow(), footprint)
         && Objects.equals(cell, preparationCell) && (cell != null || position.equals(eye))
         && culling.equals(matrix, 0)) return false;
+    // allChanged can replace the view area after camera setup and before the first traversal.
+    repositionCamera(SectionPos.of(PortalSceneManager.terrainOrigin(position)));
     if (prepared != revision) allColumnsLoaded = false;
     proofFrame = Long.MIN_VALUE;
     lastRaster = null;
     drawn.clear();
+    reached.clear();
     prepared = revision;
     this.smartCull = smartCull;
     exit = window.portalix$exitPlane();

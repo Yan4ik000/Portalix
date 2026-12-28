@@ -5,11 +5,8 @@ import dev.portalix.client.compat.iris.IrisRenderVersions;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumRenderVersions;
 import dev.portalix.platform.ModPresence;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Set;
-import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.launch.MixinInitialisationError;
@@ -33,6 +30,7 @@ public final class PortalClientMixinPlugin implements IMixinConfigPlugin {
       "IrisShadowClipMixin",
       "IrisShadowEntitiesMixin",
       "IrisShadowPassContextMixin",
+      "IrisShadowPlanesAccessor",
       "IrisShadowReceiversMixin",
       "IrisSodiumRegionViewsMixin",
       "IrisTextureScaleMixin",
@@ -46,22 +44,27 @@ public final class PortalClientMixinPlugin implements IMixinConfigPlugin {
       "SodiumFallbackTraversalMixin",
       "SodiumFogMixin",
       "SodiumFrustumMixin",
+      "SodiumMeshPublicationMixin",
       "SodiumPaletteReadViewMixin",
       "SodiumPaletteSnapshotMixin",
       "SodiumProjectionMixin",
-      "SodiumSnapshotCacheMixin",
+      "SodiumRenderListMixin",
+      "SodiumShaderSourceMixin",
+    "SodiumSnapshotCacheMixin",
+      "SodiumWorldRendererAccessor",
       "ViewportAccessor");
 
   private static final Set<String> ASYNC_MAP_REPLACEMENTS = Set.of(
+      "DynamicTopoDataAccessor",
       "SodiumCullSchedulingMixin",
       "SodiumFallbackCollectorMixin",
       "SodiumInitialSorterMixin",
-      "SodiumMeshSortReuseMixin",
       "SodiumQueuedSectionsMixin",
       "SodiumSectionCacheInvalidationMixin",
       "SodiumSectionStorageMixin",
       "SodiumViewSortingMixin",
       "SodiumSorterPlanesMixin",
+      "SodiumTopoSorterMixin",
       "SodiumViewTriggersMixin");
 
   @Override
@@ -90,10 +93,17 @@ public final class PortalClientMixinPlugin implements IMixinConfigPlugin {
     if (mixinClassName.startsWith("dev.portalix.client.mixin.compat.sodium.")
         || mixinClassName.startsWith("dev.portalix.neoforge.mixin.compat.sodium.")) {
       if (!ModPresence.INSTANCE.isLoaded("sodium")) return false;
+      if (mixinClassName.endsWith(".SodiumBlockEntityExtractionMixin"))
+        return classPresent("net.caffeinemc.mods.sodium.mixin.platform.neoforge.LevelExtractorMixin");
       if (mixinClassName.contains(".sodium.v08."))
         return SodiumRenderVersions.SECTION_COLLECTORS || SodiumRenderVersions.ASYNC_SECTION_MAP;
       if (SodiumRenderVersions.SECTION_COLLECTORS)
         return SHARED_COLLECTOR_MIXINS.contains(mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1));
+      if (mixinClassName.endsWith(".SodiumCameraCullSchedulingMixin")) {
+        // The camera signature is the original one on 26.1 and the async map variant on 26.2.
+        boolean hasViewportScheduling = classPresent("dev.portalix.client.mixin.compat.sodium.SodiumCullSchedulingMixin");
+        return SodiumRenderVersions.ASYNC_SECTION_MAP == hasViewportScheduling;
+      }
       if (mixinClassName.contains(".sodium.v090.")) return SodiumRenderVersions.ASYNC_SECTION_MAP;
       if (SodiumRenderVersions.ASYNC_SECTION_MAP) {
         String name = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
@@ -109,9 +119,6 @@ public final class PortalClientMixinPlugin implements IMixinConfigPlugin {
         boolean fogParameters = classPresent(targetClassName + "$ShaderCompilationParameters");
         return mixinClassName.endsWith(".SodiumFogProgramMixin") == fogParameters;
       }
-      if (mixinClassName.endsWith(".SodiumSharedArenaMixin") && targetClassName.contains(".gpu.arena.")) {
-        return targetClassName.endsWith(".BufferArena") == bufferArenaClosesStorage();
-      }
       return true;
     }
     return true;
@@ -119,18 +126,6 @@ public final class PortalClientMixinPlugin implements IMixinConfigPlugin {
 
   private static boolean classPresent(String name) {
     return PortalClientMixinPlugin.class.getClassLoader().getResource(name.replace('.', '/') + ".class") != null;
-  }
-
-  private static boolean bufferArenaClosesStorage() {
-    String path = "net/caffeinemc/mods/sodium/client/gpu/arena/BufferArena.class";
-    try (var bytes = ModPresence.INSTANCE.openResource("sodium", path)) {
-      if (bytes == null) throw new IllegalStateException("Missing Sodium class " + path);
-      var arena = new ClassNode();
-      new ClassReader(bytes).accept(arena, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-      return arena.methods.stream().anyMatch(method -> method.name.equals("close") && method.desc.equals("()V"));
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
   }
 
   @Override

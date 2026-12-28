@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.portalix.client.compat.sodium.SodiumTopoSorterAccess;
 import dev.portalix.client.compat.sodium.v08.SodiumTopoSnapshot;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.DynamicTopoData;
+import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.DynamicData;
 import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.quad.TQuad;
 import org.joml.Vector3fc;
 import org.spongepowered.asm.mixin.Final;
@@ -21,7 +21,6 @@ import org.spongepowered.asm.mixin.injection.At;
         "net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.DynamicTopoData$DynamicTopoSorter",
     remap = false)
 abstract class SodiumTopoSorterMixin implements SodiumTopoSorterAccess {
-  @Shadow @Final private DynamicTopoData parent;
   @Shadow private boolean directTrigger;
   @Shadow private boolean GFNITrigger;
   @Shadow private int consecutiveTopoSortFailuresNew;
@@ -36,8 +35,8 @@ abstract class SodiumTopoSorterMixin implements SodiumTopoSorterAccess {
   }
 
   @Override
-  public void portalix$state(State state, boolean crossedPlane) {
-    var data = (DynamicTopoDataAccessor) parent;
+  public void portalix$state(DynamicData source, State state, boolean crossedPlane) {
+    var data = (DynamicTopoDataAccessor) source;
     portalix$snapshot = new SodiumTopoSnapshot(data.portalix$quads(), data.portalix$centroids(), data.portalix$normals());
     GFNITrigger = state.planes() && portalix$snapshot.quads() != null;
     directTrigger = state.distance() || !GFNITrigger;

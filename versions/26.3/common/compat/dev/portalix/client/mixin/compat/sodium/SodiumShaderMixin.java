@@ -6,11 +6,11 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import dev.portalix.client.compat.ShaderBackend;
+import dev.portalix.client.compat.TerrainPipelineVisitor;
 import dev.portalix.client.compat.sodium.SodiumTerrainPipelines;
 import dev.portalix.client.compat.sodium.SodiumTerrainProgram;
 import dev.portalix.client.portal.clip.PortalClipPipelineCache;
 import dev.portalix.client.portal.clip.PortalClipping;
-import java.util.function.Consumer;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.oit.OitStage;
@@ -53,7 +53,7 @@ abstract class SodiumShaderMixin implements SodiumTerrainPipelines {
   }
 
   @Override
-  public void portalix$visitTerrainPipelines(Consumer<RenderPipeline> visitor) {
+  public void portalix$visitTerrainPipelines(TerrainPipelineVisitor visitor) {
     var shader = (SodiumTerrainProgram) this;
     for (var pass : DefaultTerrainRenderPasses.ALL)
       visitor.accept(shader.portalix$program(pass, null));

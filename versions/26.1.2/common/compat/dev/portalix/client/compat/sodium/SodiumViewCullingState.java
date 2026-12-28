@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
@@ -102,9 +103,9 @@ public final class SodiumViewCullingState {
     trackSnapshots(pending.snapshot, current, nativeTrees);
   }
 
-  public boolean cancelPrimary(CullTask task) {
+  public boolean cancelPrimary(BooleanSupplier cancel) {
     if (pending == null || !pending.nativePrimary || pending.view != null) return false;
-    if (!task.cancelIfNotStarted()) return false;
+    if (!cancel.getAsBoolean()) return false;
     pending = null;
     return true;
   }
@@ -311,6 +312,14 @@ public final class SodiumViewCullingState {
     return destination;
   }
 
+  public Vector3dc primaryCamera(Vector3dc current) {
+    return parkedPrimary != null ? parkedPrimary.camera() : current;
+  }
+
+  public boolean hasViewQueues() {
+    return !terrainQueues.isEmpty() || !shadowQueues.isEmpty();
+  }
+
   public Map.Entry<LevelRenderer, SodiumTerrainQueue> nextQueue(
       DeferredTaskList primary, boolean immediate) {
     var next = nearerQueue(terrainQueues, primary, null, immediate);
@@ -443,13 +452,20 @@ public final class SodiumViewCullingState {
   }
 
   public void patchRetained(RenderSection section) {
-    // Like Sodium's current tree, retained trees admit newly published geometry immediately.
-    for (var tree : returnTrees.values())
-      tree.patchMarkPresent(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+    int x = section.getChunkX();
+    int y = section.getChunkY();
+    int z = section.getChunkZ();
+    for (var tree : returnTrees.values()) patch(tree, x, y, z);
     for (var view : views.values()) {
-      view.tree.patchMarkPresent(section.getChunkX(), section.getChunkY(), section.getChunkZ());
-      if (view.wide != null) view.wide.patchMarkPresent(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+      patch(view.tree, x, y, z);
+      if (view.wide != null) patch(view.wide, x, y, z);
     }
+  }
+
+  private static void patch(SectionTree tree, int x, int y, int z) {
+    // A distant section would allocate a secondary tree outside this cull's search area.
+    var snapshot = ((SodiumCullRequest.SnapshotAccess) tree).portalix$cullSnapshot();
+    if (snapshot == null || snapshot.footprint().contains(x, y, z)) tree.patchMarkPresent(x, y, z);
   }
 
   public boolean completeView(LevelRenderer renderer, CameraRenderState camera, boolean primary,

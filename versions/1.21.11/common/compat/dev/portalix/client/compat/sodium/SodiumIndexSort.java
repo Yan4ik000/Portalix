@@ -23,24 +23,21 @@ public abstract class SodiumIndexSort<T extends SodiumIndexSort.Task> {
   protected final DynamicData source;
   private final SodiumSortPlanes planes;
   private final SodiumInitialSort initial;
-  private final boolean nativeInitialIndices;
   private Vec3 camera;
   private Vector3fc relativeCamera;
   private CompletableFuture<SodiumIndexSortResult> pending;
   private T task;
   private SortOrder sorted;
 
-  protected SodiumIndexSort(DynamicData source, boolean nativeInitialIndices) {
+  protected SodiumIndexSort(DynamicData source) {
     this.source = source;
-    this.nativeInitialIndices = nativeInitialIndices;
     var geometry = (SodiumSortPlanesAccess) source;
     planes = geometry.portalix$sortPlanes();
     initial = geometry.portalix$initialSort();
   }
 
   public final boolean matches(TranslucentData data) {
-    return source == data
-        && (!nativeInitialIndices || initial == ((SodiumSortPlanesAccess) source).portalix$initialSort());
+    return source == data;
   }
 
   public final <V> void seed(RenderSection section, Vec3 position, Iterable<V> views,
@@ -55,24 +52,24 @@ public abstract class SodiumIndexSort<T extends SodiumIndexSort.Task> {
           (float) (initialCamera.y - section.getOriginY()),
           (float) (initialCamera.z - section.getOriginZ()));
       var order = new SortOrder(initialCamera, origin, initial.result());
-      if (seed(order, position, x, y, z, !nativeInitialIndices)) return;
+      if (seed(order, position, x, y, z)) return;
     }
     for (var view : views) {
       var previous = find.apply(view);
       if (previous != null && previous.source == source && previous.sorted != null
-          && seed(previous.sorted, position, x, y, z, true)) return;
+          && seed(previous.sorted, position, x, y, z)) return;
     }
   }
 
-  private boolean seed(SortOrder order, Vec3 position, float x, float y, float z, boolean upload) {
+  private boolean seed(SortOrder order, Vec3 position, float x, float y, float z) {
     if (!position.equals(order.camera)
         && (!order.planeOrdered() || planes == null || planes.crossed(order.relativeCamera, x, y, z))) {
       return false;
     }
     camera = order.camera;
     relativeCamera = order.relativeCamera;
-    if (upload) pending = CompletableFuture.completedFuture(order.result);
-    else sorted = order;
+    // The primary buffer can be re-sorted by Sodium at any time. Each portal owns its indices.
+    pending = CompletableFuture.completedFuture(order.result);
     return true;
   }
 
@@ -115,10 +112,6 @@ public abstract class SodiumIndexSort<T extends SodiumIndexSort.Task> {
 
   public final boolean pending() {
     return pending != null;
-  }
-
-  protected final T task() {
-    return task;
   }
 
   public final void cancelPending() {

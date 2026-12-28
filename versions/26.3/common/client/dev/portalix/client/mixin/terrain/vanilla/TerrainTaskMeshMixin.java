@@ -3,6 +3,7 @@ package dev.portalix.client.mixin.terrain.vanilla;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.portal.terrain.SectionMeshTaskAccess;
+import dev.portalix.client.portal.terrain.SectionTaskCancellation;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.client.renderer.chunk.TranslucencyPointOfView;
@@ -22,8 +23,7 @@ abstract class TerrainTaskMeshMixin {
       long startTime,
       Operation<CompiledSectionMesh> original) {
     var mesh = original.call(view, results, startTime);
-    ((SectionMeshTaskAccess) mesh)
-        .portalix$task(((SectionTaskAccessor) this).portalix$cancelled());
+    ((SectionMeshTaskAccess) mesh).portalix$task(SectionTaskCancellation.mesh(this));
     return mesh;
   }
 }

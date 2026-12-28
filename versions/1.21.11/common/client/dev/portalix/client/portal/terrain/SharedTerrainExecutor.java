@@ -13,10 +13,11 @@ public final class SharedTerrainExecutor {
 
   public static synchronized TracingExecutor executor(RenderBuffers buffers) {
     if (executor == null) {
+      // The primary view and all exits share this pool. Leave CPU time for the render
+      // thread and chunk generation when a newly linked view queues many sections.
       int parallelism =
-          Math.min(
-              Runtime.getRuntime().availableProcessors(),
-              buffers.sectionBufferPool().getFreeBufferCount());
+          Math.max(1, Math.min(Runtime.getRuntime().availableProcessors() / 2,
+              buffers.sectionBufferPool().getFreeBufferCount()));
       workers =
           Executors.newFixedThreadPool(
               parallelism,

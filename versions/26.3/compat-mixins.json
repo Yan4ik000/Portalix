@@ -17,6 +17,9 @@
   ],
   "irisSodiumShaders": [],
   "irisShaderBindings": [],
+  "sodiumCulling": [
+    "compat.sodium.SodiumCullSchedulingMixin"
+  ],
   "sodiumIndices": [
     "compat.sodium.SodiumChunkRendererMixin",
     "compat.sodium.SodiumWorldPipelinesMixin",
@@ -24,11 +27,7 @@
     "compat.sodium.SodiumFogProgramMixin"
   ],
   "sodiumCommands": [
-    "compat.sodium.SodiumDrawContextMixin",
     "compat.sodium.SodiumIndirectCommandsMixin"
-  ],
-  "sodiumStaging": [
-    "compat.sodium.SodiumStagingMixin"
   ],
   "sodiumExtraction": [
     "compat.sodium.SodiumExtractorMixin"

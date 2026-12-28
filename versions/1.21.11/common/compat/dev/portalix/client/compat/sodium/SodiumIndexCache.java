@@ -2,7 +2,6 @@ package dev.portalix.client.compat.sodium;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
@@ -62,20 +61,6 @@ public final class SodiumIndexCache<E extends SodiumIndexSort<?>> {
     for (var entry : view.entries.values()) entry.cancelPending();
     view.camera = null;
     view.pending = false;
-  }
-
-  public void exchange(LevelRenderer primary, LevelRenderer renderer, BiConsumer<E, LevelRenderer> bind) {
-    if (primary == renderer) return;
-    var source = views.remove(primary);
-    var destination = views.remove(renderer);
-    move(source, renderer, bind);
-    move(destination, primary, bind);
-  }
-
-  private void move(View view, LevelRenderer renderer, BiConsumer<E, LevelRenderer> bind) {
-    if (view == null) return;
-    for (var entry : view.entries.values()) bind.accept(entry, renderer);
-    views.put(renderer, view);
   }
 
   public void geometryChanged() {

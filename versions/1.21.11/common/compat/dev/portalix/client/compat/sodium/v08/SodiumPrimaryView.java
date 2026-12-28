@@ -1,12 +1,15 @@
 package dev.portalix.client.compat.sodium.v08;
 
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 
 public interface SodiumPrimaryView {
   void portalix$restorePrimary();
 
   void portalix$exchangePrimary(LevelRenderer renderer);
+
+  boolean portalix$primaryOccluderReady(SodiumViewCamera camera, BlockPos wall);
 
   boolean portalix$meshesReady(LevelRenderer renderer, SodiumViewCamera camera);
 

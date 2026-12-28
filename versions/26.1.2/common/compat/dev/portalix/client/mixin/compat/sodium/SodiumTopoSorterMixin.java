@@ -1,6 +1,8 @@
 package dev.portalix.client.mixin.compat.sodium;
 
 import dev.portalix.client.compat.sodium.SodiumTopoSorterAccess;
+import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.DynamicData;
+import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.quad.TQuad;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -13,6 +15,7 @@ import org.spongepowered.asm.mixin.Shadow;
         "net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.DynamicTopoData$DynamicTopoSorter",
     remap = false)
 abstract class SodiumTopoSorterMixin implements SodiumTopoSorterAccess {
+  @Shadow @Final private TQuad[] quads;
   @Shadow private boolean directTrigger;
   @Shadow private boolean GFNITrigger;
   @Shadow private int consecutiveTopoSortFailuresNew;
@@ -25,11 +28,12 @@ abstract class SodiumTopoSorterMixin implements SodiumTopoSorterAccess {
   }
 
   @Override
-  public void portalix$state(State state, boolean crossedPlane) {
-    GFNITrigger = state.planes();
-    directTrigger = state.distance();
+  public void portalix$state(DynamicData source, State state, boolean crossedPlane) {
+    // Sodium may already have switched this mesh to centroid-only sorting on the primary camera.
+    GFNITrigger = state.planes() && quads != null;
+    directTrigger = state.distance() || !GFNITrigger;
     consecutiveTopoSortFailures = state.failures();
     consecutiveTopoSortFailuresNew = state.failures();
-    isDirectTrigger = state.distance() && !crossedPlane;
+    isDirectTrigger = directTrigger && !crossedPlane;
   }
 }

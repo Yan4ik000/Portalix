@@ -1,7 +1,5 @@
 package dev.portalix.client.compat.sodium;
 
-import dev.portalix.client.compat.TerrainIntegration;
-import dev.portalix.client.mixin.compat.sodium.LevelRendererAccessor;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.world.LevelRendererExtension;
 import net.minecraft.client.Minecraft;
@@ -9,13 +7,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.AABB;
 
-public final class SodiumTerrainIntegration implements TerrainIntegration {
-  @Override
-  public void attach(LevelRenderer renderer, LevelRenderer owner) {
-    ((LevelRendererAccessor) renderer)
-        .portalix$renderer(((LevelRendererExtension) owner).sodium$getWorldRenderer());
-  }
-
+public final class SodiumTerrainIntegration implements SodiumTerrainMeshes {
   @Override
   public void restorePrimary() {
     ((SodiumPrimaryView) SodiumWorldRenderer.instance()).portalix$restorePrimary();
@@ -25,7 +17,7 @@ public final class SodiumTerrainIntegration implements TerrainIntegration {
   public void exchangePrimary(LevelRenderer renderer) {
     var world = ((LevelRendererExtension) renderer).sodium$getWorldRenderer();
     if (world != null) ((SodiumPrimaryView) world).portalix$exchangePrimary(renderer);
-    SodiumPortalIndices.exchangePrimary(renderer);
+    SodiumPortalIndices.retarget(renderer);
   }
 
   @Override

@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumTerrainIntegration;
+import dev.portalix.client.compat.sodium.SodiumTerrainMeshes;
 import dev.portalix.client.portal.scene.PortalSceneFrame;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
@@ -42,6 +43,15 @@ abstract class SodiumSceneChunksMixin {
       original.call(camera, viewport, spectator, immediate);
       return;
     }
-    SodiumTerrainIntegration.prepare(camera, () -> original.call(camera, viewport, spectator, immediate));
+    SodiumTerrainIntegration.prepare(camera, () -> {
+      var manager = ((SodiumWorldRendererAccessor) this).portalix$sections();
+      var meshes = (SodiumTerrainMeshes.Access) manager;
+      int before = meshes.portalix$meshRevision();
+      original.call(camera, viewport, spectator, immediate);
+      // Sodium 0.6 builds its draw lists before uploading. The first block in an
+      // empty section needs that section in the list as soon as the entity retires.
+      if (meshes.portalix$meshRevision() != before && manager.needsUpdate())
+        manager.update(camera, viewport, spectator);
+    });
   }
 }

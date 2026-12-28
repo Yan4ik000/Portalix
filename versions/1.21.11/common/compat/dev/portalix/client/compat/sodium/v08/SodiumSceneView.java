@@ -121,10 +121,14 @@ public final class SodiumSceneView {
     return visible.containsKey(section);
   }
 
+  public static boolean meshReady(RenderSection section) {
+    return section.isBuilt() && !section.isDisposed() && section.getPendingUpdate() == 0
+        && section.getRunningJob() == null;
+  }
+
   public boolean meshesReady() {
     for (var section : visible.keySet())
-      if (!section.isBuilt() || section.isDisposed() || section.getPendingUpdate() != 0
-          || section.getRunningJob() != null) return false;
+      if (!meshReady(section)) return false;
     return true;
   }
 

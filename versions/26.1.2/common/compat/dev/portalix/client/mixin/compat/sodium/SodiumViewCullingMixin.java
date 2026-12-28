@@ -72,6 +72,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
   @Shadow private Vector3dc cameraPosition;
   @Unique private final ScopedValue<Boolean> portalix$localDirty = ScopedValue.newInstance();
   @Unique private final ScopedValue<SodiumCullRequest> portalix$cullRequest = ScopedValue.newInstance();
+  @Unique private final SectionTree.NotInTreePredicate portalix$emptySection = this::isSectionEmpty;
   @Unique private boolean portalix$publishedPrimaryGraph;
   @Unique private boolean portalix$publishedPrimaryLists;
   @Unique private float portalix$primaryDistance;
@@ -152,7 +153,9 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
     if (next == null) return;
     boolean primaryDirty = needsGraphUpdate;
     var request = next.request();
-    portalix$withCullRequest(request, () -> schedule.accept(request));
+    // Only a different viewport or a queued request needs a captured camera and distance.
+    if (next.view() == null && request == incoming) schedule.accept(request);
+    else portalix$withCullRequest(request, () -> schedule.accept(request));
     if (next.view() != null) needsGraphUpdate = primaryDirty;
   }
 
@@ -183,7 +186,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
               target =
                   "Lnet/caffeinemc/mods/sodium/client/render/chunk/async/CullTask;cancelIfNotStarted()Z"))
   private boolean portalix$keepQueuedView(CullTask task, Operation<Boolean> original) {
-    return portalix$views.cancelPrimary(task);
+    return portalix$views.cancelPrimary(() -> original.call(task));
   }
 
   @WrapMethod(method = "consumeCullTaskResults")
@@ -204,8 +207,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
   @Unique
   private void portalix$finishCull() {
     pendingTask = null;
-    var storage = ((SodiumTerrainSections) this).portalix$queuedStorage();
-    if (storage != null) storage.portalix$finishRead();
+    ((SodiumTerrainSections) this).portalix$finishRead();
   }
 
   @Override
@@ -252,7 +254,7 @@ abstract class SodiumViewCullingMixin implements SodiumViewCulling {
     if (!tree.isValidFor(viewport, getRenderDistance())
         || bounds.minY < level.getMinY() || bounds.maxY > level.getMaxY()) return false;
     return !tree.isBoxVisible(bounds.minX, bounds.minY, bounds.minZ,
-        bounds.maxX, bounds.maxY, bounds.maxZ, this::isSectionEmpty);
+        bounds.maxX, bounds.maxY, bounds.maxZ, portalix$emptySection);
   }
 
   @Inject(method = "markGraphDirty", at = @At("HEAD"))

@@ -4,10 +4,16 @@ import dev.portalix.client.portal.clip.PortalCullPlane;
 import dev.portalix.client.mixin.compat.sodium.ViewportAccessor;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.render.viewport.frustum.Frustum;
+import net.caffeinemc.mods.sodium.client.render.viewport.frustum.SimpleFrustum;
 import org.joml.FrustumIntersection;
 
 public record SodiumPortalFrustum(
     Frustum delegate, PortalCullPlane exit, SodiumTerrainWindow window, Viewport eye) implements Frustum {
+  public SodiumPortalFrustum(
+      FrustumIntersection delegate, PortalCullPlane exit, SodiumTerrainWindow window, Viewport eye) {
+    this(new SimpleFrustum(delegate), exit, window, eye);
+  }
+
   public static Viewport drawViewport(Viewport culling) {
     var frustum = ((ViewportAccessor) (Object) culling).portalix$frustum();
     return frustum instanceof SodiumPortalFrustum portal && portal.eye != null ? portal.eye : culling;

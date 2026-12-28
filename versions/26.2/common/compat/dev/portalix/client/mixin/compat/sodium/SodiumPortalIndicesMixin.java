@@ -7,6 +7,7 @@ import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumPortalIndices;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
@@ -29,7 +30,7 @@ abstract class SodiumPortalIndicesMixin {
       CallbackInfo ci, @Local(argsOnly = true) ChunkRenderListIterable lists,
       @Local(argsOnly = true) TerrainRenderPass pass, @Local(argsOnly = true) CameraTransform camera,
       @Local(argsOnly = true) boolean indexed) {
-    if (pass.isTranslucent() && indexed && !IrisShaders.shadowPass())
+    if (pass.isTranslucent() && indexed && PortalSceneManager.isPortalView() && !IrisShaders.shadowPass())
       SodiumPortalIndices.prepare(lists, camera);
   }
 
@@ -63,8 +64,8 @@ abstract class SodiumPortalIndicesMixin {
       Operation<Void> original,
       @Local(argsOnly = true) RenderRegion region,
       @Share("sectionIndex") LocalIntRef sectionIndex) {
-    long offset =
-        IrisShaders.shadowPass() ? -1 : SodiumPortalIndices.offset(region, sectionIndex.get());
+    long offset = PortalSceneManager.isPortalView() && !IrisShaders.shadowPass()
+        ? SodiumPortalIndices.offset(region, sectionIndex.get()) : -1;
     if (offset < 0) {
       original.call(batch, data, mask);
       return;

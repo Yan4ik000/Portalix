@@ -22,8 +22,10 @@ abstract class TerrainStagingCapacityMixin {
                   "Lcom/mojang/blaze3d/vertex/StagingBuffer;getWriteBuffer()Ljava/nio/ByteBuffer;"))
   private ByteBuffer portalix$grow(
       StagingBuffer staging, Operation<ByteBuffer> original, ByteBuffer data) {
-    if (staging instanceof TerrainStagingCapacityAccess capacity)
-      capacity.portalix$ensureCapacity(nextWriteOffset + data.remaining());
+    if (staging instanceof TerrainStagingCapacityAccess capacity) {
+      int required = (int) Math.min(Integer.MAX_VALUE, (long) nextWriteOffset + data.remaining());
+      capacity.portalix$ensureCapacity(required);
+    }
     return original.call(staging);
   }
 }

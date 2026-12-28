@@ -1,15 +1,16 @@
 package dev.portalix.client.mixin.terrain.vanilla;
 
-import java.util.List;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.portal.scene.PortalSceneManager;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Position;
+import dev.portalix.client.portal.terrain.SectionTaskCancellation;
+import java.util.List;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection.SectionTask;
 import net.minecraft.client.renderer.chunk.SectionTaskDynamicQueue;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Position;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -35,6 +36,6 @@ abstract class TerrainCompileQueueMixin {
 
   @Inject(method = "poll", at = @At("HEAD"))
   private void portalix$compactCancelled(CallbackInfoReturnable<SectionTask> cir) {
-    tasks.removeIf(task -> ((SectionTaskAccessor) task).portalix$cancelled().get());
+    tasks.removeIf(SectionTaskCancellation::cancelled);
   }
 }

@@ -2,7 +2,7 @@ package dev.portalix.client.portal.terrain;
 
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.mixin.terrain.vanilla.FrustumAccessor;
-import dev.portalix.client.portal.clip.PortalFrustumState;
+import dev.portalix.client.portal.clip.PortalFrustumPlanes;
 import it.unimi.dsi.fastutil.ints.IntArrays;
 import java.util.Arrays;
 import java.util.List;
@@ -78,7 +78,7 @@ public final class PortalInitialTerrainVisibility {
 
     var cull = new Frustum(frustum).offsetToFullyIncludeCameraCube(8);
     var window = new Frustum(cull);
-    ((PortalFrustumState) window).portalix$exitPlane(null);
+    int margin = PortalFrustumPlanes.prepareTraversal(window, center, radius);
     var tree = new Octree(center, radius, height, minBlockY);
     int tail = 0;
     if (cameraY >= 0 && cameraY < height) {
@@ -136,7 +136,7 @@ public final class PortalInitialTerrainVisibility {
         long node = SectionPos.asLong(minX + x, minY + y, minZ + z);
         var section = sections.apply(node);
         mesh = section.getSectionMesh();
-        open = PortalOcclusionOpenings.contains(node);
+        open = incomingDirections[index] == 0 || PortalOcclusionOpenings.contains(node);
         tree.add(section);
       }
       for (var direction : DIRECTIONS) {
@@ -159,7 +159,8 @@ public final class PortalInitialTerrainVisibility {
           int bz = (minZ + nextZ) * 16;
           int intersection =
               ((FrustumAccessor) window)
-                  .portalix$cubeInFrustum(bx, by, bz, bx + 16, by + 16, bz + 16);
+                  .portalix$cubeInFrustum(
+                      bx - margin, by - margin, bz - margin, bx + 16, by + 16, bz + 16);
           states[next] =
               intersection == FrustumIntersection.INSIDE || intersection == FrustumIntersection.INTERSECT
                   ? IN_FRUSTUM
@@ -168,7 +169,7 @@ public final class PortalInitialTerrainVisibility {
         if (states[next] == OUTSIDE_FRUSTUM) continue;
         if (smartCull) {
           if ((pathDirections[index] & 1 << direction.getOpposite().ordinal()) != 0) continue;
-          if (!open && incomingDirections[index] != 0) {
+          if (!open) {
             boolean connected = false;
             for (var source : DIRECTIONS)
               if ((incomingDirections[index] & 1 << source.ordinal()) != 0

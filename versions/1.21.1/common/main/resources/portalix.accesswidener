@@ -8,5 +8,6 @@ accessible method net/minecraft/server/level/ChunkMap isChunkTracked (Lnet/minec
 accessible field net/minecraft/client/gui/components/AbstractSliderButton canChangeValue Z
 accessible method net/minecraft/client/gui/components/AbstractSliderButton setValue (D)V
 accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection$RebuildTask
+accessible method net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection reset ()V
 accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection lastRebuildTask Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection$RebuildTask;
 accessible class net/minecraft/client/renderer/chunk/SectionRenderDispatcher$SectionTaskResult

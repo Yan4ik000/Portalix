@@ -2,6 +2,7 @@ package dev.portalix.client.mixin.terrain;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.portalix.client.compat.PortalTerrainBackend;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.terrain.PortalRenderSections;
 import net.minecraft.client.Minecraft;
@@ -24,6 +25,7 @@ abstract class PortalSectionStorageMixin {
       int maxY,
       RotatingSectionStorage.ValueCreator<T> factory,
       Operation<RotatingSectionStorage<T>> original) {
+    if (!PortalTerrainBackend.usesVanillaChunkEvents()) return original.call(radius, minY, maxY, factory);
     var camera = PortalSceneManager.camera();
     var level = Minecraft.getInstance().level;
 

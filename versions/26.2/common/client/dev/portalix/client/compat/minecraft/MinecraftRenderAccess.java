@@ -4,10 +4,12 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.LightCoordsUtil;
 
 public final class MinecraftRenderAccess {
@@ -49,7 +51,15 @@ public final class MinecraftRenderAccess {
     return RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
   }
 
-  public static boolean hardwareClipping() {
+  public static boolean solidRender(ClientLevel level, BlockPos pos) {
+    return level.getBlockState(pos).isSolidRender();
+  }
+
+  public static boolean openGl() {
     return RenderSystem.getDevice().getDeviceInfo().backendName().equals("OpenGL");
+  }
+
+  public static boolean hardwareClipping() {
+    return openGl();
   }
 }

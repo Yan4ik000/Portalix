@@ -1,6 +1,7 @@
 package dev.portalix.client.compat;
 
 import dev.portalix.client.compat.sodium.SodiumRenderVersions;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -13,12 +14,15 @@ public interface TerrainIntegration {
       ? OptionalRenderServices.require(SectionCollectors.class, "sodium")
       : OptionalRenderServices.load(TerrainIntegration.class, "sodium");
 
-  interface SectionCollectors extends TerrainIntegration {}
+  interface SectionCollectors extends TerrainIntegration {
+    boolean primaryOccluderReady(CameraRenderState camera, BlockPos wall);
+  }
 
   void attach(LevelRenderer renderer, LevelRenderer owner);
   void release(LevelRenderer renderer);
   void restorePrimary();
   void exchangePrimary(LevelRenderer renderer);
+  BooleanSupplier meshCurrent(LevelRenderer renderer, BlockPos pos, boolean placing);
   boolean meshesReady(LevelRenderer renderer, CameraRenderState camera);
   boolean primaryOccludes(CameraRenderState camera, AABB bounds);
   void retarget(LevelRenderer renderer);

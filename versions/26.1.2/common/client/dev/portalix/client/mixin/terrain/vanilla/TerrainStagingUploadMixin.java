@@ -24,6 +24,7 @@ abstract class TerrainStagingUploadMixin implements TerrainStagingCapacityAccess
               value = "INVOKE",
               target = "Lorg/lwjgl/system/MemoryUtil;memAlloc(I)Ljava/nio/ByteBuffer;"))
   private ByteBuffer portalix$initialCapacity(int size, Operation<ByteBuffer> original) {
+    if (!TerrainStagingCapacityAccess.TERRAIN_ALLOCATION.isBound()) return original.call(size);
     portalix$maximum = size;
     return original.call(Math.min(size, 64 * 1024));
   }

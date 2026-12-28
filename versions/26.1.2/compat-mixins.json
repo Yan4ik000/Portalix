@@ -16,9 +16,14 @@
     "compat.iris.IrisExtendedShaderAccessor",
     "compat.iris.IrisSamplerBindingsMixin"
   ],
+  "sodiumCulling": [
+    "compat.sodium.SodiumCameraCullSchedulingMixin"
+  ],
   "sodiumIndices": [
+    "compat.sodium.BufferArenaAccessor",
     "compat.sodium.LegacySodiumRegionBuffersMixin",
     "compat.sodium.SodiumPortalIndicesMixin",
+    "compat.sodium.SodiumShaderSourceMixin",
     "compat.sodium.v08.BufferArenaAccessor",
     "compat.sodium.v08.DynamicTopoDataAccessor",
     "compat.sodium.v08.SodiumInitialSorterMixin",
@@ -40,6 +45,5 @@
     "compat.sodium.v08.GlBufferAccessor"
   ],
   "sodiumCommands": [],
-  "sodiumStaging": [],
   "sodiumExtraction": []
 }

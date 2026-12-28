@@ -19,7 +19,12 @@ abstract class SodiumQueuedSectionsMixin implements SodiumTerrainSections {
   }
 
   @Override
+  public void portalix$finishRead() {
+    renderSections.endSafeReadPhase();
+  }
+
+  @Override
   public SodiumColumnRetirement portalix$queuedStorage() {
-    return (SodiumColumnRetirement) renderSections;
+    return renderSections instanceof SodiumColumnRetirement storage ? storage : null;
   }
 }

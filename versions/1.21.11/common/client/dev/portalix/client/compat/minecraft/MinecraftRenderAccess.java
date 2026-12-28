@@ -6,6 +6,7 @@ import dev.portalix.client.mixin.feature.RenderSetupAccessor;
 import dev.portalix.client.mixin.feature.RenderTypeStateAccessor;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.CloudRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -13,6 +14,7 @@ import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.rendertype.OutputTarget;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 public final class MinecraftRenderAccess {
@@ -64,6 +66,14 @@ public final class MinecraftRenderAccess {
 
   public static boolean zeroToOneDepth() {
     return false;
+  }
+
+  public static boolean solidRender(ClientLevel level, BlockPos pos) {
+    return level.getBlockState(pos).isSolidRender();
+  }
+
+  public static boolean openGl() {
+    return true;
   }
 
   public static boolean hardwareClipping() {

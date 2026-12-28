@@ -36,7 +36,8 @@ public final class SodiumViewSortTask extends ChunkBuilderTask<SodiumViewSortTas
     this.view = view;
     this.sorter = source.getSorter();
     if (sorter instanceof SodiumTopoSorterAccess topology)
-      topology.portalix$state(previousTopology == null ? topology.portalix$state() : previousTopology, crossedPlane);
+      topology.portalix$state(source,
+          previousTopology == null ? topology.portalix$state() : previousTopology, crossedPlane);
   }
 
   public void prioritize(float renderDistance) {

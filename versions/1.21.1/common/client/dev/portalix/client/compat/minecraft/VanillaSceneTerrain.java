@@ -80,10 +80,7 @@ public final class VanillaSceneTerrain {
     if (!area.prepare(revision, camera.getPosition(), window, smartCull)) return;
     var visible = access.portalix$visibleSections();
     visible.clear();
-    var height = area.getLevelHeightAccessor();
-    VISIBILITY.collect(PortalTerrainColumns.current(), camera.getPosition(),
-        smartCull, area.getViewDistance(), height.getSectionsCount(), height.getMinSection(),
-        area.storage(), frustum, visible);
+    VISIBILITY.collect(PortalTerrainColumns.current(), camera.getPosition(), smartCull, area, frustum, visible);
   }
 
   public static boolean occludes(LevelRenderer renderer, PortalCameraRenderState camera, AABB bounds) {

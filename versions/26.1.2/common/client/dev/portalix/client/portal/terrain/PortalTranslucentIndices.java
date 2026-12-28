@@ -2,6 +2,7 @@ package dev.portalix.client.portal.terrain;
 
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.TlsfAllocator;
+import java.lang.invoke.MethodHandles;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -21,6 +22,16 @@ import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
 public final class PortalTranslucentIndices implements AutoCloseable {
+  static {
+    // Loading alone defers class initialization to the first resort. Keep the buffers lazy.
+    try {
+      var lookup = MethodHandles.lookup();
+      for (var type : PortalIndexUpload.class.getNestMembers()) lookup.ensureInitialized(type);
+    } catch (IllegalAccessException e) {
+      throw new ExceptionInInitializerError(e);
+    }
+  }
+
   private final Map<CompiledSectionMesh, Entry> entries = new IdentityHashMap<>();
   private final Set<Entry> pending = new LinkedHashSet<>();
   private PortalIndexUpload buffer;
@@ -64,7 +75,7 @@ public final class PortalTranslucentIndices implements AutoCloseable {
       if (!entry.pending.isDone()) continue;
       var sorted = entry.pending.join();
       if (sorted != entry.sorted && sorted.indices().length != 0) {
-        if (buffer == null) buffer = new PortalIndexUpload();
+        if (buffer == null) buffer = TerrainStagingCapacityAccess.allocate(PortalIndexUpload::new);
         byte[] bytes = sorted.indices();
         var data = MemoryUtil.memAlloc(bytes.length);
         try {

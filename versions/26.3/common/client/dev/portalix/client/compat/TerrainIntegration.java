@@ -1,9 +1,9 @@
 package dev.portalix.client.compat;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 
 public interface TerrainIntegration {
@@ -13,6 +13,7 @@ public interface TerrainIntegration {
   void release(LevelRenderer renderer);
   void restorePrimary();
   void exchangePrimary(LevelRenderer renderer);
+  BooleanSupplier meshCurrent(LevelRenderer renderer, BlockPos pos, boolean placing);
   boolean meshesReady(LevelRenderer renderer, CameraRenderState camera);
   static boolean usesOcclusionCulling(CameraRenderState camera) {
     return camera.smartCull;
@@ -21,5 +22,5 @@ public interface TerrainIntegration {
   boolean primaryOccludes(CameraRenderState camera, AABB bounds);
   void retarget(LevelRenderer renderer);
   void invalidateOcclusion(LevelRenderer renderer);
-  void visitTerrainPipelines(LevelRenderer renderer, Consumer<RenderPipeline> visitor);
+  void visitTerrainPipelines(LevelRenderer renderer, TerrainPipelineVisitor visitor);
 }

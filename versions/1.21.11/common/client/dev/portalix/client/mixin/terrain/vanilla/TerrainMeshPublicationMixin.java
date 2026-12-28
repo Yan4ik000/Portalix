@@ -2,7 +2,6 @@ package dev.portalix.client.mixin.terrain.vanilla;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import dev.portalix.client.compat.PortalTerrainBackend;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
@@ -15,7 +14,7 @@ abstract class TerrainMeshPublicationMixin {
       "Lnet/minecraft/client/renderer/LevelRenderer;addRecentlyCompiledSection(Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;)V"))
   private void portalix$notifyViews(LevelRenderer renderer, SectionRenderDispatcher.RenderSection section,
       Operation<Void> original) {
-    if (PortalTerrainBackend.usesVanillaChunkEvents()) PortalSceneManager.terrainChanged(section);
-    else original.call(renderer, section);
+    original.call(renderer, section);
+    PortalSceneManager.terrainChanged(section);
   }
 }

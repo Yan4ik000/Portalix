@@ -1,18 +1,16 @@
 package dev.portalix.client.mixin.compat.sodium;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumRegionBuffers;
 import dev.portalix.client.compat.sodium.SodiumDynamicSections;
 import dev.portalix.client.compat.sodium.SodiumPortalIndices;
+import dev.portalix.client.compat.sodium.SodiumRegionDraws;
 import dev.portalix.client.compat.sodium.SodiumRegionViews;
 import dev.portalix.client.portal.scene.PortalSceneManager;
 import java.util.Arrays;
-import java.util.IdentityHashMap;
 import java.util.Map;
 import net.caffeinemc.mods.sodium.client.gl.device.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.gl.device.RenderDevice;
-import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
@@ -36,7 +34,8 @@ abstract class SodiumRegionViewsMixin implements SodiumRegionViews, SodiumDynami
   @Shadow @Final private Map<TerrainRenderPass, SectionRenderDataStorage> sectionRenderData;
   @Shadow private RenderRegion.DeviceResources resources;
   @Shadow private int sectionCount;
-  @Unique private final Map<LevelRenderer, View> portalix$views = new IdentityHashMap<>();
+  @Unique private final SodiumRegionDraws<MultiDrawBatch> portalix$views = new SodiumRegionDraws<>(
+      (RenderRegion) (Object) this, MultiDrawBatch::new, MultiDrawBatch::clear, MultiDrawBatch::delete);
   @Unique private final long[] portalix$dynamic = new long[RenderRegion.REGION_SIZE / Long.SIZE];
 
   @Override
@@ -92,81 +91,51 @@ abstract class SodiumRegionViewsMixin implements SodiumRegionViews, SodiumDynami
     else portalix$dynamic[word] &= ~bit;
   }
 
-  @Unique
-  private static boolean portalix$isPortalView() {
-    return PortalSceneManager.isPortalView() && !IrisShaders.shadowPass();
-  }
-
-  @Unique
-  private View portalix$view() {
-    return portalix$views.computeIfAbsent(
-        Minecraft.getInstance().levelRenderer, ignored -> new View((RenderRegion) (Object) this));
-  }
-
   @ModifyReturnValue(method = "getRenderList", at = @At("RETURN"))
   private ChunkRenderList portalix$list(ChunkRenderList original) {
-    return portalix$isPortalView() ? portalix$view().list : original;
+    return PortalSceneManager.isPortalView() ? portalix$views.list(Minecraft.getInstance().levelRenderer) : original;
   }
 
   @Inject(method = "getCachedBatch", at = @At("HEAD"), cancellable = true)
   private void portalix$batch(TerrainRenderPass pass, CallbackInfoReturnable<MultiDrawBatch> cir) {
-    if (portalix$isPortalView())
-      cir.setReturnValue(
-          portalix$view()
-              .batches
-              .computeIfAbsent(
-                  pass,
-                  ignored ->
-                      new MultiDrawBatch(
-                          ModelQuadFacing.COUNT * RenderRegion.REGION_SIZE + 1)));
+    if (PortalSceneManager.isPortalView())
+      cir.setReturnValue(portalix$views.batch(Minecraft.getInstance().levelRenderer, pass));
   }
 
   @Inject(method = "clearAllCachedBatches", at = @At("HEAD"))
   private void portalix$geometryChanged(CallbackInfo ci) {
-    for (var view : portalix$views.values()) view.batches.values().forEach(MultiDrawBatch::clear);
+    portalix$views.invalidateAll();
   }
 
   @Inject(method = "clearCachedBatchFor", at = @At("HEAD"))
   private void portalix$passChanged(TerrainRenderPass pass, CallbackInfo ci) {
-    for (var view : portalix$views.values()) {
-      var batch = view.batches.get(pass);
+    portalix$views.invalidateAll(pass);
+  }
+
+  @Override
+  public void portalix$invalidateView() {
+    if (PortalSceneManager.isPortalView()) portalix$views.invalidateView(Minecraft.getInstance().levelRenderer);
+    else cachedBatches.values().forEach(MultiDrawBatch::clear);
+  }
+
+  @Override
+  public void portalix$invalidateView(TerrainRenderPass pass) {
+    if (PortalSceneManager.isPortalView()) {
+      portalix$views.invalidateView(Minecraft.getInstance().levelRenderer, pass);
+    } else {
+      var batch = cachedBatches.get(pass);
       if (batch != null) batch.clear();
     }
   }
 
   @Override
-  public void portalix$invalidateView() {
-    var batches = portalix$isPortalView() ? portalix$view().batches : cachedBatches;
-    batches.values().forEach(MultiDrawBatch::clear);
-  }
-
-  @Override
-  public void portalix$invalidateView(TerrainRenderPass pass) {
-    var batches = portalix$isPortalView() ? portalix$view().batches : cachedBatches;
-    var batch = batches.get(pass);
-    if (batch != null) batch.clear();
-  }
-
-  @Override
   public void portalix$releaseView(LevelRenderer renderer) {
-    var view = portalix$views.remove(renderer);
-    if (view != null) view.batches.values().forEach(MultiDrawBatch::delete);
+    portalix$views.release(renderer);
   }
 
   @Inject(method = "delete", at = @At("HEAD"))
   private void portalix$delete(CallbackInfo ci) {
     Arrays.fill(portalix$dynamic, 0);
-    for (var view : portalix$views.values()) view.batches.values().forEach(MultiDrawBatch::delete);
-    portalix$views.clear();
-  }
-
-  @Unique
-  private static final class View {
-    final ChunkRenderList list;
-    final Map<TerrainRenderPass, MultiDrawBatch> batches = new IdentityHashMap<>();
-
-    View(RenderRegion region) {
-      list = new ChunkRenderList(region);
-    }
+    portalix$views.close();
   }
 }

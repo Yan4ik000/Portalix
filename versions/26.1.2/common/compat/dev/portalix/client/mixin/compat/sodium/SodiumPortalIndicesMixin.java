@@ -11,6 +11,7 @@ import com.mojang.blaze3d.textures.GpuSampler;
 import dev.portalix.client.compat.iris.IrisShaders;
 import dev.portalix.client.compat.sodium.SodiumPortalIndices;
 import dev.portalix.client.portal.clip.PortalClipping;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.caffeinemc.mods.sodium.client.gl.buffer.GlTexelBuffer;
 import net.caffeinemc.mods.sodium.client.gl.device.CommandList;
 import net.caffeinemc.mods.sodium.client.gl.device.MultiDrawBatch;
@@ -44,7 +45,7 @@ abstract class SodiumPortalIndicesMixin {
       GpuBufferSlice uniform,
       GlTexelBuffer times,
       Operation<Void> original) {
-    if (pass.isTranslucent() && indexed && !IrisShaders.shadowPass())
+    if (pass.isTranslucent() && indexed && PortalSceneManager.isPortalView() && !IrisShaders.shadowPass())
       SodiumPortalIndices.prepare(commands, lists, camera);
     boolean clip0 = GL33C.glIsEnabled(GL33C.GL_CLIP_DISTANCE0);
     boolean clip1 = GL33C.glIsEnabled(GL33C.GL_CLIP_DISTANCE1);
@@ -92,8 +93,8 @@ abstract class SodiumPortalIndicesMixin {
       Operation<Void> original,
       @Local(argsOnly = true) RenderRegion region,
       @Share("sectionIndex") LocalIntRef sectionIndex) {
-    long offset =
-        IrisShaders.shadowPass() ? -1 : SodiumPortalIndices.offset(region, sectionIndex.get());
+    long offset = PortalSceneManager.isPortalView() && !IrisShaders.shadowPass()
+        ? SodiumPortalIndices.offset(region, sectionIndex.get()) : -1;
     if (offset < 0) {
       original.call(batch, data, mask);
       return;

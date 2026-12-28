@@ -49,6 +49,7 @@ import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -420,13 +421,20 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
   }
 
   @Override
+  public boolean portalix$primaryOccluderReady(SodiumViewCamera camera, BlockPos wall) {
+    if (needsGraphUpdate || !portalix$atCamera(camera)) return false;
+    // The collector can leave distant sections pending even after the wall was uploaded.
+    var section = sectionByPosition.get(SectionPos.asLong(wall));
+    return section != null && section.getLastVisibleFrame() == lastUpdatedFrame && SodiumSceneView.meshReady(section);
+  }
+
+  @Override
   public boolean portalix$meshesReady(LevelRenderer renderer, SodiumViewCamera camera) {
     var view = portalix$views.get(renderer);
     if (view != null) return view.matches(camera, portalix$revision) && view.meshesReady();
     if (PortalSceneManager.isPortalView() || needsGraphUpdate || !portalix$atCamera(camera)) return false;
     for (var section : sectionByPosition.values()) {
-      if (section.getLastVisibleFrame() == lastUpdatedFrame
-          && (!section.isBuilt() || section.getPendingUpdate() != 0 || section.getRunningJob() != null)) return false;
+      if (section.getLastVisibleFrame() == lastUpdatedFrame && !SodiumSceneView.meshReady(section)) return false;
     }
     return true;
   }

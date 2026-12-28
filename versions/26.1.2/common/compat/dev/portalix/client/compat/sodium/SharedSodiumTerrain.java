@@ -2,7 +2,9 @@ package dev.portalix.client.compat.sodium;
 
 import dev.portalix.compat.java.ScopedValue;
 import it.unimi.dsi.fastutil.longs.LongCollection;
+import java.util.function.Consumer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
+import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTracker;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Camera;
@@ -17,7 +19,8 @@ public interface SharedSodiumTerrain {
         && RELEASED_CHUNKS.get().contains(ChunkPos.pack(section.getChunkX(), section.getChunkZ()));
   }
 
-  void portalix$unloadChunks(LongCollection chunks);
+  void portalix$unloadChunks(LongCollection chunks, ChunkTracker.ChunkEventHandler unload,
+      Consumer<ChunkTracker.ChunkEventHandler> dispatch);
 
   void portalix$portalView(Camera camera, Viewport viewport, FogParameters fog, boolean culling);
 

@@ -5,7 +5,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.compat.sodium.ColumnSectionMap;
 import dev.portalix.client.compat.sodium.SodiumColumnRetirement;
 import dev.portalix.client.portal.scene.PortalSceneManager;
+import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMap;
+import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
@@ -35,16 +37,9 @@ abstract class SodiumSectionStorageMixin implements SodiumColumnRetirement {
   @Unique private boolean portalix$removingColumns;
   @Unique private final LongSet portalix$removedColumns = new LongOpenHashSet();
 
-  @Shadow public abstract void endSafeReadPhase();
-
-  @Override
-  public void portalix$finishRead() {
-    endSafeReadPhase();
-  }
-
   @Override
   public void portalix$beginColumns() {
-    portalix$removingColumns = true;
+    portalix$removingColumns = sections instanceof ColumnSectionMap<?> && queuedPuts instanceof ColumnSectionMap<?>;
   }
 
   @Override
@@ -65,15 +60,17 @@ abstract class SodiumSectionStorageMixin implements SodiumColumnRetirement {
       method = "getConsistent",
       at = @At(value = "INVOKE", target = "Lit/unimi/dsi/fastutil/longs/LongSet;contains(J)Z"))
   private boolean portalix$columnAbsent(LongSet removals, long key, Operation<Boolean> original) {
-    return portalix$removedColumns.contains(key & -ColumnSectionMap.HEIGHT)
+    return (!portalix$removedColumns.isEmpty() && portalix$removedColumns.contains(key & -ColumnSectionMap.HEIGHT))
         || original.call(removals, key);
   }
 
   @Inject(method = "<init>", at = @At("TAIL"))
   private void portalix$initialCapacity(CallbackInfo ci) {
+    if (!PortalSceneManager.isPortalView() && !PortalFrameTerrainBudget.hasRemoteWork()) return;
+    if (sections.getClass() != Long2ReferenceOpenHashMap.class || queuedPuts.getClass() != Long2ReferenceOpenHashMap.class
+        || !sections.isEmpty() || !queuedPuts.isEmpty()) return;
     sections = new ColumnSectionMap<>();
     queuedPuts = new ColumnSectionMap<>();
-    if (!PortalSceneManager.isPortalView()) return;
     var level = Minecraft.getInstance().level;
     int height = level.getMaxSectionY() - level.getMinSectionY() + 1;
     int diameter = 2 * Minecraft.getInstance().options.getEffectiveRenderDistance() + 3;
@@ -86,6 +83,7 @@ abstract class SodiumSectionStorageMixin implements SodiumColumnRetirement {
 
   @Inject(method = "endSafeReadPhase", at = @At("HEAD"), cancellable = true)
   private void portalix$publishColumns(CallbackInfo ci) {
+    if (!(sections instanceof ColumnSectionMap<?>) || !(queuedPuts instanceof ColumnSectionMap<?>)) return;
     if (isQueueing && (!portalix$removedColumns.isEmpty() || !queuedRemovals.isEmpty()
         || !queuedPuts.isEmpty())) {
       var current = (ColumnSectionMap<RenderSection>) sections;

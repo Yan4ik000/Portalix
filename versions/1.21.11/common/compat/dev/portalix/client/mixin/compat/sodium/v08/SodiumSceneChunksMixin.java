@@ -24,6 +24,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 import org.joml.Vector3d;
 import org.joml.Vector4f;
@@ -56,14 +57,14 @@ abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
   @Inject(method = "processChunkEvents", at = @At("HEAD"), cancellable = true)
   private void portalix$eventsOnce(CallbackInfo callback) {
     long frame = PortalFrameTerrainBudget.frame();
-    if (portalix$chunkEventsFrame == frame) callback.cancel();
+    if (portalix$chunkEventsFrame == frame && portalix$multipleViews()) callback.cancel();
     else portalix$chunkEventsFrame = frame;
   }
 
   @WrapMethod(method = "setupTerrain")
   private void portalix$prepareShadow(Camera camera, Viewport viewport, FogParameters fog,
       boolean spectator, boolean immediate, @Coerce Object matrices, Operation<Void> original) {
-    if (IrisShaders.shadowPass()) {
+    if (IrisShaders.shadowPass() && portalix$multipleViews()) {
       processChunkEvents();
       // Sodium uses the same position for graph invalidation and translucent sorting.
       // Keep shadow-to-shadow motion for culling without moving the primary sort origin.
@@ -78,14 +79,19 @@ abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
       }
     } else {
       original.call(camera, viewport, fog, spectator, immediate, matrices);
-      if (!PortalSceneManager.isPortalView()) portalix$primaryFog = lastFogParameters;
+      if (!PortalSceneManager.isPortalView() && !IrisShaders.shadowPass()) portalix$primaryFog = lastFogParameters;
     }
   }
 
   @WrapWithCondition(method = "setupTerrain", at = @At(value = "INVOKE", target =
       "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSectionManager;processGFNIMovement(Lnet/caffeinemc/mods/sodium/client/render/chunk/translucent_sorting/trigger/CameraMovement;)V"))
   private boolean portalix$sortPrimaryMovement(RenderSectionManager manager, CameraMovement movement) {
-    return !IrisShaders.shadowPass();
+    return !IrisShaders.shadowPass() || !portalix$multipleViews();
+  }
+
+  @Unique
+  private static boolean portalix$multipleViews() {
+    return PortalSceneManager.isPortalView() || PortalFrameTerrainBudget.hasRemoteWork();
   }
 
   @Inject(method = "setupTerrain", at = @At("HEAD"), cancellable = true)
@@ -141,6 +147,12 @@ abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
     if (renderSectionManager != null) {
       ((SharedSodiumTerrain) renderSectionManager).portalix$exchangePrimary(renderer);
     }
+  }
+
+  @Override
+  public boolean portalix$primaryOccluderReady(SodiumViewCamera camera, BlockPos wall) {
+    return renderSectionManager != null
+        && ((SharedSodiumTerrain) renderSectionManager).portalix$primaryOccluderReady(camera, wall);
   }
 
   @Override

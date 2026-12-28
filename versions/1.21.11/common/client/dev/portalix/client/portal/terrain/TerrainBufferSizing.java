@@ -12,8 +12,10 @@ public final class TerrainBufferSizing {
     return (aligned + interval - 1) / interval * interval;
   }
 
-  public static long nextHeap(long maximum, long previous, long pending) {
-    long demand = Math.max(pending, previous * 2);
+  public static long nextHeap(long maximum, long live, long pending) {
+    // Replacing a mesh can retire a whole heap. Grow with resident geometry so repeated
+    // rebuilds of the same section do not keep doubling the next allocation.
+    long demand = Math.max(pending, live);
     if (demand >= maximum) return maximum;
     return Math.min(maximum, demand <= 1 ? 1 : Long.highestOneBit(demand - 1) << 1);
   }

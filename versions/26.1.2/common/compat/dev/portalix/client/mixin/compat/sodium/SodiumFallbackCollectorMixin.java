@@ -38,6 +38,8 @@ abstract class SodiumFallbackCollectorMixin {
           "Lnet/caffeinemc/mods/sodium/client/render/chunk/storage/SectionStorage;getCurrent(III)Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;"))
   private RenderSection portalix$regionSection(
       SectionStorage sections, int x, int y, int z, Operation<RenderSection> original) {
+    if (!PortalSceneManager.isPortalView() && !PortalSceneManager.limitedTerrain())
+      return original.call(sections, x, y, z);
     // When collecting draws the preceding visit has already looked up the region.
     var lists = renderListCollector.getUnsortedRenderLists();
     var region = lists.isEmpty() ? null : lists.getLast().getRegion();

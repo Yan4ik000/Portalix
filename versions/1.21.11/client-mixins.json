@@ -32,6 +32,9 @@
     "feature.PortalRenderLifecycleMixin",
     "feature.RenderSetupAccessor"
   ],
+  "terrain.vanilla.TerrainCompileQueueMixin": [
+    "terrain.vanilla.SectionTaskAccessor"
+  ],
   "terrain.PortalSectionStorageMixin": [
     "terrain.vanilla.TerrainViewCenterMixin"
   ]

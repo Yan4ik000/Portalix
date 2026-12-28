@@ -68,6 +68,7 @@ abstract class TerrainMeshPublicationMixin {
       "Lnet/minecraft/client/renderer/LevelRenderer;addRecentlyCompiledSection(Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;)V"))
   private void portalix$notifyViews(net.minecraft.client.renderer.LevelRenderer renderer,
       SectionRenderDispatcher.RenderSection section, Operation<Void> original) {
+    original.call(renderer, section);
     PortalSceneManager.terrainChanged(section);
   }
 

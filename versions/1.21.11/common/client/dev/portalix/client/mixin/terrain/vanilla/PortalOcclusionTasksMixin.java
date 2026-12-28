@@ -10,6 +10,7 @@ import dev.portalix.client.portal.terrain.PortalGraphColumns;
 import dev.portalix.client.portal.terrain.PortalOcclusionContext;
 import dev.portalix.client.portal.terrain.PortalTerrainViewArea;
 import dev.portalix.client.portal.terrain.SharedOcclusionExecutor;
+import dev.portalix.compat.minecraft.ChunkPositions;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
@@ -42,7 +43,7 @@ abstract class PortalOcclusionTasksMixin {
   @Inject(method = "addNeighbors", at = @At("TAIL"))
   private void portalix$queueLoadedColumn(GraphEvents events, ChunkPos pos, CallbackInfo ci) {
     // Vanilla sends these events to both the published and the pending graph.
-    events.chunksWhichReceivedNeighbors().add(pos.toLong());
+    events.chunksWhichReceivedNeighbors().add(ChunkPositions.pack(pos));
   }
 
   @Inject(method = "queueSectionsWithNewNeighbors", at = @At("HEAD"))
@@ -101,10 +102,12 @@ abstract class PortalOcclusionTasksMixin {
     if (height instanceof ClientLevel level && Minecraft.getInstance().levelRenderer.getSectionOcclusionGraph() == (Object) this)
       ((MinecraftPortalChunks.Access) level.getChunkSource()).portalix$chunks().readyToRender(pos);
     boolean outsideHeight = center.y() < height.getMinSectionY() || center.y() > height.getMaxSectionY();
+    int x = ChunkPositions.x(pos);
+    int z = ChunkPositions.z(pos);
     // A new seed can be disconnected from every parent already in the graph.
-    if ((center.x() == pos.x && center.z() == pos.z) || (outsideHeight
+    if ((center.x() == x && center.z() == z) || (outsideHeight
         && ChunkTrackingView.isInViewDistance(
-            center.x(), center.z(), viewArea.getViewDistance(), pos.x, pos.z))) invalidate();
+            center.x(), center.z(), viewArea.getViewDistance(), x, z))) invalidate();
   }
 
   @WrapOperation(method = "scheduleFullUpdate", at = @At(value = "INVOKE", target =

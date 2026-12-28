@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Consumer;
+import net.caffeinemc.mods.sodium.client.render.chunk.ChunkUpdateTypes;
 import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
@@ -33,6 +34,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobC
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobResult;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.DeferredTaskList;
 import net.caffeinemc.mods.sodium.client.render.chunk.lists.SortedRenderLists;
+import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTracker;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.GraphDirection;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.SectionTree;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
@@ -87,11 +89,9 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
 
   @Unique private final PriorityQueue<SodiumViewSortTask> portalix$sorts = new PriorityQueue<>();
 
-  @Shadow
-  public abstract void onChunkRemoved(int x, int z);
-
   @Override
-  public void portalix$unloadChunks(LongCollection chunks) {
+  public void portalix$unloadChunks(LongCollection chunks, ChunkTracker.ChunkEventHandler unload,
+      Consumer<ChunkTracker.ChunkEventHandler> dispatch) {
     var columns = new Long2LongOpenHashMap();
     for (long chunk : chunks) {
       int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
@@ -112,27 +112,23 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
           ((SodiumRegionViews) region).portalix$removeGeometry(entry.getLongValue());
       }
     }
-    // Sodium still owns section lifetime and neighbour links. Only the region's GPU data
-    // and portal indices have already been released as a batch.
+    // Keep Sodium's dispatch order and callbacks. Its unload queue is only valid until the
+    // last removal callback returns, before it starts processing additions.
     ScopedValue.where(SharedSodiumTerrain.RELEASED_CHUNKS, chunks)
-        .run(() -> portalix$removeColumns(chunks));
+        .run(() -> dispatch.accept((x, z) -> portalix$removeColumn(x, z, chunks, unload)));
   }
 
   @Unique
-  private void portalix$removeColumns(LongCollection chunks) {
+  private void portalix$removeColumn(int x, int z, LongCollection chunks, ChunkTracker.ChunkEventHandler unload) {
     var storage = ((SodiumTerrainSections) this).portalix$queuedStorage();
     if (storage != null) storage.portalix$beginColumns();
     try {
-      for (long chunk : chunks) {
-        int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
-        int retained = 0;
-        for (int direction = GraphDirection.NORTH; direction < GraphDirection.COUNT; direction++)
-          if (!chunks.contains(
-              ChunkPos.pack(x + GraphDirection.x(direction), z + GraphDirection.z(direction))))
-            retained |= 1 << direction;
-        portalix$retainedDirections = retained;
-        onChunkRemoved(x, z);
-      }
+      int retained = 0;
+      for (int direction = GraphDirection.NORTH; direction < GraphDirection.COUNT; direction++)
+        if (!chunks.contains(ChunkPos.pack(x + GraphDirection.x(direction), z + GraphDirection.z(direction))))
+          retained |= 1 << direction;
+      portalix$retainedDirections = retained;
+      unload.apply(x, z);
     } finally {
       if (storage != null) storage.portalix$endColumns();
       portalix$retainedDirections = -1;
@@ -196,9 +192,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
     portalix$sorts.removeIf(
         task -> {
           if (task.cancelled()) return true;
-          if (task.getRenderSection().isDisposed()
-              || task.view != Minecraft.getInstance().levelRenderer
-                  && !PortalSceneManager.isActiveView(task.view)) {
+          if (task.getRenderSection().isDisposed() || !PortalSceneManager.isActiveView(task.view)) {
             task.result().cancel(false);
             return true;
           }
@@ -217,7 +211,9 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
   private void portalix$nearestWork(
       ChunkJobCollector collector, UploadResourceBudget budget, CallbackInfo ci) {
     var views = ((SodiumViewCulling) this).portalix$cullingState();
-    Vector3dc primary = cameraPosition;
+    if (!PortalFrameTerrainBudget.hasRemoteWork() && !views.hasViewQueues() && portalix$sorts.isEmpty()) return;
+    Vector3dc current = cameraPosition;
+    Vector3dc primary = views.primaryCamera(current);
     long now = System.nanoTime();
     boolean immediate = budget == UnlimitedResourceBudget.INSTANCE;
     try {
@@ -255,7 +251,10 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
         if (section == null) {
           PortalFrameTerrainBudget.claim(owner).skipped();
         } else {
-          cameraPosition = position;
+          // A portal queue can also contain a native sort. Its result belongs to the primary camera.
+          int pending = section.getPendingUpdate();
+          cameraPosition = ChunkUpdateTypes.isInitialBuild(pending) || ChunkUpdateTypes.isRebuild(pending)
+              ? position : primary;
           long start = System.nanoTime();
           try {
             submitSectionTask(collector, section, budget);
@@ -265,7 +264,7 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
         }
       }
     } finally {
-      cameraPosition = primary;
+      cameraPosition = current;
     }
     ci.cancel();
   }
@@ -302,7 +301,8 @@ abstract class SodiumSharedTerrainMixin implements SharedSodiumTerrain {
       index = 0)
   private Consumer<ChunkJobResult<? extends BuilderTaskOutput>> portalix$urgentCollector(
       Consumer<ChunkJobResult<? extends BuilderTaskOutput>> original) {
-    return portalix$urgentResults::add;
+    return PortalFrameTerrainBudget.hasRemoteWork() || PortalSceneManager.limitedTerrain()
+        ? portalix$urgentResults::add : original;
   }
 
   @WrapOperation(

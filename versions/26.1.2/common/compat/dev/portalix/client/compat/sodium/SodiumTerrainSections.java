@@ -6,6 +6,8 @@ import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionFlags;
 public interface SodiumTerrainSections {
   RenderSection portalix$section(long position);
 
+  default void portalix$finishRead() {}
+
   default SodiumColumnRetirement portalix$queuedStorage() {
     return null;
   }

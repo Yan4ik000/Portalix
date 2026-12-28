@@ -1,7 +1,6 @@
 package dev.portalix.client.compat.sodium;
 
 import dev.portalix.client.compat.PortalTerrainBackend;
-import dev.portalix.client.compat.TerrainIntegration;
 import dev.portalix.client.mixin.compat.sodium.LevelRendererAccessor;
 import dev.portalix.client.portal.clip.PortalCullPlane;
 import dev.portalix.client.portal.clip.PortalFrustumState;
@@ -21,19 +20,27 @@ import net.caffeinemc.mods.sodium.client.world.LevelRendererExtension;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
-public final class SodiumTerrainIntegration implements TerrainIntegration {
+public final class SodiumTerrainIntegration implements SodiumTerrainMeshes {
   private static final Map<LevelRenderer, View> views = new IdentityHashMap<>();
   private static View collecting;
   private static LevelRenderer prepared;
   private static SodiumVisibility recording;
   private static boolean cached;
   private static int traversalFrame;
+
+  static {
+    // The spawn view may have no translucent sections when it is first rendered.
+    SodiumVisibility.class.getNestMembers();
+    SodiumPortalIndices.class.getNestMembers();
+    if (!SodiumRenderVersions.SECTION_COLLECTORS) SodiumLegacyIndices.class.getNestMembers();
+  }
 
   private static final class View {
     final SodiumVisibility traversal = new SodiumVisibility();
@@ -54,11 +61,14 @@ public final class SodiumTerrainIntegration implements TerrainIntegration {
     }
 
     boolean matches(PortalCameraRenderState camera) {
+      return readyAt(camera) && matrix.equals(((PortalFrustumState) camera.cullFrustum).portalix$cullingMatrix());
+    }
+
+    boolean readyAt(PortalCameraRenderState camera) {
       if (!ready || visible.isEmpty() || !camera.pos.equals(eye) || camera.cullFrustum == null) return false;
       var frustum = (PortalFrustumState) camera.cullFrustum;
       return Objects.equals(window, frustum.portalix$terrainWindow())
-          && Objects.equals(exit, frustum.portalix$exitPlane())
-          && matrix.equals(frustum.portalix$cullingMatrix());
+          && Objects.equals(exit, frustum.portalix$exitPlane());
     }
   }
 
@@ -180,13 +190,6 @@ public final class SodiumTerrainIntegration implements TerrainIntegration {
   }
 
   @Override
-  public void attach(LevelRenderer renderer, LevelRenderer owner) {
-    // All views share the tracker, worker pool, uploaded region buffers and update queue.
-    ((LevelRendererAccessor) renderer)
-        .portalix$renderer(((LevelRendererExtension) owner).sodium$getWorldRenderer());
-  }
-
-  @Override
   public void restorePrimary() {
     if (prepared != Minecraft.getInstance().levelRenderer) SodiumWorldRenderer.instance().scheduleTerrainUpdate();
   }
@@ -209,6 +212,15 @@ public final class SodiumTerrainIntegration implements TerrainIntegration {
   public boolean meshesReady(LevelRenderer renderer, PortalCameraRenderState camera) {
     var view = views.get(renderer);
     return view != null && view.matches(camera) && !PortalSceneManager.hasPendingTerrainChanges();
+  }
+
+  @Override
+  public boolean primaryOccluderReady(PortalCameraRenderState camera, BlockPos wall) {
+    var view = views.get(Minecraft.getInstance().levelRenderer);
+    // Camera roll can keep settling between frames. For a known wall we can test the
+    // current frustum directly, without reusing the previous frustum's negative results.
+    return view != null && view.readyAt(camera) && view.visible.contains(SectionPos.asLong(wall))
+        && camera.cullFrustum.isVisible(new AABB(wall)) && !PortalSceneManager.hasPendingTerrainChanges();
   }
 
   @Override

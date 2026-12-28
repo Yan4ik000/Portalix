@@ -64,7 +64,7 @@ abstract class TerrainPortalVisibilityMixin {
   @Inject(method = "addRecentlyCompiledSection", at = @At("HEAD"), cancellable = true)
   private void portalix$compiled(RenderSection section, CallbackInfo ci) {
     PortalSceneManager.terrainChanged(section);
-    ci.cancel();
+    if (((LevelRendererAccessor) this).portalix$viewArea() instanceof PortalTerrainViewArea) ci.cancel();
   }
 
   @Inject(method = "onChunkLoaded", at = @At("HEAD"), cancellable = true)

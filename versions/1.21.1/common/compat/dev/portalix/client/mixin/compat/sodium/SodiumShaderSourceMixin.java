@@ -1,5 +1,6 @@
 package dev.portalix.client.mixin.compat.sodium;
 
+import dev.portalix.client.compat.minecraft.MinecraftShaderAbi;
 import dev.portalix.client.compat.sodium.SodiumShaderAbi;
 import net.caffeinemc.mods.sodium.client.gl.shader.GlShader;
 import net.minecraft.resources.ResourceLocation;
@@ -18,11 +19,6 @@ abstract class SodiumShaderSourceMixin {
       "Lnet/caffeinemc/mods/sodium/client/gl/shader/ShaderWorkarounds;safeShaderSource(ILjava/lang/CharSequence;)V"),
       index = 1)
   private CharSequence portalix$clipShader(CharSequence source) {
-    if (!name.getNamespace().equals("sodium")) return source;
-    return switch (name.getPath()) {
-      case "blocks/block_layer_opaque.vsh" -> SodiumShaderAbi.clipLegacy(name, source.toString(), true);
-      case "blocks/block_layer_opaque.fsh" -> SodiumShaderAbi.clipLegacy(name, source.toString(), false);
-      default -> source;
-    };
+    return SodiumShaderAbi.clipLegacy(new MinecraftShaderAbi(name), source);
   }
 }

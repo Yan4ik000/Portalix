@@ -12,9 +12,8 @@ import com.mojang.renderpearl.backend.api.SpvModule;
 import com.mojang.renderpearl.frontend.shaders.GlslCompiler;
 import com.mojang.renderpearl.frontend.shaders.PipelineBuilder;
 import com.mojang.renderpearl.util.ShaderCompileException;
-import dev.portalix.client.compat.sodium.SodiumShaderAbi;
 import dev.portalix.client.portal.clip.PortalClipShaderInterfaces;
-import dev.portalix.client.portal.clip.PortalClipShaders;
+import dev.portalix.client.portal.clip.PortalShaderCompiler;
 import net.minecraft.client.renderer.ShaderDefines;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -31,19 +30,8 @@ abstract class PortalClipShaderMixin {
       GlslCompiler compiler, String name, String source, ShaderType type, ShaderDefines defines,
       ShaderSource shaders, Operation<SpvModule> original, @Local(argsOnly = true) RenderPipeline pipeline,
       @Share("portalixVaryingStart") LocalRef<Integer> varyingStart) throws ShaderCompileException {
-    var shader = pipeline.getShaders().get(type);
-    if (defines.flags().contains("PORTALIX_CLIP")) {
-      boolean hardwareClipping = PortalClipShaders.hardwareClipping();
-      Integer location = varyingStart.get();
-      if (location == null) {
-        location = portalix$interfaces.firstLocation(compiler, shaders, pipeline, defines, type, source,
-            hardwareClipping);
-        varyingStart.set(location);
-      }
-      source = PortalClipShaders.shader(shader, source, type == ShaderType.VERTEX, hardwareClipping, location);
-    } else if (type == ShaderType.VERTEX && SodiumShaderAbi.terrain(shader)) {
-      source = PortalClipShaders.shader(shader, source, true, PortalClipShaders.hardwareClipping(), -1);
-    }
+    var stage = new PortalShaderCompiler(compiler, shaders, pipeline);
+    source = portalix$interfaces.shader(stage, source, type, defines, varyingStart);
     return original.call(compiler, name, source, type, defines, shaders);
   }
 }

@@ -1,12 +1,12 @@
 package dev.portalix.client.portal.clip;
 
 import com.google.common.collect.MapMaker;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
-import com.mojang.renderpearl.frontend.shaders.GlslCompiler;
 import com.mojang.renderpearl.frontend.shaders.SpvUtil;
 import com.mojang.renderpearl.util.ShaderCompileException;
+import dev.portalix.client.compat.minecraft.MinecraftShaderAbi;
+import dev.portalix.client.compat.sodium.SodiumShaderAbi;
 import java.nio.IntBuffer;
 import java.util.BitSet;
 import java.util.concurrent.CompletionException;
@@ -23,35 +23,51 @@ public final class PortalClipShaderInterfaces {
   private record Stage(Identifier id, ShaderType type, String source, ShaderDefines defines) {}
 
   // An include can change on reload without changing either stage's source text.
-  private final ConcurrentMap<ShaderSource, ConcurrentMap<Stage, BitSet>> locations =
+  private final ConcurrentMap<Object, ConcurrentMap<Stage, BitSet>> locations =
       new MapMaker().weakKeys().makeMap();
 
-  public int firstLocation(GlslCompiler compiler, ShaderSource shaders, RenderPipeline pipeline,
-      ShaderDefines defines, ShaderType stage, String source, boolean hardwareClipping)
-      throws ShaderCompileException {
-    var stages = locations.computeIfAbsent(shaders, ignored -> new ConcurrentHashMap<>());
-    var vertex = stage(pipeline, shaders, defines, stage, source, ShaderType.VERTEX);
-    var fragment = stage(pipeline, shaders, defines, stage, source, ShaderType.FRAGMENT);
-    return firstFreeRange(occupied(compiler, shaders, stages, vertex),
-        occupied(compiler, shaders, stages, fragment), hardwareClipping ? 7 : 8);
+  public String shader(PortalShaderCompiler compiler, String source, ShaderType type,
+      ShaderDefines defines, LocalRef<Integer> varyingStart) throws ShaderCompileException {
+    var shader = new MinecraftShaderAbi(compiler.pipeline().getShaders().get(type));
+    if (defines.flags().contains("PORTALIX_CLIP")) {
+      boolean hardwareClipping = PortalClipShaders.hardwareClipping();
+      Integer location = varyingStart.get();
+      if (location == null) {
+        location = firstLocation(compiler, defines, type, source, hardwareClipping);
+        varyingStart.set(location);
+      }
+      return PortalClipShaders.shader(shader, source, type == ShaderType.VERTEX, hardwareClipping, location);
+    }
+    return type == ShaderType.VERTEX && SodiumShaderAbi.terrain(shader)
+        ? PortalClipShaders.shader(shader, source, true)
+        : source;
   }
 
-  private static Stage stage(RenderPipeline pipeline, ShaderSource shaders, ShaderDefines defines,
+  private int firstLocation(PortalShaderCompiler compiler,
+      ShaderDefines defines, ShaderType stage, String source, boolean hardwareClipping)
+      throws ShaderCompileException {
+    var stages = locations.computeIfAbsent(compiler.shaders(), ignored -> new ConcurrentHashMap<>());
+    var vertex = stage(compiler, defines, stage, source, ShaderType.VERTEX);
+    var fragment = stage(compiler, defines, stage, source, ShaderType.FRAGMENT);
+    return firstFreeRange(occupied(compiler, stages, vertex),
+        occupied(compiler, stages, fragment), hardwareClipping ? 7 : 8);
+  }
+
+  private static Stage stage(PortalShaderCompiler compiler, ShaderDefines defines,
       ShaderType current, String source, ShaderType type) throws ShaderCompileException {
-    var id = pipeline.getShaders().get(type);
-    String text = current == type ? source : id == null ? null : shaders.getShader(id, type);
+    var id = compiler.pipeline().getShaders().get(type);
+    String text = current == type ? source : id == null ? null : compiler.shaders().getShader(id, type);
     if (text == null)
-      throw new ShaderCompileException("Missing " + type.getName() + " shader for " + pipeline.getLocation());
+      throw new ShaderCompileException("Missing " + type.getName() + " shader for " + compiler.pipeline().getLocation());
     return new Stage(id, type, text, defines);
   }
 
-  private static BitSet occupied(GlslCompiler compiler, ShaderSource shaders,
+  private static BitSet occupied(PortalShaderCompiler compiler,
       ConcurrentMap<Stage, BitSet> stages, Stage stage) throws ShaderCompileException {
     try {
       return stages.computeIfAbsent(stage, key -> {
         // Reflect the actual shaderc interface after includes and pipeline defines are applied.
-        try (var compiled = compiler.compileToSpv(
-            key.id.toString(), key.source, key.type, key.defines, shaders)) {
+        try (var compiled = compiler.compile(key.id, key.source, key.type, key.defines)) {
           return occupiedLocations(compiled.spv().asIntBuffer(), key.type);
         } catch (ShaderCompileException failure) {
           throw new CompletionException(failure);

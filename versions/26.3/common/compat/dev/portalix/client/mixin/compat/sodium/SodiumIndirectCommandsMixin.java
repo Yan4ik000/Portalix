@@ -24,8 +24,11 @@ abstract class SodiumIndirectCommandsMixin implements SodiumIndirectCommands.Bat
 
   @Inject(method = "prepare", at = @At("HEAD"), cancellable = true)
   private void portalix$collectCommands(DrawContext context, CallbackInfo ci) {
-    ((SodiumIndirectCommands) context).add(this);
-    ci.cancel();
+    portalix$commands = null;
+    if (context instanceof SodiumIndirectCommands commands) {
+      commands.add(this);
+      ci.cancel();
+    }
   }
 
   @Override
@@ -41,6 +44,7 @@ abstract class SodiumIndirectCommandsMixin implements SodiumIndirectCommands.Bat
 
   @Inject(method = "draw", at = @At("HEAD"), cancellable = true)
   private void portalix$drawCommands(DrawContext context, CallbackInfo ci) {
+    if (portalix$commands == null) return;
     context.getPass().drawIndexedIndirect(portalix$commands, ((MultiDrawBatch) (Object) this).size);
     ci.cancel();
   }

@@ -7,6 +7,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.portalix.client.compat.minecraft.VanillaSceneTerrain;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import dev.portalix.client.portal.terrain.PortalTerrainViewArea;
 import dev.portalix.client.portal.terrain.PortalTranslucentIndices;
 import dev.portalix.client.portal.terrain.PortalViewIndicesAccess;
@@ -88,8 +89,9 @@ abstract class TerrainPortalIndicesMixin implements PortalViewIndicesAccess {
       ChunkSectionLayer layer,
       Operation<SectionRenderDispatcher.RenderSectionBufferSlice> original,
       @Local(argsOnly = true) boolean sort) {
-    if (!(mesh instanceof SectionMeshBuffersAccess buffers)) return null;
-    var slice = buffers.portalix$slice(layer);
+    var slice = PortalSceneManager.isPortalView() && mesh instanceof SectionMeshBuffersAccess buffers
+        ? buffers.portalix$slice(layer)
+        : original.call(dispatcher, mesh, layer);
     if (sort && viewArea instanceof PortalTerrainViewArea
         && layer == ChunkSectionLayer.TRANSLUCENT
         && slice != null

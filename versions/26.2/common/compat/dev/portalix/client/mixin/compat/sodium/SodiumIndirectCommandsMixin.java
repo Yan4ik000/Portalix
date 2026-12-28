@@ -2,9 +2,12 @@ package dev.portalix.client.mixin.compat.sodium;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.portalix.client.compat.iris.IrisShaders;
+import dev.portalix.client.portal.scene.PortalSceneManager;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.VKIndirectDrawBatch;
 import net.caffeinemc.mods.sodium.client.gpu.device.context.DrawContext;
+import net.caffeinemc.mods.sodium.client.gpu.device.context.VKIndirectContext;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkDrawIndexedIndirectCommand;
 import org.spongepowered.asm.mixin.Final;
@@ -22,6 +25,7 @@ abstract class SodiumIndirectCommandsMixin {
 
   @Inject(method = "draw", at = @At("HEAD"), cancellable = true)
   private void portalix$uploadCommands(DrawContext context, CallbackInfo ci) {
+    if (!(context instanceof VKIndirectContext) || !PortalSceneManager.isPortalView() || IrisShaders.shadowPass()) return;
     int count = ((MultiDrawBatch) (Object) this).size;
     var data =
         MemoryUtil.memByteBuffer(

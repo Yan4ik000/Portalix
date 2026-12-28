@@ -21,6 +21,7 @@ public final class PortalFrameTerrainBudget {
   private static int unclaimedViews;
   private static boolean remoteWork;
   private static long previousFrameAt;
+  private static long previewStart;
   private static long averageFrameNanos;
   private static final Map<LevelRenderer, Allocation> views = new IdentityHashMap<>();
   private static final Set<LevelRenderer> preparing = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -38,9 +39,11 @@ public final class PortalFrameTerrainBudget {
         : averageFrameNanos + (long) ((duration - averageFrameNanos) * .05);
     int fps = MinecraftRenderAccess.frameRateLimit(client);
     if (refreshRate > 0) fps = fps > 0 ? Math.min(fps, refreshRate) : refreshRate;
+    boolean limited = fps > 0 && fps < Options.UNLIMITED_FRAMERATE_CUTOFF;
+    // With VSync or a limiter, the gap after the last render includes a deliberate wait.
+    if (limited || previewStart == 0) previewStart = now;
     // Like Sodium's upload allowance, preparation receives a tenth of the target frame.
-    long targetNanos = fps > 0 && fps < Options.UNLIMITED_FRAMERATE_CUTOFF
-        ? 1_000_000_000L / fps : averageFrameNanos;
+    long targetNanos = limited ? 1_000_000_000L / fps : averageFrameNanos;
     availableNanos = targetNanos / 10;
     remainingNanos = availableNanos;
     views.clear();
@@ -57,6 +60,22 @@ public final class PortalFrameTerrainBudget {
     preparing.clear();
     preparing.add(primary);
     preparing.addAll(remoteRenderers);
+  }
+
+  public static void endFrame() {
+    // Client ticks and packet handling run before GameRenderer begins the next frame.
+    previewStart = System.nanoTime();
+  }
+
+  public static boolean hasTimeForPreview(boolean initialTerrain) {
+    // A distant window only needs a narrow terrain walk before its first draw.
+    // It can start later in the frame than a color pass or full arrival view.
+    long allowance = 1_000_000_000L / 60 / (initialTerrain ? 2 : 4);
+    return System.nanoTime() - previewStart < Math.max(averageFrameNanos, allowance);
+  }
+
+  public static boolean hasRemoteWork() {
+    return remoteWork;
   }
 
   public static long deferredWorkerTime(long frameNanos) {

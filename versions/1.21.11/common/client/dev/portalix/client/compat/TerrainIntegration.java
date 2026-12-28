@@ -1,5 +1,6 @@
 package dev.portalix.client.compat;
 
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -14,7 +15,9 @@ public interface TerrainIntegration {
   void release(LevelRenderer renderer);
   void restorePrimary();
   void exchangePrimary(LevelRenderer renderer);
+  BooleanSupplier meshCurrent(LevelRenderer renderer, BlockPos pos, boolean placing);
   boolean meshesReady(LevelRenderer renderer, PortalCameraRenderState camera);
+  boolean primaryOccluderReady(PortalCameraRenderState camera, BlockPos wall);
   boolean primaryOccludes(PortalCameraRenderState camera, AABB bounds);
   void retarget(LevelRenderer renderer);
   void invalidateOcclusion(LevelRenderer renderer);

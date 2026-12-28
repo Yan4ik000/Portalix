@@ -1,5 +1,7 @@
 package dev.portalix.client.mixin.compat.sodium;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.portalix.client.compat.iris.IrisShaders;
@@ -9,13 +11,12 @@ import dev.portalix.client.compat.sodium.SodiumTerrainCulling;
 import dev.portalix.client.compat.sodium.SodiumViewCulling;
 import dev.portalix.client.compat.sodium.SodiumViewSortTask;
 import dev.portalix.client.portal.scene.PortalSceneManager;
-import dev.portalix.client.portal.scene.SceneChunkEventAccess;
 import dev.portalix.client.portal.terrain.PortalFrameTerrainBudget;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTracker;
-import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTrackerHolder;
+import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.trigger.CameraMovement;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Camera;
@@ -23,9 +24,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
+import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -39,31 +40,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
   @Shadow private ClientLevel level;
   @Shadow private RenderSectionManager renderSectionManager;
-  @Shadow private int renderDistance;
 
   @Shadow private UniformBufferManager uniformBufferManager;
 
-  @Unique private boolean portalix$initializedLevel;
   @Unique private FogParameters portalix$primaryFog;
   @Unique private LevelRenderer portalix$primaryRenderer;
   @Shadow private FogParameters lastFogParameters;
+  @Shadow private Vector3d lastCameraPos;
+  @Unique private Vector3d portalix$shadowPosition;
 
   @Inject(method = "setLevel", at = @At("HEAD"))
   private void portalix$levelChange(ClientLevel next, CallbackInfo ci) {
     if (next != level) {
-      portalix$initializedLevel = next != null;
       portalix$primaryFog = null;
+      portalix$shadowPosition = null;
     }
-  }
-
-  @Inject(method = "reload", at = @At("HEAD"), cancellable = true)
-  private void portalix$initialTerrain(CallbackInfo ci) {
-    boolean initialized = portalix$initializedLevel;
-    portalix$initializedLevel = false;
-
-    if (initialized
-        && renderDistance == Minecraft.getInstance().options.getEffectiveRenderDistance())
-      ci.cancel();
   }
 
   @WrapOperation(
@@ -75,10 +66,37 @@ abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
                   "Lnet/caffeinemc/mods/sodium/client/render/chunk/map/ChunkTracker;forEachChunk(Lit/unimi/dsi/fastutil/longs/LongCollection;Lnet/caffeinemc/mods/sodium/client/render/chunk/map/ChunkTracker$ChunkEventHandler;)V"))
   private void portalix$initialChunks(
       LongCollection ready, ChunkTracker.ChunkEventHandler handler, Operation<Void> original) {
-    var tracker = ChunkTrackerHolder.get(level);
-    ((SceneChunkEventAccess) tracker).portalix$chunkEvents().clear();
-    renderSectionManager.beforeSectionUpdates();
+    if (!ready.isEmpty()) renderSectionManager.beforeSectionUpdates();
     original.call(ready, handler);
+  }
+
+  @WrapMethod(method = "setupTerrain")
+  private void portalix$shadowCamera(Camera camera, Viewport viewport, FogParameters fog,
+      boolean spectator, boolean immediate, Matrix4f matrix, Operation<Void> original) {
+    if (!IrisShaders.shadowPass() || !portalix$multipleViews()) {
+      original.call(camera, viewport, fog, spectator, immediate, matrix);
+      return;
+    }
+    // A shadow pass can run between two main views. Preserve Sodium's sort origin across it.
+    var primary = lastCameraPos;
+    lastCameraPos = portalix$shadowPosition;
+    try {
+      original.call(camera, viewport, fog, spectator, immediate, matrix);
+    } finally {
+      portalix$shadowPosition = lastCameraPos;
+      lastCameraPos = primary;
+    }
+  }
+
+  @WrapWithCondition(method = "setupTerrain", at = @At(value = "INVOKE", target =
+      "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSectionManager;processGFNIMovement(Lnet/caffeinemc/mods/sodium/client/render/chunk/translucent_sorting/trigger/CameraMovement;)V"))
+  private boolean portalix$sortPrimaryMovement(RenderSectionManager manager, CameraMovement movement) {
+    return !IrisShaders.shadowPass() || !portalix$multipleViews();
+  }
+
+  @Unique
+  private static boolean portalix$multipleViews() {
+    return PortalSceneManager.isPortalView() || PortalFrameTerrainBudget.hasRemoteWork();
   }
 
   @Inject(method = "setupTerrain", at = @At("HEAD"), cancellable = true)
@@ -102,17 +120,6 @@ abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
       portalix$primaryFog = fog;
       portalix$primaryRenderer = Minecraft.getInstance().levelRenderer;
     }
-  }
-
-  @Unique
-  private void portalix$refreshChunks() {
-    var tracker = ChunkTrackerHolder.get(level);
-    renderSectionManager.beforeSectionUpdates();
-    ((SceneChunkEventAccess) tracker)
-        .portalix$chunkEvents()
-        .drain(
-            chunk -> renderSectionManager.onChunkAdded(ChunkPos.getX(chunk), ChunkPos.getZ(chunk)),
-            ((SharedSodiumTerrain) renderSectionManager)::portalix$unloadChunks);
   }
 
   @Inject(method = "setupTerrain", at = @At("RETURN"))
@@ -147,10 +154,12 @@ abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
 
   @Override
   public void portalix$restorePrimary() {
-    if (portalix$primaryFog == null) return;
-    lastFogParameters = portalix$primaryFog;
-    uniformBufferManager.prepareFrame();
-    ((SharedSodiumTerrain) renderSectionManager).portalix$restorePrimary();
+    // Warmup can park Sodium's initial lists before the first primary camera has supplied fog.
+    if (renderSectionManager != null) ((SharedSodiumTerrain) renderSectionManager).portalix$restorePrimary();
+    if (portalix$primaryFog != null) {
+      lastFogParameters = portalix$primaryFog;
+      uniformBufferManager.prepareFrame();
+    }
   }
 
   @Override
@@ -177,12 +186,16 @@ abstract class SodiumSceneChunksMixin implements SodiumPrimaryView {
     if (PortalSceneManager.isPortalView()) ci.cancel();
   }
 
-  @Inject(method = "processChunkEvents", at = @At("HEAD"), cancellable = true)
-  private void portalix$chunks(CallbackInfo ci) {
-    var tracker = ChunkTrackerHolder.get(level);
-    portalix$refreshChunks();
-
-    if (!PortalSceneManager.isPortalView()) tracker.forEachEvent((x, z) -> {}, (x, z) -> {});
-    ci.cancel();
+  @WrapOperation(method = "processChunkEvents", at = @At(value = "INVOKE", target =
+      "Lnet/caffeinemc/mods/sodium/client/render/chunk/map/ChunkTracker;forEachEvent(Lnet/caffeinemc/mods/sodium/client/render/chunk/map/ChunkTracker$ChunkEventHandler;Lnet/caffeinemc/mods/sodium/client/render/chunk/map/ChunkTracker$ChunkEventHandler;)V"))
+  private void portalix$chunkEvents(ChunkTracker tracker, ChunkTracker.ChunkEventHandler load,
+      ChunkTracker.ChunkEventHandler unload, Operation<Void> original) {
+    var removals = ((SodiumChunkEventsMixin) tracker).portalix$unloadQueue();
+    if (removals.isEmpty() || !PortalFrameTerrainBudget.hasRemoteWork() && !PortalSceneManager.limitedTerrain()) {
+      original.call(tracker, load, unload);
+      return;
+    }
+    ((SharedSodiumTerrain) renderSectionManager).portalix$unloadChunks(
+        removals, unload, batched -> original.call(tracker, load, batched));
   }
 }

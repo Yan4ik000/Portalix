@@ -4,7 +4,9 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import dev.portalix.client.mixin.camera.CameraNearPlaneAccessor;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 public final class MinecraftRenderAccess {
@@ -41,6 +43,14 @@ public final class MinecraftRenderAccess {
 
   public static boolean zeroToOneDepth() {
     return false;
+  }
+
+  public static boolean solidRender(ClientLevel level, BlockPos pos) {
+    return level.getBlockState(pos).isSolidRender(level, pos);
+  }
+
+  public static boolean openGl() {
+    return true;
   }
 
   public static boolean hardwareClipping() {

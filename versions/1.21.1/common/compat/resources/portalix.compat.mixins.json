@@ -52,6 +52,8 @@
     "compat.iris.IrisPreviousCameraMixin",
     "compat.iris.IrisPreviousMatrixMixin",
     "compat.sodium.LevelRendererAccessor",
+    "compat.sodium.SodiumWorldRendererAccessor",
+    "compat.sodium.SodiumMeshPublicationMixin",
     "compat.sodium.ViewportAccessor",
     "compat.sodium.SodiumFrustumMixin",
     "compat.sodium.SodiumSnapshotCacheMixin",

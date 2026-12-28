@@ -34,6 +34,14 @@ public final class PortalTerrainColumns {
     return columns.get(ChunkPositions.pack(x, z));
   }
 
+  // The sparse terrain walk skips an empty section even if it still has an old mesh.
+  public boolean occupied(long section) {
+    var column = get(SectionPos.x(section), SectionPos.z(section));
+    int index = SectionPos.y(section) - minY;
+    return column != null && index >= 0 && index < height
+        && (column[index / Long.SIZE] & (1L << (index % Long.SIZE))) != 0;
+  }
+
   public void replace(int x, int z, LevelChunkSection[] sections) {
     var occupied = new long[(height + Long.SIZE - 1) / Long.SIZE];
     for (int i = 0; i < sections.length; i++)
