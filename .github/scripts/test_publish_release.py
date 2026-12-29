@@ -162,10 +162,11 @@ class ReleaseTest(unittest.TestCase):
         jars = publisher.release_jars(self.release, self.root)
         os.environ["CURSEFORGE_TOKEN"] = "test"
         tags = [("minecraft-26", "26.4.1"), ("modloader", "Fabric"), ("environment", "Client"),
-                ("environment", "Server"), ("java", "Java 25"), ("minecraft-26", "26.3"), ("modloader", "NeoForge")]
+                ("environment", "Server"), ("java", "Java 25"), ("minecraft-26", "26.3"), ("modloader", "NeoForge"),
+                ("bukkit", "26.4.1"), ("bukkit", "26.3")]
         types = [{"id": i, "slug": slug} for i, (slug, _) in enumerate(tags)]
         versions = [{"id": i, "gameVersionTypeID": i, "name": name} for i, (_, name) in enumerate(tags)]
-        for asset, project, ids in ((paper, 1914758, [0]), (self.release["assets"][0], 1786970, [5, 1, 2, 3, 4]),
+        for asset, project, ids in ((paper, 1914758, [7]), (self.release["assets"][0], 1786970, [5, 1, 2, 3, 4]),
                                     (self.release["assets"][1], 1786970, [5, 6, 2, 3, 4])):
             jar = jars[asset["name"]]
             with (
@@ -178,6 +179,35 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(url, f"{publisher.CURSEFORGE}/projects/{project}/upload-file")
                 self.assertCountEqual(metadata["gameVersions"], ids)
                 self.assertEqual("relations" in metadata, jar.loader == "fabric")
+
+    def test_paper_resolves_bukkit_when_missing_from_version_types(self):
+        paper = self.add_paper("1.21.1", 25)
+        jar = publisher.release_jars(self.release, self.root)[paper["name"]]
+        os.environ["CURSEFORGE_TOKEN"] = "test"
+        types = [{"id": 2, "slug": "minecraft-1-21"}, {"id": 3, "slug": "addons"}]
+        versions = [{"id": 11779, "gameVersionTypeID": 2, "name": "1.21.1"},
+                    {"id": 12735, "gameVersionTypeID": 1, "name": "1.21.1"},
+                    {"id": 16115, "gameVersionTypeID": 3, "name": "1.21.1"}]
+        with (
+            patch.object(publisher, "request_json", side_effect=[types, versions]),
+            patch.object(publisher, "upload") as upload,
+        ):
+            publisher.publish_curseforge(jar, self.root / jar.name, "changes", "release")
+            self.assertEqual(upload.call_args.args[-1]["gameVersions"], [12735])
+
+    def test_paper_rejects_minecraft_only_version_before_upload(self):
+        paper = self.add_paper("1.21.1", 25)
+        jar = publisher.release_jars(self.release, self.root)[paper["name"]]
+        os.environ["CURSEFORGE_TOKEN"] = "test"
+        types = [{"id": 1, "slug": "minecraft-1-21"}]
+        versions = [{"id": 11779, "gameVersionTypeID": 1, "name": "1.21.1"}]
+        with (
+            patch.object(publisher, "request_json", side_effect=[types, versions]),
+            patch.object(publisher, "upload") as upload,
+            self.assertRaisesRegex(ValueError, "bukkit.*1.21.1"),
+        ):
+            publisher.publish_curseforge(jar, self.root / jar.name, "changes", "release")
+        upload.assert_not_called()
 
     def test_modrinth_paper_uses_existing_project_and_checks_for_duplicates(self):
         paper = self.add_paper("26.4.1", 25)

@@ -252,23 +252,25 @@ def publish_curseforge(artifact, path, changelog, channel):
     types = request_json(f"{CURSEFORGE}/game/version-types", headers)
     versions = request_json(f"{CURSEFORGE}/game/versions", headers)
     type_slugs = {version_type["id"]: version_type["slug"] for version_type in types}
-    tags = [("minecraft", artifact.minecraft)]
     if artifact.loader == "paper":
-        # Bukkit Plugins use Minecraft versions without the mod project's loader and environment tags.
+        # /game/versions uses type 1 for Bukkit even when /game/version-types omits it.
+        type_slugs.setdefault(1, "bukkit")
         project = CURSEFORGE_PAPER_PROJECT_ID
+        tags = [("bukkit", artifact.minecraft)]
     else:
         project = CURSEFORGE_MOD_PROJECT_ID
-        tags.extend([
+        tags = [
+            ("minecraft", artifact.minecraft),
             ("modloader", MOD_LOADERS[artifact.loader]),
             ("environment", "Client"),
             ("environment", "Server"),
             ("java", f"Java {artifact.java}"),
-        ])
+        ]
     version_ids = []
     for category, name in tags:
         matching_types = {
             type_id for type_id, slug in type_slugs.items()
-            if slug == category or (category == "minecraft" and slug.startswith("minecraft-"))
+            if slug == category or (category in ("minecraft", "bukkit") and slug.startswith(category + "-"))
         }
         named_tags = [row for row in versions if row["name"].casefold() == name.casefold()]
         matches = [row["id"] for row in named_tags if row["gameVersionTypeID"] in matching_types]
