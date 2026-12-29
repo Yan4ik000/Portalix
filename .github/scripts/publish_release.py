@@ -14,11 +14,12 @@ from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 CURSEFORGE = "https://minecraft.curseforge.com/api"
-CURSEFORGE_PROJECT_ID = 1786970
+CURSEFORGE_MOD_PROJECT_ID = 1786970
+CURSEFORGE_PAPER_PROJECT_ID = 1914758
 MODRINTH = "https://api.modrinth.com/v2"
 USER_AGENT = "Yan4ik000/Portalix release publisher (https://github.com/Yan4ik000/Portalix)"
-LOADER_NAMES = {"fabric": "Fabric", "neoforge": "NeoForge"}
-RELEASE_JAR_NAME = re.compile(r"Portalix-(fabric|neoforge)-([0-9][A-Za-z0-9.-]*)-([0-9]+(?:\.[0-9]+)+)\.jar")
+MOD_LOADERS = {"fabric": "Fabric", "neoforge": "NeoForge"}
+RELEASE_JAR_NAME = re.compile(r"Portalix-(fabric|neoforge|paper)-([0-9][A-Za-z0-9.-]*)-([0-9]+(?:\.[0-9]+)+)\.jar")
 _MISSING = object()
 
 
@@ -38,11 +39,12 @@ class ReleaseJar:
     minecraft: str
     version: str
     java: int
-    loader_version: str
+    loader_version: str | None
     fabric_api: str | None
     fabric_api_min: str | None
     size: int
     digest: str
+    revision: str | None
 
     def validate(self, path):
         if path.stat().st_size != self.size:
@@ -53,6 +55,14 @@ class ReleaseJar:
             raise ValueError(f"{self.name}: SHA-256 differs from the GitHub release asset")
 
         with ZipFile(path) as jar:
+            if self.revision:
+                # Signing adds per-entry digests after the manifest's main section.
+                manifest = read_manifest(jar, "META-INF/MANIFEST.MF", limit=1024 * 1024)
+                main = manifest.replace(b"\r\n", b"\n").partition(b"\n\n")[0].replace(b"\n ", b"")
+                revisions = re.findall(rb"^Portalix-Revision: (.*)$", main, re.M | re.I)
+                if revisions != [self.revision.encode("ascii")]:
+                    raise ValueError(f"{self.name}: expected a clean build of release commit {self.revision}")
+
             if self.loader == "fabric":
                 metadata = json.loads(read_manifest(jar, "fabric.mod.json"))
                 depends = metadata["depends"]
@@ -63,6 +73,22 @@ class ReleaseJar:
                     and depends["java"] == f">={self.java}"
                     and depends["fabricloader"] == f">={self.loader_version}"
                     and depends["fabric-api"] == f">={self.fabric_api_min}"
+                )
+            elif self.loader == "paper":
+                metadata = json.loads(read_manifest(jar, "horizon.plugin.json"))
+                plugin = read_manifest(jar, "paper-plugin.yml").decode("utf-8").splitlines()
+                matches = (
+                    metadata["id"] == "portalix"
+                    and metadata["version"] == self.version
+                    and metadata["dependencies"]["minecraft"] == self.minecraft
+                    and metadata["dependencies"]["java"] == f">={self.java}"
+                    and {"server_bootstrap": "dev.portalix.paper.PortalixPaper"} in metadata["entrypoints"]
+                    and jar.namelist().count("dev/portalix/paper/PortalixPaper.class") == 1
+                    and "name: Portalix" in plugin
+                    and f"version: '{self.version}'" in plugin
+                    and f"api-version: '{self.minecraft}'" in plugin
+                    and "main: dev.portalix.paper.PortalixPlugin" in plugin
+                    and jar.namelist().count("dev/portalix/paper/PortalixPlugin.class") == 1
                 )
             else:
                 metadata = tomllib.loads(read_manifest(jar, "META-INF/neoforge.mods.toml").decode("utf-8"))
@@ -75,7 +101,7 @@ class ReleaseJar:
                     and required.get("neoforge") == f"[{self.loader_version},)"
                 )
             if not matches:
-                raise ValueError(f"{self.name}: mod metadata differs from the release configuration")
+                raise ValueError(f"{self.name}: metadata differs from the release configuration")
 
             class_name = "dev/portalix/PortalixMod.class"
             if jar.namelist().count(class_name) != 1:
@@ -86,11 +112,10 @@ class ReleaseJar:
                 raise ValueError(f"{self.name}: expected Java {self.java} bytecode")
 
 
-def read_manifest(jar, name):
+def read_manifest(jar, name, limit=64 * 1024):
     if jar.namelist().count(name) != 1:
         raise ValueError(f"{jar.filename}: expected one {name}")
     with jar.open(name) as file:
-        limit = 64 * 1024
         data = file.read(limit + 1)
     if len(data) > limit:
         raise ValueError(f"{jar.filename}: {name} exceeds {limit} bytes")
@@ -109,6 +134,13 @@ def release_jars(release, source):
     default_java = gradle_property(root_properties, "default_java_version", None)
     if default_java is None:
         default_java = gradle_property(root_properties, "java_version")
+
+    # Older tags predate revision stamps and may have published only part of the matrix.
+    revision = None
+    if tuple(map(int, version.split("."))) >= (1, 4, 0):
+        revision = setting("RELEASE_COMMIT")
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("Expected the Git commit of the release tag in RELEASE_COMMIT")
 
     artifacts = {}
     for asset in release["assets"]:
@@ -132,32 +164,55 @@ def release_jars(release, source):
         digest = asset.get("digest")
         if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             raise ValueError(f"{name}: missing or invalid SHA-256 from GitHub")
-        java = int(gradle_property(properties, "java_version", default_java))
-        loader_key = "loader_min_version" if loader == "fabric" else "neoforge_min_version"
-        loader_version = gradle_property(properties, loader_key, None)
-        if loader_version is None:
-            loader_version = gradle_property(properties, "loader_version" if loader == "fabric" else "neoforge_version")
-        fabric_api = gradle_property(properties, "fabric_api_version") if loader == "fabric" else None
+        # Horizon uses Java 25 even for Minecraft 1.21.x (see paper/build.gradle).
+        java = 25 if loader == "paper" else int(gradle_property(properties, "java_version", default_java))
+        fabric_api = None
         fabric_api_min = None
         if loader == "fabric":
+            loader_version = (gradle_property(properties, "loader_min_version", None)
+                              or gradle_property(properties, "loader_version"))
+            fabric_api = gradle_property(properties, "fabric_api_version")
             fabric_api_min = gradle_property(properties, "fabric_api_min_version", fabric_api.split("+", 1)[0])
-        artifacts[name] = ReleaseJar(name, loader, minecraft, version, java, loader_version, fabric_api, fabric_api_min, size, digest)
+        elif loader == "neoforge":
+            loader_version = (gradle_property(properties, "neoforge_min_version", None)
+                              or gradle_property(properties, "neoforge_version"))
+        else:
+            if not gradle_property(properties, "paper_dev_bundle", None):
+                raise ValueError(f"{name}: no Paper configuration for Minecraft {minecraft}")
+            loader_version = None
+        artifacts[name] = ReleaseJar(name, loader, minecraft, version, java, loader_version, fabric_api,
+                                     fabric_api_min, size, digest, revision)
 
     if not artifacts:
         raise ValueError("Attach the Portalix release JARs before publishing the GitHub release")
+    if revision:
+        expected = {
+            f"Portalix-{loader}-{properties.parent.name}-{version}.jar"
+            for properties in (source / "versions").glob("*/gradle.properties") if properties.is_file()
+            for loader, key in (("fabric", None), ("neoforge", "neoforge_version"), ("paper", "paper_dev_bundle"))
+            if key is None or gradle_property(properties, key, None)
+        }
+        missing = expected - artifacts.keys()
+        if missing:
+            raise ValueError(f"Missing release JARs: {', '.join(sorted(missing))}")
     return artifacts
 
 
-def validate_release_jars(tag, artifacts):
-    with tempfile.TemporaryDirectory() as directory:
-        command = ["gh", "release", "download", "--repo", setting("GITHUB_REPOSITORY"), "--dir", directory]
-        for name in artifacts:
-            command.extend(("--pattern", name))
-        result = subprocess.run(command + ["--", tag], capture_output=True, text=True, encoding="utf-8")
-        if result.returncode:
-            raise ValueError(f"Could not download the GitHub release JARs: {result.stderr.strip()}")
-        for artifact in artifacts.values():
-            artifact.validate(Path(directory) / artifact.name)
+def upload_order(artifact):
+    # Both sites list recent uploads first, so upload Fabric last for each Minecraft version.
+    minecraft = tuple(int(part) if part.isdigit() else part for part in re.split(r"([0-9]+)", artifact.minecraft))
+    return minecraft, ("paper", "neoforge", "fabric").index(artifact.loader)
+
+
+def download_release_jars(tag, artifacts, directory):
+    command = ["gh", "release", "download", "--repo", setting("GITHUB_REPOSITORY"), "--dir", str(directory)]
+    for artifact in artifacts:
+        command.extend(("--pattern", artifact.name))
+    result = subprocess.run(command + ["--", tag], capture_output=True, text=True, encoding="utf-8")
+    if result.returncode:
+        raise ValueError(f"Could not download the GitHub release JARs: {result.stderr.strip()}")
+    for artifact in artifacts:
+        artifact.validate(directory / artifact.name)
 
 
 def request_json(url, headers=(), form=()):
@@ -197,13 +252,18 @@ def publish_curseforge(artifact, path, changelog, channel):
     types = request_json(f"{CURSEFORGE}/game/version-types", headers)
     versions = request_json(f"{CURSEFORGE}/game/versions", headers)
     type_slugs = {version_type["id"]: version_type["slug"] for version_type in types}
-    tags = [
-        ("minecraft", artifact.minecraft),
-        ("modloader", LOADER_NAMES[artifact.loader]),
-        ("environment", "Client"),
-        ("environment", "Server"),
-        ("java", f"Java {artifact.java}"),
-    ]
+    tags = [("minecraft", artifact.minecraft)]
+    if artifact.loader == "paper":
+        # Bukkit Plugins use Minecraft versions without the mod project's loader and environment tags.
+        project = CURSEFORGE_PAPER_PROJECT_ID
+    else:
+        project = CURSEFORGE_MOD_PROJECT_ID
+        tags.extend([
+            ("modloader", MOD_LOADERS[artifact.loader]),
+            ("environment", "Client"),
+            ("environment", "Server"),
+            ("java", f"Java {artifact.java}"),
+        ])
     version_ids = []
     for category, name in tags:
         matching_types = {
@@ -228,7 +288,7 @@ def publish_curseforge(artifact, path, changelog, channel):
     if artifact.fabric_api:
         metadata["relations"] = {"projects": [{"slug": "fabric-api", "type": "requiredDependency"}]}
 
-    upload(f"{CURSEFORGE}/projects/{CURSEFORGE_PROJECT_ID}/upload-file", headers, path, "metadata", metadata)
+    upload(f"{CURSEFORGE}/projects/{project}/upload-file", headers, path, "metadata", metadata)
 
 
 def publish_modrinth(artifact, path, changelog, channel):
@@ -270,7 +330,7 @@ def publish_modrinth(artifact, path, changelog, channel):
         "changelog": changelog,
         "loaders": [artifact.loader],
         "game_versions": [artifact.minecraft],
-        "environment": "client_and_server",
+        "environment": "dedicated_server_only" if artifact.loader == "paper" else "client_and_server",
         "dependencies": dependencies,
         "featured": False,
         "file_parts": ["file"],
@@ -297,33 +357,40 @@ def release_info():
 
 def main():
     parser = argparse.ArgumentParser()
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("plan")
-    for platform in ("curseforge", "modrinth"):
-        upload_parser = subparsers.add_parser(platform)
-        upload_parser.add_argument("path", type=Path)
-        upload_parser.add_argument("--expected-digest", required=True)
+    parser.add_argument("command", choices=("plan", "curseforge", "modrinth"))
     args = parser.parse_args()
 
     source = Path(os.environ.get("RELEASE_SOURCE", ROOT))
     release = release_info()
-    artifacts = release_jars(release, source)
-    if args.command == "plan":
-        validate_release_jars(release["tag_name"], artifacts)
-        print(json.dumps([{"name": artifact.name, "digest": artifact.digest} for artifact in artifacts.values()]))
-        return
+    jars = release_jars(release, source)
+    digests = {name: artifact.digest for name, artifact in jars.items()}
+    if args.command != "plan" and digests != json.loads(setting("EXPECTED_DIGESTS")):
+        raise ValueError("The GitHub release JARs changed after preparation")
 
-    artifact = artifacts.get(args.path.name)
-    if artifact is None or artifact.digest != args.expected_digest:
-        raise ValueError(f"{args.path.name}: the GitHub release asset changed after preparation")
-    artifact.validate(args.path)
-    changelog = release["body"] or ""
-    channel = "beta" if release["prerelease"] else "release"
-
+    start = os.environ.get("CURSEFORGE_START_AT")
+    artifacts = sorted(jars.values(), key=upload_order)
+    if start and start not in jars:
+        raise ValueError(f"Cannot resume CurseForge upload: {start} is not a release JAR")
     if args.command == "curseforge":
-        publish_curseforge(artifact, args.path, changelog, channel)
-    else:
-        publish_modrinth(artifact, args.path, changelog, channel)
+        # Finish the mod project before starting the separate plugin project.
+        artifacts.sort(key=lambda jar: jar.loader == "paper")
+        if start:
+            artifacts = artifacts[artifacts.index(jars[start]):]
+
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        if args.command == "plan":
+            download_release_jars(release["tag_name"], jars.values(), directory)
+            print(json.dumps(digests))
+            return
+
+        download_release_jars(release["tag_name"], artifacts, directory)
+        changelog = release["body"] or ""
+        channel = "beta" if release["prerelease"] else "release"
+        publish = publish_curseforge if args.command == "curseforge" else publish_modrinth
+        for artifact in artifacts:
+            print(f"Publishing {artifact.name} to {args.command}", flush=True)
+            publish(artifact, directory / artifact.name, changelog, channel)
 
 
 if __name__ == "__main__":
