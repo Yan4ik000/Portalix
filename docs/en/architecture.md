@@ -2,7 +2,7 @@
 
 # Architecture
 
-Portalix builds for both Fabric and NeoForge across multiple Minecraft versions (`26.3`, `26.2`, `26.1.2`, `1.21.11`, `1.21.1`). To avoid duplicating code for each version, shared logic lives in `common`, while loader-specific and version-specific code is separated into its own layers.
+Fabric and NeoForge clients share a game protocol. Dedicated Paper servers load Portalix through Horizon. Each Minecraft version builds for Fabric. The presence of `neoforge_version` and `paper_dev_bundle` in `versions/<version>/gradle.properties` enables the corresponding additional builds.
 
 ```mermaid
 flowchart TD
@@ -12,6 +12,7 @@ flowchart TD
     Versions["versions/&lt;version&gt; (per-MC differences)"]
     Fabric["fabric/ (Fabric entrypoints and code)"]
     NeoForge["neoforge/ (NeoForge entrypoints and code)"]
+    Paper["paper/ (Paper server via Horizon)"]
 
     CommonMain --> Fabric
     CommonClient --> Fabric
@@ -22,6 +23,9 @@ flowchart TD
     CommonClient --> NeoForge
     CommonCompat --> NeoForge
     Versions --> NeoForge
+
+    CommonMain --> Paper
+    Versions --> Paper
 ```
 
 ## Top-Level Directories
@@ -32,8 +36,17 @@ flowchart TD
 - `common/src/test` - standard JUnit tests without launching the game.
 - `common/src/gameTest` - in-game scenes for automated testing in a Minecraft client.
 - `fabric/` and `neoforge/` - loader-specific code (entrypoints, networking, registries, access wideners/transformers, loader mixins).
-- `versions/<version>/` - overrides and extra files for a specific Minecraft version. Paths mirror the module layout (`versions/26.3/common/main/...`, `versions/26.3/fabric/client/...`, etc.).
+- `paper/` - Horizon bootstrap, Bukkit item registration, Paper events, network negotiation and Moonrise chunk tracking. The server waits for the client to confirm the registry ID order before sending tags.
+- `versions/<version>/` - additional files for a specific Minecraft version. Paths mirror the module layout. Each path within a module must be unique.
 - `gradle/` - build scripts split out from `build.gradle`.
+
+## Paper integration
+
+Paper replaces the packet listener when it re-enters configuration. The agreed registry ID order stays with the connection. The server advertises the PLAY channels again before returning to the game.
+
+Moonrise sends primary chunks directly, while Portalix sends remote chunks in batches. `ChunkDeliveryQueue` tracks both paths. When a chunk needs a replacement snapshot, the server waits for a reply to a Ping sent after that snapshot. Players continue to receive block and light changes while an unload is queued. Plugins receive `PlayerChunkUnloadEvent` when the unload actually happens.
+
+Before a player crosses a portal, plugins can handle `PlayerTeleportEvent` with cause `UNKNOWN`. Cancelling the event stops the entire group, including the vehicle and its passengers. If a plugin changes the destination, Paper teleports the player to the new location using its normal teleport logic.
 
 ## Inside `common/src/main/dev/portalix`
 
@@ -52,7 +65,7 @@ flowchart TD
 - `world/` - chunk handling, tracking, and world snapshots.
 - `network/` - packets and serialization between client and server.
 - `server/` - server queues, view limits, and `/portalix` access commands.
-- `platform/` - abstractions over Fabric and NeoForge differences.
+- `platform/` - contracts implemented by Fabric, NeoForge and Paper.
 - `resource/` - resource loading and validation.
 - `sound/` - shared sound data.
 - `compat/` - shared (not client-only) compatibility code.

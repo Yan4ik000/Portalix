@@ -8,7 +8,7 @@
 - [Сборка и Gradle](build-and-gradle.md) - собственный wrapper, работа с `versions/` и ссылками между версиями, поиск исходников через `sourceOrigins`, адаптеры Sodium/Iris и подпись JAR.
 - [Тесты](testing.md) - юнит-тесты, игровые сцены в `GameTest`, запуск через `run_game_tests.py`, параметры и отчёты.
 
-Если нужно просто установить мод или посмотреть управление, вернитесь в [README.md](../../README.md) (английский вариант - [README_en.md](../../README_en.md)).
+Для игроков - [установка](../../README_ru.md#установка), [возможности Portalix](features.md) и [совместимость с модами](compatibility.md). Для Paper см. [настройку сервера](paper.md).
 
 ## Быстрый старт
 

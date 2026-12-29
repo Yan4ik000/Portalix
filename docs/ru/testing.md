@@ -32,7 +32,24 @@
 - `movement/` - проход через портал, камера, F5, импульс, дальность обзора, бенчмарк.
 - `world/` - захват и бросок объектов, снаряды, взаимодействия, рельсы, синхронизация с задержкой, опора порталов.
 
-В обычную сборку код `gameTest` **не попадает**. Он подключается в `gradle/game-tests.gradle` только при переданном `-PgameTestLoader`, и задачи `Jar` в этом режиме запрещены.
+В обычную сборку код `gameTest` **не попадает**. Параметр `-PgameTestLoader` подключает его к выбранному клиенту и запрещает упаковку этого клиента в JAR.
+
+### Выделенный сервер Paper
+
+Для локального запуска нужна Java 25. После принятия [Minecraft EULA](https://aka.ms/MinecraftEULA) сохраните строку `eula=true` в `paper/build/<версия>/eula.txt` для каждой тестируемой версии.
+
+```sh
+python run_game_tests.py --server paper --version 1.21.1 --loader fabric neoforge
+python run_game_tests.py --server paper --version 26.3 --loader fabric --server-distance 32 --renderer sodium --backend vulkan --oit off
+```
+
+Скрипт собирает серверный JAR, запускает Horizon и Paper в `paper/build/<версия>/play/server` и подключает по одному клиенту. Сервер слушает только `127.0.0.1`, для каждой проверки создаётся временный мир.
+
+Тестовый сервер выдаёт игроку права оператора и переключает режим игры, чтобы повторно отправить дерево команд. Сцена `connection` проверяет выдачу пушки, перенос блока, выстрелы, пролёт снежка и проход игрока через ближнюю и дальнюю пару порталов. В конце клиент выбирает установку PotatOS в книге рецептов. Сервер должен заполнить сетку крафта и вернуть улучшенную пушку с прежним идентификатором в ячейке результата.
+
+Дальность клиента равна 32 чанкам. При `--server-distance 12` (по умолчанию) выход находится за пределами основной области. При `--server-distance 32` области пересекаются. Сразу после окончания блокировки сброса клиент закрывает порталы. Проверяйте число выгруженных колонок в зоне выхода (`exitColumnsDropped`), минимум и максимум дальности сервера и время загрузки новой местности (`exitLoadedAfterResetMs`). Последнее зависит от лимитов Paper в `config/paper-global.yml`.
+
+Журналы, снимки, записи и результат находятся в `build/<версия>/reports/paper/<загрузчик>/<профиль>`. Для радиуса 32 отчёты сохраняются отдельно в `reports/paper-32`.
 
 ### Запуск
 
@@ -53,8 +70,8 @@ python run_game_tests.py projectiles
 # Проверка моделей, луча и шейдеров на двух вариантах пушки
 python run_game_tests.py model beam shader --guns standard neon
 
-# Сравнение vanilla и sodium с включённым и выключенным OIT (26.3)
-python run_game_tests.py shader --renderer vanilla sodium --oit on off
+# Видимость при проходе, тени и осадки на всех графических профилях Fabric 26.4.1
+python run_game_tests.py traversal shader water --version 26.4.1 --renderer vanilla sodium iris --backend opengl vulkan --oit on off
 
 # Сцена прохода на обоих загрузчиках под Iris и Vulkan
 python run_game_tests.py traversal --version 26.3 --loader fabric neoforge --renderer iris --backend vulkan
@@ -68,12 +85,12 @@ python run_game_tests.py benchmark --portal-distance 256 --distance 16
 | Опция | Описание |
 | --- | --- |
 | `TEST...` | Список сцен (указываются **до** опций). Если не задан, запускаются все, кроме `benchmark` |
-| `--guns` | Варианты пушки для `model`, `beam`, `shader` (`standard`, `potato`, `orange`, `blue`, `green`, `amethyst`, `neon`, `monochrome` или `all`) |
+| `--guns` | Варианты пушки для `model`, `beam`, `shader` (`standard`, `potato`, `orange`, `blue`, `green`, `amethyst`, `neon`, `monochrome`, `copper`, `ice`, `magma` или `all`). Для `potato` сцена устанавливает PotatOS на стандартную пушку. |
 | `--version` | Одна или несколько версий Minecraft (по умолчанию `26.3`) |
-| `--loader` | `fabric`, `neoforge` (по умолчанию `fabric`) |
+| `--loader` | `fabric`, `neoforge` (по умолчанию `fabric`). На `26.4.1` доступен только `fabric` |
 | `--renderer` | `vanilla`, `sodium`, `iris` (по умолчанию `vanilla`). Для `iris` скрипт скачивает Complementary Unbound MEDIUM с Modrinth и проверяет SHA-512 |
-| `--backend` | `opengl`, `vulkan` (по умолчанию `opengl`). Vulkan доступен на `26.3` с любым рендерером и на `26.2` без Iris |
-| `--oit` | `on` / `off` для Improved Transparency на `26.3`. С Iris поддерживается только `off` |
+| `--backend` | `opengl`, `vulkan` (по умолчанию `opengl`). Vulkan доступен на `26.3` и `26.4.1` с любым рендерером и на `26.2` без Iris |
+| `--oit` | `on` / `off` для Improved Transparency на `26.3` и `26.4.1`. С Iris поддерживается только `off` |
 | `--distance` | Дальность прорисовки в чанках (`4..32`, по умолчанию `12`). В бенчмарке используется и для обзора через порталы |
 | `--portal-distance` | Шаг по X в чанках для второй половины бенчмарка (`64`, `128`, `256`, по умолчанию `128`) |
 | `--mods` | Папка с дополнительными JAR-модами для профиля (должна находиться вне папок игры и отчётов) |
@@ -83,6 +100,8 @@ python run_game_tests.py benchmark --portal-distance 256 --distance 16
 ### Доступные сцены
 
 `model`, `animation`, `beam`, `shader`, `traversal`, `body`, `f5`, `carry`, `projectiles`, `camera`, `physics`, `interaction`, `rails`, `audio`, `bump`, `sync`, `support`, `distance`, `water`, а также отдельный `benchmark`.
+
+В сцене `traversal` метрика `crossingTarget.missing` считает кадры у плоскости портала, на которых пропала хотя бы одна из двух частей изумрудной стены. Для проверки теней сравните `shadow-lit.png` и `shadow-cast.png` в сцене `shader`. Оба участка пола, у входа и за выходом, должны потемнеть. В `water/rain.mp4` дождь виден за выходом, а у входа под крышей остаётся сухо.
 
 `benchmark` нельзя объединять с другими сценами - он выполняется в отдельном обычном мире: сначала 5 проходов по уже загруженным чанкам (`loaded.frames.json`), затем 5 по новым (`performance.frames.json`), без записи видео.
 

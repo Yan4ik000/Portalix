@@ -8,7 +8,7 @@ I try to keep the code readable through clear names and comments on the non-obvi
 - [Build and Gradle](build-and-gradle.md) - the custom wrapper, `versions/` and cross-version links, `sourceOrigins`, Sodium/Iris adapters, and JAR signing.
 - [Testing](testing.md) - unit tests, GameTest scenes, running `run_game_tests.py`, options, and reports.
 
-If you just want to install the mod or check controls, return to [README_en.md](../../README_en.md) (Russian version: [README.md](../../README.md)).
+For players, see [installation](../../README.md#installation), [Portalix features](features.md), and [mod compatibility](compatibility.md). See [Paper server setup](paper.md) for the Paper version.
 
 ## Quick Start
 
