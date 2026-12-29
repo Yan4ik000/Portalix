@@ -1,0 +1,1 @@
+../../../../../../../../26.3/common/client/resources/assets/portalix/shaders/core/gun_indicator.vsh

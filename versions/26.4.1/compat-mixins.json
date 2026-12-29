@@ -1,0 +1,32 @@
+{
+  "irisDrawing": [
+    "compat.iris.IrisEffectDrawMixin",
+    "compat.iris.IrisSodiumRegionViewsMixin",
+    "compat.iris.nativebackend.IrisNativePipelineMixin",
+    "compat.iris.nativebackend.IrisCenterDepthMixin",
+    "compat.iris.nativebackend.IrisStorageBufferAccessor",
+    "compat.iris.nativebackend.IrisStorageHolderMixin",
+    "compat.iris.nativebackend.IrisNativeShaderMixin",
+    "compat.iris.nativebackend.IrisSampledImageMixin",
+    "compat.iris.nativebackend.IrisVulkanPackResourcesMixin",
+    "compat.iris.nativebackend.IrisVulkanDescriptorFrameMixin",
+    "compat.iris.nativebackend.IrisVulkanHeapAccessor",
+    "compat.iris.nativebackend.IrisVulkanFrameAccessor",
+    "compat.iris.nativebackend.IrisVulkanStorageMixin"
+  ],
+  "sodiumCulling": [
+    "compat.sodium.SodiumCullSchedulingMixin"
+  ],
+  "sodiumIndices": [
+    "compat.sodium.SodiumChunkRendererMixin",
+    "compat.sodium.SodiumWorldPipelinesMixin",
+    "compat.sodium.SodiumTerrainLayoutMixin",
+    "compat.sodium.SodiumTerrainSamplerMixin"
+  ],
+  "sodiumCommands": [
+    "compat.sodium.SodiumIndirectCommandsMixin"
+  ],
+  "sodiumExtraction": [
+    "compat.sodium.SodiumExtractorMixin"
+  ]
+}

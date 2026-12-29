@@ -1,0 +1,1 @@
+../../../../../../../../26.3/common/main/resources/assets/portalix/shaders/core/shot_light_composite.fsh

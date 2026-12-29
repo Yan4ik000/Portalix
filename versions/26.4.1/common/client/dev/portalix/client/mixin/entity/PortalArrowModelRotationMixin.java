@@ -1,0 +1,1 @@
+../../../../../../../../26.1.2/common/client/dev/portalix/client/mixin/entity/PortalArrowModelRotationMixin.java

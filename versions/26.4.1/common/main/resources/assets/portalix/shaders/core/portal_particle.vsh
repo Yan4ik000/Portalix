@@ -1,0 +1,1 @@
+../../../../../../../../26.3/common/main/resources/assets/portalix/shaders/core/portal_particle.vsh

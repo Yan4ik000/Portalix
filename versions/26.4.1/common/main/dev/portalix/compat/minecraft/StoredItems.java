@@ -1,0 +1,1 @@
+../../../../../../../26.3/common/main/dev/portalix/compat/minecraft/StoredItems.java

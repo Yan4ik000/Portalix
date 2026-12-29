@@ -1,0 +1,1 @@
+../../../../../../../../26.2/common/client/dev/portalix/client/portal/entity/PortalEntityClipping.java

@@ -73,12 +73,23 @@ class SelectionTest(unittest.TestCase):
                          ])
 
     @patch.object(launcher, "run")
+    def test_fabric_only_matrix(self, run):
+        self.assertEqual(launcher.main(["shader", "--version", "26.4.1", "--loader", "fabric", "neoforge",
+                                        "--renderer", "vanilla", "sodium", "iris", "--backend", "opengl", "vulkan",
+                                        "--oit", "on", "off"]), 0)
+        self.assertEqual([call.args[1:] for call in run.call_args_list],
+                         [("26.4.1", "fabric", renderer, backend, oit)
+                          for renderer in ("vanilla", "sodium", "iris") for backend in ("opengl", "vulkan")
+                          for oit in ("on", "off") if renderer != "iris" or oit == "off"])
+
+    @patch.object(launcher, "run")
     def test_invalid_selection_cannot_clear_reports(self, run):
         for argv in (["not-a-test"], ["physics", "physics"], ["benchmark", "model"],
                      ["connection"], ["model", "--server", "paper", "--version", "1.21.1"],
                      ["--server", "paper", "--version", "1.21.1", "--guns", "orange"],
                      ["benchmark", "--portal-distance", "96"],
                      ["--version", "1.21.11", "--backend", "vulkan"],
+                     ["--version", "26.4.1", "--loader", "neoforge"],
                      ["--version", "26.2", "--backend", "vulkan", "--renderer", "iris"],
                      ["--version", "26.2", "--oit", "on"], ["--oit", "off", "off"],
                      ["--renderer", "iris", "--oit", "on"],
